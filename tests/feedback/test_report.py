@@ -1,0 +1,123 @@
+import json
+
+from app.feedback import crosses, extract, link
+from app.feedback.extract import extract_page
+from app.feedback.link import link_page
+from app.feedback.report import build_checks, marks_json, table_md, thresholds
+from app.feedback.sheet import SheetRow
+
+
+def row(pos, remark="", yellow=False):
+    return SheetRow(pos, "Distance", "10", "0,1", "-0,1", yellow, remark)
+
+
+def page_with_markup(page_builder):
+    return (page_builder
+            .balloon(1, (100, 100), (150, 90, 200, 110))
+            .balloon(2, (100, 300), (150, 290, 200, 310))
+            .text((400, 400), "GEHEIM 42,5", color=(0, 0, 0))       # drawing text
+            .text((250, 200), "Nennmass ist 5")                      # remark
+            .arrow((250, 202), (108, 298))                           # remark -> balloon 2
+            .line((90, 90), (110, 110)).line((110, 90), (90, 110))   # cross over balloon 1
+            .build())
+
+
+def test_checks_pass_on_a_consistent_page(page_builder):
+    pm = extract_page(page_with_markup(page_builder))
+    lr = link_page(pm)
+    chk = build_checks(pm, lr, {1: row(1), 2: row(2)})
+    assert chk["problems"] == [] and chk["n_balloons"] == 2
+
+
+def test_checks_name_missing_and_extra_positions(page_builder):
+    pm = extract_page(page_with_markup(page_builder))
+    chk = build_checks(pm, link_page(pm), {2: row(2), 3: row(3)})
+    assert chk["missing_pos"] == [3] and chk["extra_pos"] == [1] and len(chk["problems"]) == 2
+
+
+def test_table_joins_excel_remark_pdf_verdict_and_pdf_remark(page_builder):
+    pm = extract_page(page_with_markup(page_builder))
+    lr = link_page(pm)
+    rows = {1: row(1, "Falsch erkannt", yellow=True), 2: row(2)}
+    md = table_md("P1", pm, lr, rows, build_checks(pm, lr, rows))
+    line1 = next(l for l in md.splitlines() if l.startswith("| 1 |"))
+    line2 = next(l for l in md.splitlines() if l.startswith("| 2 |"))
+    assert "Falsch erkannt" in line1 and "discard" in line1 and "| Y |" in line1
+    assert "Nennmass ist 5" in line2 and "arrow" in line2
+
+
+def test_drawing_text_never_reaches_the_output(page_builder):
+    pm = extract_page(page_with_markup(page_builder))
+    lr = link_page(pm)
+    rows = {1: row(1), 2: row(2)}
+    chk = build_checks(pm, lr, rows)
+    blob = json.dumps(marks_json("P1", pm, lr, chk)) + table_md("P1", pm, lr, rows, chk)
+    assert "GEHEIM" not in blob and "42,5" not in blob
+
+
+def test_pipes_and_newlines_cannot_break_the_table(page_builder):
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
+    lr = link_page(pm)
+    rows = {1: row(1, "a | b\nc")}
+    md = table_md("P1", pm, lr, rows, build_checks(pm, lr, rows))
+    assert "a \\| b<br>c" in md
+
+
+def _constants(mod):
+    """UPPER_CASE numeric scalars and numeric tuples of a module."""
+    def numeric(v):
+        return (isinstance(v, (int, float)) and not isinstance(v, bool)) or (
+            isinstance(v, tuple) and v and all(isinstance(x, (int, float)) for x in v))
+    return {k: v for k, v in vars(mod).items() if k.isupper() and numeric(v)}
+
+
+def test_every_numeric_module_constant_is_recorded_in_thresholds():
+    """The marks file records the knobs a run used, so a tuning pass can be read
+    back against them. A constant added to extract/crosses/link but not to its
+    THRESHOLDS dict would silently go unrecorded; this fails instead."""
+    recorded = thresholds()
+    for mod in (extract, crosses, link):
+        for name, value in _constants(mod).items():
+            assert name in recorded, f"{mod.__name__}.{name} missing from thresholds()"
+            got = recorded[name]
+            assert (tuple(got) if isinstance(got, list) else got) == value
+
+
+def test_an_arrow_between_two_balloons_is_listed_once_with_its_tied_balloons(page_builder):
+    """An ambiguous head has no balloon_pos, so it must not also appear in
+    region_no_balloon; the operator needs the tied balloons to resolve it."""
+    pm = extract_page(page_builder
+                      .balloon(1, (100, 100), (150, 90, 200, 110))
+                      .balloon(2, (130, 100), (150, 120, 200, 140))
+                      .text((200, 60), "Welches?")
+                      .arrow((200, 62), (115, 100)).build())
+    lr = link_page(pm)
+    assert any(l.ambiguous and l.balloon_candidates for l in lr.links)
+    rows = {1: row(1), 2: row(2)}
+    md = table_md("P1", pm, lr, rows, build_checks(pm, lr, rows))
+    assert "## region_no_balloon (0)" in md
+    assert "balloons tied: [1, 2]" in md
+
+
+def test_a_blue_number_without_our_circle_is_a_problem(page_builder):
+    """Every blue number on our export is a balloon; one with no r=9 circle was
+    not recognised, so a client mark on it would be lost without a trace."""
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110))
+                      .blue_circle((300, 300), 14, "7").build())
+    chk = build_checks(pm, link_page(pm), {1: row(1)})
+    assert chk["unmatched_blue_digits"] == 1
+    assert any("blue" in p for p in chk["problems"])
+
+
+def test_a_cross_over_several_balloons_is_listed_but_not_a_problem(page_builder):
+    """One X over two balloons discards both. That may be right, so it is no
+    problem, but it is what an operator should eyeball, so it has a section."""
+    pm = extract_page(page_builder
+                      .balloon(1, (100, 100), (150, 90, 200, 110))
+                      .balloon(2, (120, 100), (150, 120, 200, 140))
+                      .line((90, 90), (130, 110)).line((130, 90), (90, 110)).build())
+    lr = link_page(pm)
+    rows = {1: row(1), 2: row(2)}
+    chk = build_checks(pm, lr, rows)
+    assert chk["multi_balloon_crosses"] == ["l1"] and chk["problems"] == []
+    assert "## crosses over several balloons (1)" in table_md("P1", pm, lr, rows, chk)
