@@ -1,0 +1,131 @@
+"""Link remarks, marks and balloons on one page. Pure geometry, no I/O.
+
+Rules (spec 2026-11-26, applied in this order, a mark consumed once):
+2 crosses -> discard / ignore_region; 3 arrows: tail -> remark, head ->
+balloon, else frame (chain), else bare region; 4 leaders: remark end + balloon
+or frame end; 5 frames: contain balloons by centre OR leader end, remark from
+3-4 or the unique nearest; 6 leftover remarks -> nearest_balloon / unanchored;
+7 a frame or head with no balloon is a region (balloon_pos == []).
+Ambiguity is never guessed: it is recorded and listed in `unresolved`.
+"""
+from dataclasses import dataclass
+from math import hypot
+from typing import List
+
+from .crosses import find_crosses
+from .geom import contains, in_ellipse, inflate, point_rect_dist, rect_rect_dist
+from .model import Link, PageMarks
+
+ARROW_TAIL_INFLATE = 6.0   # a tail this close to a remark's bbox starts at it
+HEAD_TO_BALLOON = 12.0     # a head/end this close to a balloon's rim points at it
+LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame touches it
+SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
+NEAREST_MAX = 40.0         # farthest a remark may sit from what it describes
+UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
+
+THRESHOLDS = {
+    "ARROW_TAIL_INFLATE": ARROW_TAIL_INFLATE, "HEAD_TO_BALLOON": HEAD_TO_BALLOON,
+    "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
+    "NEAREST_MAX": NEAREST_MAX, "UNIQUE_RATIO": UNIQUE_RATIO,
+}
+
+SHAPE_KINDS = ("rect", "circle", "ink")  # ink left after crosses = a freehand frame
+
+
+@dataclass
+class LinkResult:
+    links: List[Link]
+    unresolved: List[str]
+    unused_marks: List[str]
+    n_crosses: int
+
+
+def _gap(b, p):
+    return hypot(b.centre[0] - p[0], b.centre[1] - p[1]) - b.radius
+
+
+def _balloon_at(balloons, p):
+    near = sorted((_gap(b, p), b.pos) for b in balloons if _gap(b, p) <= HEAD_TO_BALLOON)
+    return near[0][1] if near else None
+
+
+def _comment_touching(comments, p, pad):
+    hits = [c for c in comments if contains(inflate(c.bbox, pad), p)]
+    return min(hits, key=lambda c: point_rect_dist(p, c.bbox)).id if hits else None
+
+
+def _shape_at(shapes, p, pad):
+    return next((s for s in shapes if contains(inflate(s.rect, pad), p)), None)
+
+
+def _inside(shape, p):
+    return in_ellipse(shape.rect, p) if shape.kind == "circle" else contains(shape.rect, p)
+
+
+def nearest_unique(dists):
+    """dists: [(distance, id)]. -> (id, []) for a clear nearest within
+    NEAREST_MAX, (None, [id1, id2]) for a tie, (None, []) for nothing."""
+    within = sorted(d for d in dists if d[0] <= NEAREST_MAX)
+    if not within:
+        return None, []
+    if len(within) > 1:
+        d1, d2 = within[0][0], within[1][0]
+        if d2 == d1 or d2 < UNIQUE_RATIO * d1:
+            return None, [within[0][1], within[1][1]]
+    return within[0][1], []
+
+
+def link_page(pm: PageMarks) -> LinkResult:
+    crosses, marks = find_crosses(pm.marks)
+    comments, balloons = pm.comments, pm.balloons
+    links, unused = [], []
+    explicit = set()   # remarks tied by an arrow or leader: not up for 'nearest'
+    via = {}           # frame id -> [(comment_id, method, [mark ids])]
+
+    def add(**kw):
+        links.append(Link(id=f"l{len(links) + 1}", **kw))
+        return links[-1]
+
+    # rule 2
+    for cr in crosses:
+        hit = sorted(b.pos for b in balloons if point_rect_dist(b.centre, cr.rect) <= b.radius)
+        add(comment_id=None, mark_ids=list(cr.mark_ids), balloon_pos=hit, method="cross",
+            verdict="discard" if hit else "ignore_region", region=cr.rect)
+
+    shapes = [m for m in marks if m.kind in SHAPE_KINDS]
+
+    # rule 3
+    for a in (m for m in marks if m.kind == "arrow"):
+        tail, head = a.points
+        cid = _comment_touching(comments, tail, ARROW_TAIL_INFLATE)
+        if cid:
+            explicit.add(cid)
+        pos = _balloon_at(balloons, head)
+        if pos is not None:
+            add(comment_id=cid, mark_ids=[a.id], balloon_pos=[pos], method="arrow")
+            continue
+        s = _shape_at(shapes, head, SHAPE_TOUCH)
+        if s is not None:
+            via.setdefault(s.id, []).append((cid, "arrow", [a.id]))
+            continue
+        add(comment_id=cid, mark_ids=[a.id], balloon_pos=[], method="arrow",
+            region=(head[0], head[1], head[0], head[1]))
+
+    # rule 5
+    for s in shapes:
+        inside = sorted(b.pos for b in balloons
+                        if _inside(s, b.centre) or (b.leader_end and _inside(s, b.leader_end)))
+        entries = via.get(s.id)
+        if entries:
+            for cid, method, extra in entries:
+                add(comment_id=cid, mark_ids=[*extra, s.id], balloon_pos=inside,
+                    method=method, region=s.rect)
+            continue
+        free = [c for c in comments if c.id not in explicit]
+        cid, cands = nearest_unique([(rect_rect_dist(c.bbox, s.rect), c.id) for c in free])
+        method = "nearest_unique" if cid else ("ambiguous" if cands else "no_remark")
+        add(comment_id=cid, mark_ids=[s.id], balloon_pos=inside, method=method,
+            ambiguous=bool(cands), candidates=cands, region=s.rect)
+
+    unresolved = [l.id for l in links if l.ambiguous or (l.comment_id is None and not l.verdict)]
+    return LinkResult(links, unresolved, unused, len(crosses))
