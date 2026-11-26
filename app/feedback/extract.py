@@ -27,6 +27,8 @@ LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < thi
 
 
 def colour_family(rgb):
+    """'red' (r > 0.6, g and b < 0.4), 'blue' (every channel within BLUE_TOL of
+    OUR_BLUE), 'none' (no colour) or 'other'."""
     if not rgb:
         return "none"
     r, g, b = rgb[:3]
@@ -176,7 +178,9 @@ def _balloons(page, blue_spans):
 
 def _marks(page):
     """Red annotations -> Marks (ids m1.. in annotation order); anything else
-    is listed as 'a<n>:<Subtype>' so the report can account for it."""
+    is listed as 'a<n>:<Subtype>' so the report can account for it. A line with
+    arrowheads at BOTH ends (or neither) has no direction, so it is a plain
+    'line' by design."""
     marks, unused = [], []
     for i, a in enumerate(page.annots() or []):
         name = a.type[1]
@@ -206,6 +210,7 @@ def _marks(page):
 
 
 def extract_page(page) -> PageMarks:
+    """One page -> its remarks, our balloons and the client's red marks."""
     red, blue = _spans(page)
     marks, unused = _marks(page)
     balloons, unmatched = _balloons(page, blue)

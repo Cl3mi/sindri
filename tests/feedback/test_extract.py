@@ -67,9 +67,9 @@ def test_plain_line_rect_circle_ink(page_builder):
     page = (page_builder.line((10, 10), (50, 10)).rect((100, 100, 150, 150))
             .circle((200, 200, 260, 240)).ink([[(400, 100), (440, 140)], [(440, 100), (400, 140)]])
             .build())
-    kinds = [m.kind for m in extract_page(page).marks]
-    assert kinds == ["line", "rect", "circle", "ink"]
-    ink = extract_page(page).marks[3]
+    marks = extract_page(page).marks
+    assert [m.kind for m in marks] == ["line", "rect", "circle", "ink"]
+    ink = marks[3]
     assert len(ink.strokes) == 2 and len(ink.points) == 4
 
 
@@ -127,3 +127,10 @@ def test_a_leaderless_balloon_does_not_steal_a_neighbours_leader(page_builder):
     by_pos = {b.pos: b for b in extract_page(page).balloons}
     assert by_pos[2].leader_end is None
     assert abs(by_pos[1].leader_end[0] - 192.5) < 0.6 and abs(by_pos[1].leader_end[1] - 100) < 0.6
+
+
+def test_double_headed_arrow_is_a_plain_line(page_builder):
+    """With heads at both ends there is no direction to follow, so it must not pretend to point anywhere."""
+    page = page_builder.line((10, 10), (100, 50), start_head=True, end_head=True).build()
+    (m,) = extract_page(page).marks
+    assert m.kind == "line" and m.points == [(10, 10), (100, 50)]
