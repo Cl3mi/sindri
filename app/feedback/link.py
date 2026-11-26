@@ -68,7 +68,16 @@ def _comment_touching(comments, p, pad):
 
 
 def _shape_at(shapes, p, pad):
-    return next((s for s in shapes if contains(inflate(s.rect, pad), p)), None)
+    """The smallest frame that holds p: a box drawn inside a bigger one is the
+    more specific mark."""
+    def holds(s):
+        r = inflate(s.rect, pad)
+        return in_ellipse(r, p) if s.kind == "circle" else contains(r, p)
+
+    def area(s):
+        return (s.rect[2] - s.rect[0]) * (s.rect[3] - s.rect[1])
+
+    return min((s for s in shapes if holds(s)), key=area, default=None)
 
 
 def _inside(shape, p):

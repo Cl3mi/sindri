@@ -259,3 +259,13 @@ def test_leftover_remark_needs_a_clear_runner_up_gap_not_just_a_cutoff():
     """A second balloon only slightly farther makes 'nearest' a coin toss that must not become a link."""
     res = run(comments=[C("c1", (215, 195, 280, 207))], balloons=[B(7, 200, 200), B(8, 200, 213)])
     assert by_method(res, "nearest_balloon") == [] and len(by_method(res, "unanchored")) == 1
+
+
+def test_arrow_into_nested_frames_lands_in_the_innermost():
+    """The client circles a group then boxes one item inside it; taking the outer frame would tie the remark to balloons it was not about."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(1, 120, 120), B(2, 250, 250)],
+              marks=[M("m1", "rect", rect=(100, 100, 300, 300)),
+                     M("m2", "rect", rect=(105, 105, 140, 140)),
+                     M("m3", "arrow", [(82, 20), (135, 135)])])
+    (l,) = by_method(res, "arrow")
+    assert (l.mark_ids, l.balloon_pos) == (["m3", "m2"], [1])
