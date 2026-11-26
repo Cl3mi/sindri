@@ -45,8 +45,19 @@ def _gap(b, p):
 
 
 def _balloon_at(balloons, p):
+    """-> (pos, []) for a clear balloon, (None, [a, b]) when the two nearest are
+    about equally close (never guess), (None, []) for none. A point inside a rim
+    wins outright."""
     near = sorted((_gap(b, p), b.pos) for b in balloons if _gap(b, p) <= HEAD_TO_BALLOON)
-    return near[0][1] if near else None
+    if not near:
+        return None, []
+    if near[0][0] <= 0:
+        return near[0][1], []
+    if len(near) > 1:
+        g1, g2 = near[0][0], near[1][0]
+        if g2 == g1 or g2 < UNIQUE_RATIO * g1:
+            return None, [near[0][1], near[1][1]]
+    return near[0][1], []
 
 
 def _comment_touching(comments, p, pad):
@@ -100,9 +111,10 @@ def link_page(pm: PageMarks) -> LinkResult:
         cid = _comment_touching(comments, tail, ARROW_TAIL_INFLATE)
         if cid:
             explicit.add(cid)
-        pos = _balloon_at(balloons, head)
-        if pos is not None:
-            add(comment_id=cid, mark_ids=[a.id], balloon_pos=[pos], method="arrow")
+        pos, amb = _balloon_at(balloons, head)
+        if pos is not None or amb:
+            add(comment_id=cid, mark_ids=[a.id], balloon_pos=[pos] if amb == [] else [],
+                method="arrow", ambiguous=bool(amb), balloon_candidates=amb)
             continue
         s = _shape_at(shapes, head, SHAPE_TOUCH)
         if s is not None:
@@ -118,9 +130,10 @@ def link_page(pm: PageMarks) -> LinkResult:
             cid = _comment_touching(comments, end_c, LEADER_TOUCH)
             if not cid:
                 continue
-            pos = _balloon_at(balloons, end_t)
-            if pos is not None:
-                add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[pos], method="leader")
+            pos, amb = _balloon_at(balloons, end_t)
+            if pos is not None or amb:
+                add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[pos] if amb == [] else [],
+                    method="leader", ambiguous=bool(amb), balloon_candidates=amb)
                 explicit.add(cid)
                 break
             s = _shape_at(shapes, end_t, LEADER_TOUCH)

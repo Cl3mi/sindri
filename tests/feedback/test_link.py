@@ -203,3 +203,28 @@ def test_a_line_lying_on_its_own_remark_is_unused():
     """An underline of a remark leads nowhere; it must not be reported as a pointer to a region."""
     res = run(comments=[C("c1", (10, 10, 80, 22))], marks=[M("m1", "line", [(12, 24), (78, 24)])])
     assert res.unused_marks == ["m1"] and by_method(res, "leader") == []
+
+
+def test_arrow_head_between_two_packed_balloons_is_ambiguous():
+    """Choosing the marginally nearer of two balloons would attach the remark to the wrong one; both are recorded and the link is left for a human."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 200, 200), B(4, 225, 200)],
+              marks=[M("m1", "arrow", [(82, 20), (212.5, 200)])])
+    (l,) = by_method(res, "arrow")
+    assert (l.balloon_pos, l.ambiguous, l.balloon_candidates) == ([], True, [3, 4])
+    assert l.comment_id == "c1" and l.id in res.unresolved
+
+
+def test_leader_end_between_two_packed_balloons_is_ambiguous():
+    """Leaders end at balloons just like arrows do, so they need the same refusal to guess between two close ones."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 200, 200), B(4, 225, 200)],
+              marks=[M("m1", "line", [(82, 16), (212.5, 200)])])
+    (l,) = by_method(res, "leader")
+    assert (l.balloon_pos, l.ambiguous, l.balloon_candidates) == ([], True, [3, 4])
+
+
+def test_head_inside_a_balloon_rim_wins_over_a_close_neighbour():
+    """A head that lands on a balloon is unambiguous even if another balloon is also near; refusing would throw away the clearest tie there is."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 200, 200), B(4, 215, 200)],
+              marks=[M("m1", "arrow", [(82, 20), (204, 200)])])
+    (l,) = by_method(res, "arrow")
+    assert l.balloon_pos == [3] and not l.ambiguous

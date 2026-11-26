@@ -56,6 +56,7 @@ class Link:
     verdict: str = ""  # discard | ignore_region | ""
     ambiguous: bool = False
     candidates: List[str] = field(default_factory=list)
+    balloon_candidates: List[int] = field(default_factory=list)  # tied balloons of an ambiguous head
     region: Optional[Rect] = None
 
 
