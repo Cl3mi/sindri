@@ -17,7 +17,8 @@ from .geom import contains, in_ellipse, inflate, point_rect_dist, rect_rect_dist
 from .model import Link, PageMarks
 
 REMARK_REACH = 12.0        # an arrow tail / leader end this close to a remark's bbox starts at it (the client's text-box frame sits 7-11 pt off the text)
-HEAD_TO_BALLOON = 12.0     # a head/end this close to a balloon's rim points at it
+HEAD_TO_BALLOON = 20.0     # a head/end this close to a balloon's rim points at it (measured 16-16.4 pt)
+HEAD_TO_CALLOUT = 30.0     # ... or this close to its leader end, the dimension it calls out (measured 18.8-25 pt)
 LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame touches it
 SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
 NEAREST_MAX = 40.0         # farthest a remark may sit from what it describes
@@ -25,7 +26,7 @@ NEAREST_BALLOON_MAX = 20.0  # tighter: a remark with no mark at all must sit rig
 UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
 
 THRESHOLDS = {
-    "REMARK_REACH": REMARK_REACH, "HEAD_TO_BALLOON": HEAD_TO_BALLOON,
+    "REMARK_REACH": REMARK_REACH, "HEAD_TO_BALLOON": HEAD_TO_BALLOON, "HEAD_TO_CALLOUT": HEAD_TO_CALLOUT,
     "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
     "NEAREST_MAX": NEAREST_MAX, "NEAREST_BALLOON_MAX": NEAREST_BALLOON_MAX,
     "UNIQUE_RATIO": UNIQUE_RATIO,
@@ -46,20 +47,35 @@ def _gap(b, p):
     return hypot(b.centre[0] - p[0], b.centre[1] - p[1]) - b.radius
 
 
+def _callout_dist(b, p):
+    return hypot(b.leader_end[0] - p[0], b.leader_end[1] - p[1]) if b.leader_end else None
+
+
 def _balloon_at(balloons, p):
-    """-> (pos, []) for a clear balloon, (None, [a, b]) when the two nearest are
-    about equally close (never guess), (None, []) for none. A point inside a rim
-    wins outright."""
-    near = sorted((_gap(b, p), b.pos) for b in balloons if _gap(b, p) <= HEAD_TO_BALLOON)
-    if not near:
+    """-> (pos, []) for a clear balloon, (None, [a, b]) when the two best are
+    about equally close (never guess), (None, []) for none. A head points at the
+    balloon's rim OR at the dimension it calls out (its leader end), so a
+    balloon's score is the nearer of the two. A point inside a rim wins
+    outright; otherwise the best candidate must beat the runner-up, taken over
+    ALL balloons with no cutoff, by UNIQUE_RATIO."""
+    scored = []
+    for b in balloons:
+        gap, callout = _gap(b, p), _callout_dist(b, p)
+        scored.append((min(gap, callout) if callout is not None else gap, gap, callout, b.pos))
+    scored.sort()
+    cands = [s for s in scored if s[1] <= HEAD_TO_BALLOON
+             or (s[2] is not None and s[2] <= HEAD_TO_CALLOUT)]
+    if not cands:
         return None, []
-    if near[0][0] <= 0:
-        return near[0][1], []
-    if len(near) > 1:
-        g1, g2 = near[0][0], near[1][0]
-        if g2 == g1 or g2 < UNIQUE_RATIO * g1:
-            return None, [near[0][1], near[1][1]]
-    return near[0][1], []
+    inside = sorted((s[1], s[3]) for s in scored if s[1] <= 0)
+    if inside:
+        return inside[0][1], []
+    best = cands[0]
+    if len(scored) > 1:
+        s1, s2 = best[0], scored[1][0]
+        if s2 == s1 or s2 < UNIQUE_RATIO * s1:
+            return None, [best[3], scored[1][3]]
+    return best[3], []
 
 
 def _comment_touching(comments, p, pad):

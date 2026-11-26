@@ -93,7 +93,8 @@ def test_leader_from_a_remark_to_a_balloon():
 
 def test_leader_from_a_remark_to_a_frame_chains_to_its_balloons():
     """A remark led into a frame describes the whole framed group; stopping at the frame would lose the balloons."""
-    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 220, 220)],
+    # balloon moved (220,220) -> (240,240): at 16 pt from the rim it now counts as pointed at directly (reach 20)
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 240, 240)],
               marks=[M("m1", "line", [(82, 16), (200, 205)]),
                      M("m2", "rect", rect=(200, 200, 260, 260))])
     (l,) = by_method(res, "leader")
@@ -263,7 +264,8 @@ def test_leftover_remark_needs_a_clear_runner_up_gap_not_just_a_cutoff():
 
 def test_arrow_into_nested_frames_lands_in_the_innermost():
     """The client circles a group then boxes one item inside it; taking the outer frame would tie the remark to balloons it was not about."""
-    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(1, 120, 120), B(2, 250, 250)],
+    res = run(comments=[C("c1", (10, 10, 80, 22))], # balloon 1 moved (120,120) -> (106,106): 12 pt from the rim of the old spot now counts as pointed at directly (reach 20)
+              balloons=[B(1, 106, 106), B(2, 250, 250)],
               marks=[M("m1", "rect", rect=(100, 100, 300, 300)),
                      M("m2", "rect", rect=(105, 105, 140, 140)),
                      M("m3", "arrow", [(82, 20), (135, 135)])])
@@ -295,3 +297,20 @@ def test_leader_remark_end_reaches_the_text_box_frame_too():
               marks=[M("m1", "line", [(210, 106), (295, 295)])])
     (l,) = by_method(res, "leader")
     assert l.comment_id == "c1"
+
+
+def test_arrow_head_pointing_at_the_dimension_links_the_balloon_by_its_callout():
+    """Measured: heads point at the dimension our balloon calls out (18.8-25 pt from its leader end), not at the balloon (16 pt off the rim)."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(7, 300, 300, leader_end=(360, 300))],
+              marks=[M("m1", "arrow", [(82, 20), (360, 322)])])
+    (l,) = by_method(res, "arrow")
+    assert l.balloon_pos == [7] and not l.ambiguous
+
+
+def test_arrow_head_nearly_equally_near_two_callouts_is_ambiguous():
+    """23 pt vs 25 pt from two callouts is a coin toss; a wrong balloon is worse than an unresolved link."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))],
+              balloons=[B(1, 500, 450, leader_end=(500, 500)), B(2, 548, 450, leader_end=(548, 500))],
+              marks=[M("m1", "arrow", [(82, 20), (523, 500)])])
+    (l,) = by_method(res, "arrow")
+    assert (l.balloon_pos, l.ambiguous, l.balloon_candidates) == ([], True, [1, 2])
