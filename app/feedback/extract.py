@@ -256,4 +256,5 @@ def extract_page(page, original_red=None) -> PageMarks:
                      unmatched_blue_digits=unmatched,
                      marks=marks, unused_annots=unused, n_red_spans=len(red),
                      n_annots=len(marks) + len(unused), rotation=page.rotation,
+                     n_pages=page.parent.page_count if page.parent else 1,
                      red_drawing_spans_dropped=dropped, red_text_unverified=original_red is None)

@@ -157,7 +157,7 @@ def main(argv=None) -> int:
             continue
         print(f"{part}: remarks={len(pm.comments)} balloons={len(pm.balloons)} rows={len(sheet_data.rows)}"
               f" links={len(lr.links)} crosses={lr.n_crosses} unresolved={len(lr.unresolved)}"
-              f" problems={len(chk['problems'])}"
+              f" unused_annots={len(pm.unused_annots)} problems={len(chk['problems'])}"
               + (" unverified" if pm.red_text_unverified else f" red_dropped={pm.red_drawing_spans_dropped}"))
         if chk["problems"]:
             status = 1

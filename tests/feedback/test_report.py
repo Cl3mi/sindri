@@ -173,3 +173,23 @@ def test_an_arrow_with_no_remark_orients_the_operator_at_its_balloon(page_builde
     line = next(l for l in md.splitlines() if l.startswith("- l1 [arrow]"))
     assert line.endswith("near balloons [2, 1]")
     assert next(l for l in lr.links if l.id == "l1").region is not None
+
+
+def test_carriage_returns_cannot_break_the_table(page_builder):
+    """Excel remarks arrive with Windows line endings; a bare CR splits a markdown row just like LF."""
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
+    lr = link_page(pm)
+    sheet = Sheet(rows={1: row(1, "a\r\nb\rc")})
+    md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
+    assert "a<br>b<br>c" in md and "\r" not in md
+
+
+def test_a_multi_page_feedback_file_is_a_problem(page_builder):
+    """Only page 1 is read; silently ignoring further pages would hide client markup, so the checks say so."""
+    import fitz
+    d = fitz.open()
+    d.new_page(width=800, height=600)
+    d.new_page(width=800, height=600)
+    pm = extract_page(d[0])
+    chk = build_checks(pm, link_page(pm), Sheet())
+    assert chk["n_pages"] == 2 and any("2 pages" in p for p in chk["problems"])

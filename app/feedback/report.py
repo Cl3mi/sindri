@@ -48,6 +48,8 @@ def build_checks(pm, lr, sheet):
     if pm.unmatched_blue_digits:
         problems.append(f"{pm.unmatched_blue_digits} blue number(s) with no balloon circle: "
                         "every blue number on our export should be a balloon")
+    if pm.n_pages != 1:
+        problems.append(f"file has {pm.n_pages} pages: only page 1 was read")
     if pm.rotation:
         problems.append(f"page rotated {pm.rotation} deg: annotation and text coordinates may disagree")
     return {"n_balloons": len(found), "n_rows": len(rows), "missing_pos": missing,
@@ -55,7 +57,7 @@ def build_checks(pm, lr, sheet):
             "sheet": sheet.sheet_name, "duplicate_sheet_pos": list(sheet.duplicate_pos),
             "rows_without_pos": [r.row for r in sheet.rows_without_pos], "n_red_spans": pm.n_red_spans,
             "spans_in_remarks": spans, "n_annots": pm.n_annots,
-            "unmatched_blue_digits": pm.unmatched_blue_digits,
+            "n_pages": pm.n_pages, "unmatched_blue_digits": pm.unmatched_blue_digits,
             "red_drawing_spans_dropped": pm.red_drawing_spans_dropped,
             "red_text_unverified": pm.red_text_unverified,
             "multi_balloon_crosses": multi,
@@ -74,7 +76,8 @@ def marks_json(part, pm, lr, chk):
 
 
 def _cell(v):
-    return str(v).replace("|", "\\|").replace("\n", "<br>")
+    text = str(v).replace("\r\n", "\n").replace("\r", "\n")
+    return text.replace("|", "\\|").replace("\n", "<br>")
 
 
 def _nearest(balloons, p, k=3):

@@ -70,5 +70,6 @@ class PageMarks:
     n_annots: int = 0
     unmatched_blue_digits: int = 0
     rotation: int = 0
+    n_pages: int = 1
     red_drawing_spans_dropped: int = 0     # red text the original drawing itself carries
     red_text_unverified: bool = False      # no original to compare red text against

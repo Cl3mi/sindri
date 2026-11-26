@@ -231,3 +231,13 @@ def test_an_unreadable_pair_is_reported_by_type_and_the_rest_still_run(
         assert err.startswith(f"ERROR {part}: could not read (") and err.endswith(")")
         assert "\\" not in err and "/" not in err
     assert "P1:" in printed and (out / "P1.table.md").exists()
+
+
+def test_terminal_line_counts_unused_annotations(page_builder, tmp_path, monkeypatch, capsys):
+    """An annotation the tool could not use (here: no stroke colour) is a silent
+    loss unless the operator sees its count without opening the files."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    page_builder.rect((10, 10, 50, 50), color=None)
+    argv, out = _setup(page_builder, tmp_path)
+    read_feedback.main(argv)
+    assert "unused_annots=1" in capsys.readouterr().out
