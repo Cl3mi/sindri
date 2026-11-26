@@ -67,4 +67,5 @@ class PageMarks:
     unused_annots: List[str] = field(default_factory=list)
     n_red_spans: int = 0
     n_annots: int = 0
+    unmatched_blue_digits: int = 0
     rotation: int = 0

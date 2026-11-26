@@ -99,3 +99,22 @@ def test_annotation_without_stroke_colour_is_listed_unused(page_builder):
     page = page_builder.rect((100, 100, 150, 150), color=None).build()
     pm = extract_page(page)
     assert pm.marks == [] and pm.unused_annots == ["a1:Square"]
+
+
+def test_cyan_digits_are_not_balloons(page_builder):
+    """Cyan is a common CAD layer colour; counting it as our blue would invent balloons."""
+    page = page_builder.text((300, 300), "42", color=(0, 1, 1)).build()
+    assert extract_page(page).balloons == []
+
+
+def test_blue_digit_in_a_circle_of_the_wrong_size_is_unmatched(page_builder):
+    """Only a radius-9 circle is our balloon; a lookalike must be counted, not guessed at."""
+    page = page_builder.blue_circle((300, 300), 30, "5").build()
+    pm = extract_page(page)
+    assert pm.balloons == [] and pm.unmatched_blue_digits == 1
+
+
+def test_superscript_digit_is_not_a_balloon_number(page_builder):
+    """'²'.isdigit() is True but int('²') raises; a stray superscript must not abort the page."""
+    page = page_builder.text((300, 300), "²", color=(0.0, 0.3, 0.8)).build()
+    assert extract_page(page).balloons == []

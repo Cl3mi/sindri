@@ -44,6 +44,12 @@ class PageBuilder:
         self._ops.append(("circle", r))
         return self
 
+    def blue_circle(self, centre, r, digit):
+        """A circle in OUR blue with a number in it, of arbitrary radius --
+        for look-alikes that are not our r=9 balloons."""
+        self._ops.append(("blue_circle", centre, r, digit))
+        return self
+
     def ink(self, strokes):
         self._ops.append(("ink", strokes))
         return self
@@ -83,6 +89,10 @@ class PageBuilder:
                 an = page.add_circle_annot(fitz.Rect(op[1]))
                 an.set_colors(stroke=RED)
                 an.update()
+            elif kind == "blue_circle":
+                _, c, r, digit = op
+                page.draw_circle(c, r, color=(0.0, 0.3, 0.8))
+                page.insert_text((c[0] - 3, c[1] + 3), digit, fontsize=9, color=(0.0, 0.3, 0.8))
             elif kind == "ink":
                 an = page.add_ink_annot(op[1])
                 an.set_colors(stroke=RED)

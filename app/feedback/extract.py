@@ -7,6 +7,7 @@ What the page holds (measured on the client's returned files):
 * every client mark is a red annotation: Line (arrowhead or none), Square,
   Circle, Ink.
 """
+import re
 from math import hypot
 
 import fitz
@@ -14,7 +15,13 @@ import fitz
 from .geom import centre, union
 from .model import Balloon, Comment, Mark, PageMarks
 
-BALLOON_RADIUS = 9.0   # our export's radius; used only when no circle path is found
+# Our export's balloon style, copied from app/pipeline/ballooned_pdf.py (_BLUE,
+# _RADIUS). app/feedback must not import app.pipeline; the tests draw balloons
+# with the real renderer, so a drift there fails here instead of finding nothing.
+OUR_BLUE = (0.0, 0.3, 0.8)
+BLUE_TOL = 0.12        # per channel; tight so cyan CAD layers are not 'our blue'
+BALLOON_RADIUS = 9.0
+RADIUS_TOL = 1.5       # only a circle of this size is one of our balloons
 RIM_TOL = 1.5          # a leader starts on the rim: |distance to centre - r| below this
 LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < this x line height
 
@@ -25,7 +32,7 @@ def colour_family(rgb):
     r, g, b = rgb[:3]
     if r > 0.6 and g < 0.4 and b < 0.4:
         return "red"
-    if b > 0.6 and r < 0.4:
+    if all(abs(v - t) <= BLUE_TOL for v, t in zip((r, g, b), OUR_BLUE)):
         return "blue"
     return "other"
 
@@ -130,21 +137,29 @@ def _blue_geometry(page):
 
 
 def _balloons(page, blue_spans):
+    """Our balloons: a blue number inside a blue circle of OUR radius. A number
+    with no such circle is counted, never guessed at (the span centre is 2-3 pt
+    off the true centre, so a guess would also lose the leader)."""
     circles, segments = _blue_geometry(page)
-    out = []
+    out, unmatched = [], 0
     for text, bb in blue_spans:
-        if not text.isdigit():
+        if not re.fullmatch(r"[0-9]+", text):
             continue
         mid = centre(bb)
-        circ = next((c for c in circles if hypot(c[0] - mid[0], c[1] - mid[1]) <= c[2]), None)
-        cx, cy, r = circ if circ else (mid[0], mid[1], BALLOON_RADIUS)
+        circ = next((c for c in circles
+                     if abs(c[2] - BALLOON_RADIUS) <= RADIUS_TOL
+                     and hypot(c[0] - mid[0], c[1] - mid[1]) <= c[2]), None)
+        if circ is None:
+            unmatched += 1
+            continue
+        cx, cy, r = circ
         end = None
         for a, b in segments:
             for near, far in ((a, b), (b, a)):
                 if abs(hypot(near[0] - cx, near[1] - cy) - r) <= RIM_TOL:
                     end = far
         out.append(Balloon(pos=int(text), centre=(cx, cy), radius=r, leader_end=end))
-    return out
+    return out, unmatched
 
 
 def _marks(page):
@@ -181,6 +196,8 @@ def _marks(page):
 def extract_page(page) -> PageMarks:
     red, blue = _spans(page)
     marks, unused = _marks(page)
-    return PageMarks(comments=merge_spans(red), balloons=_balloons(page, blue),
+    balloons, unmatched = _balloons(page, blue)
+    return PageMarks(comments=merge_spans(red), balloons=balloons,
+                     unmatched_blue_digits=unmatched,
                      marks=marks, unused_annots=unused, n_red_spans=len(red),
                      n_annots=len(marks) + len(unused), rotation=page.rotation)
