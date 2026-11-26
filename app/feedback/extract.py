@@ -30,6 +30,21 @@ def colour_family(rgb):
     return "other"
 
 
+def _to_rgb(c):
+    """Annotation colours live in the annotation's own colour space: 1 component
+    is grey, 3 RGB, 4 CMYK. Normalise to RGB, or None when there is no colour."""
+    if not c:
+        return None
+    if len(c) == 1:
+        return (c[0], c[0], c[0])
+    if len(c) == 4:
+        C, M, Y, K = c
+        return ((1 - C) * (1 - K), (1 - M) * (1 - K), (1 - Y) * (1 - K))
+    if len(c) >= 3:
+        return tuple(c[:3])
+    return None
+
+
 def _span_rgb(c):
     return (((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0)
 
@@ -138,7 +153,7 @@ def _marks(page):
     marks, unused = [], []
     for i, a in enumerate(page.annots() or []):
         name = a.type[1]
-        if colour_family((a.colors or {}).get("stroke")) != "red":
+        if colour_family(_to_rgb((a.colors or {}).get("stroke"))) != "red":
             unused.append(f"a{i + 1}:{name}")
             continue
         mid, rect = f"m{len(marks) + 1}", tuple(a.rect)

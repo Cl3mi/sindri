@@ -75,7 +75,9 @@ class PageBuilder:
                 an.update()
             elif kind == "rect":
                 an = page.add_rect_annot(fitz.Rect(op[1]))
-                an.set_colors(stroke=op[2])
+                # None = no stroke colour at all ([] clears /C); any other list
+                # is written as-is, so 1/3/4-component colours can be tested.
+                an.set_colors(stroke=[] if op[2] is None else op[2])
                 an.update()
             elif kind == "circle":
                 an = page.add_circle_annot(fitz.Rect(op[1]))

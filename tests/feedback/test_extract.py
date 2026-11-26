@@ -79,3 +79,23 @@ def test_non_red_annotations_are_listed_unused_and_counted(page_builder):
     pm = extract_page(page)
     assert [m.kind for m in pm.marks] == ["rect"]
     assert pm.unused_annots == ["a1:Square"] and pm.n_annots == 2
+
+
+def test_grey_annotation_is_listed_unused_without_crashing(page_builder):
+    """Annotation colours come in 1, 3 or 4 components; one grey stroke must not abort the page."""
+    page = page_builder.rect((100, 100, 150, 150), color=[0.5]).build()
+    pm = extract_page(page)
+    assert pm.marks == [] and pm.unused_annots == ["a1:Square"]
+
+
+def test_cmyk_red_annotation_is_a_mark(page_builder):
+    """A client's CMYK red is still their markup; reading it as 'not red' would drop their remark's anchor."""
+    page = page_builder.rect((100, 100, 150, 150), color=[0, 1, 1, 0]).build()
+    assert [m.kind for m in extract_page(page).marks] == ["rect"]
+
+
+def test_annotation_without_stroke_colour_is_listed_unused(page_builder):
+    """An annotation with no stroke has no colour to judge; it must be accounted for, not crash."""
+    page = page_builder.rect((100, 100, 150, 150), color=None).build()
+    pm = extract_page(page)
+    assert pm.marks == [] and pm.unused_annots == ["a1:Square"]
