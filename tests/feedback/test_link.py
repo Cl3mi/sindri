@@ -188,3 +188,18 @@ def test_two_crossing_leaders_stay_two_leaders():
               marks=[M("m1", "line", [(82, 16), (192, 198)]), M("m2", "line", [(82, 206), (192, 22)])])
     assert by_method(res, "cross") == []
     assert sorted((l.comment_id, tuple(l.balloon_pos)) for l in by_method(res, "leader")) == [("c1", (7,)), ("c2", (8,))]
+
+
+def test_leader_to_empty_space_is_a_region_not_a_nearby_balloon():
+    """A remark the client led to a spot with no balloon is about that spot; falling through to 'nearest balloon' would pin it on the wrong balloon."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(5, 100, 16)],
+              marks=[M("m1", "line", [(82, 16), (300, 300)])])
+    (l,) = by_method(res, "leader")
+    assert (l.comment_id, l.balloon_pos, l.region) == ("c1", [], (300, 300, 300, 300))
+    assert by_method(res, "nearest_balloon") == [] and res.unused_marks == []
+
+
+def test_a_line_lying_on_its_own_remark_is_unused():
+    """An underline of a remark leads nowhere; it must not be reported as a pointer to a region."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], marks=[M("m1", "line", [(12, 24), (78, 24)])])
+    assert res.unused_marks == ["m1"] and by_method(res, "leader") == []

@@ -129,6 +129,18 @@ def link_page(pm: PageMarks) -> LinkResult:
                 explicit.add(cid)
                 break
         else:
+            # no balloon or frame at either end. If exactly one end touches a
+            # remark and the other leaves it for open space, it points at a spot.
+            touched = [_comment_touching(comments, e, LEADER_TOUCH) for e in (p, q)]
+            if sum(1 for t in touched if t) == 1:
+                cid = next(t for t in touched if t)
+                far = q if touched[0] else p
+                bbox = next(c.bbox for c in comments if c.id == cid)
+                if not contains(inflate(bbox, LEADER_TOUCH), far):
+                    add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[], method="leader",
+                        region=(far[0], far[1], far[0], far[1]))
+                    explicit.add(cid)
+                    continue
             unused.append(ln.id)
 
     # rule 5
