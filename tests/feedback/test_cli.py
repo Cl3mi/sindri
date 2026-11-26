@@ -90,3 +90,32 @@ def test_no_pdfs_flag_and_no_root_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SINDRI_CLIENT_ROOT", raising=False)   # conftest leaves protected roots empty
     assert read_feedback.main(["--out", str(tmp_path / "out")]) == 2
     assert "--pdfs" in capsys.readouterr().err
+
+
+def _bad_pairs(tmp_path):
+    """Corrupt and zero-page drawings, each with a workbook, sorting BEFORE the good pair."""
+    pdfs, sheets = tmp_path / "pdfs", tmp_path / "sheets"
+    (pdfs / "A_ballooned_feedback.pdf").write_bytes(b"this is not a drawing")
+    (pdfs / "B_ballooned_feedback.pdf").write_bytes(
+        b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+        b"trailer<</Root 1 0 R/Size 3>>\n%%EOF\n")
+    for part in ("A", "B"):
+        make_sheet(sheets / f"{part}_feedback.xlsx", [(1, "Distance", "10", None, None, False, None)])
+
+
+def test_an_unreadable_pair_is_reported_by_type_and_the_rest_still_run(
+        page_builder, tmp_path, monkeypatch, capsys):
+    """One bad file must not hide the other pairs, and the message may carry only
+    the exception TYPE: its text can contain client paths and file content."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    _bad_pairs(tmp_path)
+    assert read_feedback.main(argv) == 1
+    printed = capsys.readouterr().out
+    lines = printed.splitlines()
+    for part in ("A", "B"):
+        err = next(l for l in lines if l.startswith(f"ERROR {part}:"))
+        assert err.startswith(f"ERROR {part}: could not read (") and err.endswith(")")
+        assert "\\" not in err and "/" not in err
+    assert "P1:" in printed and (out / "P1.table.md").exists()

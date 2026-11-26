@@ -75,17 +75,26 @@ def main(argv=None) -> int:
             print(f"SKIP {part}: no feedback workbook")
             status = 1
             continue
-        doc = fitz.open(pdf)
-        if doc.page_count != 1:
-            print(f"WARN {part}: {doc.page_count} pages, reading page 1 only")
-        pm = extract_page(doc[0])
-        doc.close()
-        lr = link_page(pm)
-        rows = read_sheet(sheet)
-        chk = build_checks(pm, lr, rows)
-        (out / f"{part}.marks.json").write_text(
-            json.dumps(marks_json(part, pm, lr, chk), ensure_ascii=False, indent=1))
-        (out / f"{part}.table.md").write_text(table_md(part, pm, lr, rows, chk))
+        try:
+            doc = fitz.open(pdf)
+            try:
+                if doc.page_count < 1:
+                    raise ValueError("no pages")
+                if doc.page_count != 1:
+                    print(f"WARN {part}: {doc.page_count} pages, reading page 1 only")
+                pm = extract_page(doc[0])
+            finally:
+                doc.close()
+            lr = link_page(pm)
+            rows = read_sheet(sheet)
+            chk = build_checks(pm, lr, rows)
+            (out / f"{part}.marks.json").write_text(
+                json.dumps(marks_json(part, pm, lr, chk), ensure_ascii=False, indent=1))
+            (out / f"{part}.table.md").write_text(table_md(part, pm, lr, rows, chk))
+        except Exception as e:   # type only: the text can hold client paths or content
+            print(f"ERROR {part}: could not read ({type(e).__name__})")
+            status = 1
+            continue
         print(f"{part}: remarks={len(pm.comments)} balloons={len(pm.balloons)} rows={len(rows)}"
               f" links={len(lr.links)} crosses={lr.n_crosses} unresolved={len(lr.unresolved)}"
               f" problems={len(chk['problems'])}")
