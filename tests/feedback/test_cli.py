@@ -26,9 +26,9 @@ def test_writes_marks_and_table_and_prints_counts_only(page_builder, tmp_path, m
     monkeypatch.delenv("CLAUDECODE", raising=False)
     argv, out = _setup(page_builder, tmp_path)
     assert read_feedback.main(argv) == 0
-    data = json.loads((out / "P1.marks.json").read_text())
+    data = json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))
     assert data["kind"] == "feedback-marks" and data["checks"]["problems"] == []
-    assert (out / "P1.table.md").read_text().startswith("# Feedback P1")
+    assert (out / "P1.table.md").read_text(encoding="utf-8").startswith("# Feedback P1")
     printed = capsys.readouterr().out
     assert "P1:" in printed and "falsch" not in printed
 
@@ -90,6 +90,27 @@ def test_no_pdfs_flag_and_no_root_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SINDRI_CLIENT_ROOT", raising=False)   # conftest leaves protected roots empty
     assert read_feedback.main(["--out", str(tmp_path / "out")]) == 2
     assert "--pdfs" in capsys.readouterr().err
+
+
+def test_output_is_written_as_utf8_whatever_the_locale(page_builder, tmp_path, monkeypatch):
+    """Drawing remarks carry diameter signs and umlauts; on a Windows or C-locale
+    shell the default encoding would crash the write or mangle them."""
+    import pathlib
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    make_sheet(tmp_path / "sheets" / "P1_feedback.xlsx",
+               [(1, "Distance", "10", None, None, False, "⌀ 5 größer")])
+    seen = []
+    real = pathlib.Path.write_text
+
+    def spy(self, data, encoding=None, **kw):
+        seen.append(encoding)
+        return real(self, data, encoding=encoding, **kw)
+    monkeypatch.setattr(pathlib.Path, "write_text", spy)
+    assert read_feedback.main(argv) == 0
+    assert seen and set(seen) == {"utf-8"}
+    assert "⌀ 5 größer" in (out / "P1.table.md").read_text(encoding="utf-8")
+    json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))
 
 
 def _bad_pairs(tmp_path):

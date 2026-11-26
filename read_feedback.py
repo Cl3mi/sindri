@@ -89,8 +89,8 @@ def main(argv=None) -> int:
             rows = read_sheet(sheet)
             chk = build_checks(pm, lr, rows)
             (out / f"{part}.marks.json").write_text(
-                json.dumps(marks_json(part, pm, lr, chk), ensure_ascii=False, indent=1))
-            (out / f"{part}.table.md").write_text(table_md(part, pm, lr, rows, chk))
+                json.dumps(marks_json(part, pm, lr, chk), ensure_ascii=False, indent=1), encoding="utf-8")
+            (out / f"{part}.table.md").write_text(table_md(part, pm, lr, rows, chk), encoding="utf-8")
         except Exception as e:   # type only: the text can hold client paths or content
             print(f"ERROR {part}: could not read ({type(e).__name__})")
             status = 1
