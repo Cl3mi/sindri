@@ -87,24 +87,45 @@ two runs are comparable. Rules apply in this order; a mark is consumed once.
 
 1. **Remark blocks**: red spans merge when they overlap horizontally and the
    vertical gap is < 1.5 x line height.
-2. **Crosses** cover every balloon whose circle meets the cross bbox → verdict
-   `discard`. A cross over no balloon → `ignore_region`. A remark attaches only
-   through rules 3-5.
-3. **Arrows**: the tail takes the remark block whose bbox, inflated by 6 pt,
-   contains it. The head takes a balloon within 12 pt of its circle; if two
-   balloons are both in reach it is **ambiguous** and keeps both as
-   `balloon_candidates` with no `balloon_pos`; else the rect/circle it lands in
-   (chain remark → shape → balloons); else a bare point, `region`.
-4. **Leaders** (plain lines not part of a cross): one end touching a remark
-   block, the other a balloon (same tie rule) or shape → same chain. A leader
-   from a remark into empty space is a **region** link (`balloon_pos` empty,
-   `region` = the far end).
-5. **Rect / circle / leftover ink** (a freehand frame counts as a shape)
-   contains every balloon whose centre OR leader end lies inside, so a balloon
-   outside the frame pointing in counts. A shape without a remark from rules
-   3-4 takes the **unique nearest** block within 40 pt (runner-up at least 1.5x
-   farther). A remark claimed as nearest by two frames makes both **ambiguous**.
-   Candidates of an ambiguous link are never anchored elsewhere.
+2. **Crosses**: a cross whose larger side is under `AREA_CROSS_MIN` (150 pt) is a
+   balloon mark and covers only balloons whose centre is within radius +
+   `CROSS_STROKE_TOL` (3 pt) of a stroke segment (measured: true hits 0.2-4.4 pt,
+   over-discarded neighbours 17-22 pt). A larger cross is an area mark and
+   covers every balloon whose circle meets its bbox. Covered balloons → verdict
+   `discard`; none → `ignore_region`. A remark attaches only after rule 5 (see
+   5b).
+3. **Arrows**: the tail takes the NEAREST remark within `REMARK_REACH` (12 pt,
+   point to bbox; the client's text-box frame sits 7-11 pt off the text), only if
+   unique (runner-up at least 1.5x farther, else the link is **ambiguous** with
+   `candidates`). The head points at the dimension, not at our balloon, so a
+   balloon is a candidate when the head is within `HEAD_TO_BALLOON` (20 pt) of
+   its rim OR within `HEAD_TO_CALLOUT` (30 pt) of its leader end; its score is
+   the nearer of the two. A head inside a rim wins outright; otherwise the best
+   score wins only if the runner-up's (over ALL balloons, no cutoff) is at least
+   1.5x larger, else the link is **ambiguous** and keeps both as
+   `balloon_candidates` with no `balloon_pos`. No balloon: the rect/circle/ink
+   frame it lands in (chain remark → shape → balloons); else a bare point,
+   `region`.
+4. **Leaders** (plain lines not part of a cross): one end reaching a remark
+   (same `REMARK_REACH` and uniqueness as a tail), the other a balloon (same
+   head rule) or shape → same chain. A leader from a remark into empty space is
+   a **region** link (`balloon_pos` empty, `region` = the far end).
+5. **Rect / circle / leftover ink** is a frame, except: a rect/circle with both
+   sides under `MIN_FRAME` (10 pt) is a stray click, and an ink counts only if
+   one stroke is closed (start-end gap at most `INK_CLOSED_FRAC` = 0.2 of its
+   bbox diagonal; measured: open strokes 0.5-0.98, the real loop 0.02). Both
+   others go to `unused_marks`. A frame contains every balloon whose centre OR
+   leader end lies inside, so a balloon outside the frame pointing in counts. A
+   frame without a remark from rules 3-4 takes the **unique nearest** block
+   within 40 pt (runner-up at least 1.5x farther). A remark claimed as nearest
+   by two frames makes both **ambiguous**. Candidates of an ambiguous link are
+   never anchored elsewhere.
+   5b. **Crosses take a remark**: after frames and before rule 6, each cross
+   without a remark takes the nearest FREE remark (not tied by an arrow or
+   leader, not claimed by a frame) within 40 pt, rect to rect, unique by the
+   same 1.5x rule; a tie, or one remark wanted by two crosses, is ambiguous.
+   The verdict is unchanged. (Measured: one real case at 29 pt; every other
+   cross had its nearest remark 53 pt or more away.)
 6. **Leftover remarks**: a clear nearest balloon within **20 pt** of its rim
    whose runner-up is at least 1.5x farther → `nearest_balloon`; otherwise
    `unanchored` (a general remark).
