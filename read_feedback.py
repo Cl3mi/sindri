@@ -24,7 +24,7 @@ from pathlib import Path
 
 import fitz
 
-from app.feedback.extract import extract_page
+from app.feedback.extract import extract_page, red_spans
 from app.feedback.link import link_page
 from app.feedback.report import build_checks, marks_json, table_md
 from app.feedback.sheet import read_sheet
@@ -33,18 +33,41 @@ REPO = Path(__file__).resolve().parent
 SUFFIX = "_ballooned_feedback.pdf"
 
 
-def _default_pdf_dir():
+def _client_root():
     """The client root's path is deliberately not in the repo: take it from the
     environment, else from the protected-roots file the guard already reads."""
     env = os.environ.get("SINDRI_CLIENT_ROOT")
     if env:
-        return Path(env) / "feedback" / "pdf"
+        return Path(env)
     try:
         from app.eval.review import _protected_roots
         roots = _protected_roots()
     except Exception:   # a broken roots file is "no root", never a traceback with paths
         roots = []
-    return roots[0] / "feedback" / "pdf" if roots else None
+    return roots[0] if roots else None
+
+
+def _default_pdf_dir():
+    root = _client_root()
+    return root / "feedback" / "pdf" if root else None
+
+
+def _original_red(originals_dir, part):
+    """Red spans of the part's ORIGINAL drawing (page 0), or None when there is
+    no readable original; the page is then reported as unverified."""
+    if originals_dir is None:
+        return None
+    path = Path(originals_dir) / f"{part}.pdf"
+    if not path.is_file():
+        return None
+    try:
+        doc = fitz.open(path)
+        try:
+            return red_spans(doc[0]) if doc.page_count else None
+        finally:
+            doc.close()
+    except Exception:
+        return None
 
 
 def _out_refusal(out):
@@ -79,6 +102,9 @@ def main(argv=None) -> int:
         return 2
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdfs", default=None)
+    ap.add_argument("--originals", default=None,
+                    help="clean original drawings named <part> plus the drawing extension; "
+                         "default: <client root>/corpus/originals")
     ap.add_argument("--sheets", default=str(REPO / "feedback"))
     ap.add_argument("--out", default=str(REPO / "feedback" / "out"))
     a = ap.parse_args(argv)
@@ -94,6 +120,11 @@ def main(argv=None) -> int:
     if not pdfs:
         print(f"no *{SUFFIX} under --pdfs", file=sys.stderr)
         return 2
+    if a.originals:
+        originals = Path(a.originals)
+    else:
+        root = _client_root()
+        originals = root / "corpus" / "originals" if root else None
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     status = 0
@@ -111,7 +142,7 @@ def main(argv=None) -> int:
                     raise ValueError("no pages")
                 if doc.page_count != 1:
                     print(f"WARN {part}: {doc.page_count} pages, reading page 1 only")
-                pm = extract_page(doc[0])
+                pm = extract_page(doc[0], original_red=_original_red(originals, part))
             finally:
                 doc.close()
             lr = link_page(pm)
@@ -126,7 +157,8 @@ def main(argv=None) -> int:
             continue
         print(f"{part}: remarks={len(pm.comments)} balloons={len(pm.balloons)} rows={len(sheet_data.rows)}"
               f" links={len(lr.links)} crosses={lr.n_crosses} unresolved={len(lr.unresolved)}"
-              f" problems={len(chk['problems'])}")
+              f" problems={len(chk['problems'])}"
+              + (" unverified" if pm.red_text_unverified else f" red_dropped={pm.red_drawing_spans_dropped}"))
         if chk["problems"]:
             status = 1
     return status

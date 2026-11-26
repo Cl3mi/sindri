@@ -152,6 +152,58 @@ def test_the_default_out_dir_is_accepted(tmp_path, monkeypatch, capsys):
     assert "refusing" not in capsys.readouterr().err
 
 
+def _with_original(page_builder, tmp_path):
+    """Feedback page = original red note + the client's own remark; originals dir holds the clean drawing."""
+    pdfs, sheets, out = tmp_path / "pdfs", tmp_path / "sheets", tmp_path / "out"
+    originals = tmp_path / "originals"
+    pdfs.mkdir(); sheets.mkdir(); originals.mkdir()
+    (page_builder.balloon(1, (100, 100), (150, 90, 200, 110))
+     .source_text((300, 300), "DRAWINGNOTE").text((112, 60), "falsch"))
+    page_builder.save_original(originals / "P1.pdf")
+    page_builder.save(pdfs / "P1_ballooned_feedback.pdf")
+    make_sheet(sheets / "P1_feedback.xlsx", [(1, "Distance", "10", None, None, False, None)])
+    return ["--pdfs", str(pdfs), "--sheets", str(sheets), "--out", str(out)], originals, out
+
+
+def test_red_drawing_text_is_filtered_when_the_original_is_found(page_builder, tmp_path, monkeypatch, capsys):
+    """Red text printed on the drawing itself is client drawing content; it must not reach the files
+    an agent reads, and the run must say how many spans it removed."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, originals, out = _with_original(page_builder, tmp_path)
+    assert read_feedback.main(argv + ["--originals", str(originals)]) == 0
+    blob = (out / "P1.table.md").read_text(encoding="utf-8") + (out / "P1.marks.json").read_text(encoding="utf-8")
+    assert "DRAWINGNOTE" not in blob and "falsch" in blob
+    chk = json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))["checks"]
+    assert chk["red_drawing_spans_dropped"] == 1 and chk["red_text_unverified"] is False
+    printed = capsys.readouterr().out
+    assert "red_dropped=1" in printed and "unverified" not in printed
+
+
+def test_a_part_without_an_original_is_unverified_not_failed(page_builder, tmp_path, monkeypatch, capsys):
+    """No original means red drawing text could remain in the output; that is
+    stated on the terminal and in the checks, but is not a failed check."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, originals, out = _with_original(page_builder, tmp_path)
+    (originals / "P1.pdf").unlink()
+    assert read_feedback.main(argv + ["--originals", str(originals)]) == 0
+    chk = json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))["checks"]
+    assert chk["red_text_unverified"] is True and chk["problems"] == []
+    assert "unverified" in capsys.readouterr().out
+
+
+def test_default_originals_dir_comes_from_the_client_root(page_builder, tmp_path, monkeypatch):
+    """Operators should not have to repeat the root: the originals sit in its corpus folder."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, originals, out = _with_original(page_builder, tmp_path)
+    root = tmp_path / "envroot"
+    (root / "corpus").mkdir(parents=True)
+    originals.rename(root / "corpus" / "originals")
+    monkeypatch.setenv("SINDRI_CLIENT_ROOT", str(root))
+    assert read_feedback.main(argv) == 0
+    chk = json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))["checks"]
+    assert chk["red_drawing_spans_dropped"] == 1
+
+
 def _bad_pairs(tmp_path):
     """Corrupt and zero-page drawings, each with a workbook, sorting BEFORE the good pair."""
     pdfs, sheets = tmp_path / "pdfs", tmp_path / "sheets"

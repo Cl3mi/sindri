@@ -18,6 +18,7 @@ class PageBuilder:
         self.tmp = tmp_path
         self._balloons = []
         self._ops = []
+        self._src_texts = []
         self._doc = None
 
     def balloon(self, pos, centre, box):
@@ -44,6 +45,12 @@ class PageBuilder:
         self._ops.append(("circle", r))
         return self
 
+    def source_text(self, xy, s, color=RED, size=9):
+        """Text that is part of the ORIGINAL drawing (present before balloons
+        and markup), e.g. a red note the drawing itself carries."""
+        self._src_texts.append((xy, s, color, size))
+        return self
+
     def blue_circle(self, centre, r, digit):
         """A circle in OUR blue with a number in it, of arbitrary radius --
         for look-alikes that are not our r=9 balloons."""
@@ -54,12 +61,22 @@ class PageBuilder:
         self._ops.append(("ink", strokes))
         return self
 
+    def _write_source(self, path):
+        d = fitz.open()
+        page = d.new_page(width=800, height=600)
+        for xy, s, color, size in self._src_texts:
+            page.insert_text(xy, s, fontsize=size, color=color)
+        d.save(path)
+        d.close()
+
+    def save_original(self, path):
+        """The clean drawing as the client received it: source text only."""
+        self._write_source(path)
+        return path
+
     def save(self, path):
         src = self.tmp / "src.pdf"
-        d = fitz.open()
-        d.new_page(width=800, height=600)
-        d.save(src)
-        d.close()
+        self._write_source(src)
         rows = [Characteristic(pos=p, balloon_xy=(c[0] * S, c[1] * S),
                                target_region=tuple(v * S for v in box))
                 for p, c, box in self._balloons]

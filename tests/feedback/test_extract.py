@@ -134,3 +134,35 @@ def test_double_headed_arrow_is_a_plain_line(page_builder):
     page = page_builder.line((10, 10), (100, 50), start_head=True, end_head=True).build()
     (m,) = extract_page(page).marks
     assert m.kind == "line" and m.points == [(10, 10), (100, 50)]
+
+
+def test_red_text_that_is_also_on_the_original_is_drawing_content(page_builder):
+    """Some drawings print red notes themselves. They are client DRAWING text, not
+    remarks, and must never reach the output the agent reads; only a red span the
+    original lacks (same text, same place) is the client's own."""
+    from app.feedback.extract import red_spans
+    import fitz
+    page_builder.source_text((300, 300), "NOTE 5x")
+    page_builder.text((300, 400), "falsch")
+    original = fitz.open(page_builder.save_original(page_builder.tmp / "orig.pdf"))
+    pm = extract_page(page_builder.build(), original_red=red_spans(original[0]))
+    assert [c.text for c in pm.comments] == ["falsch"]
+    assert pm.red_drawing_spans_dropped == 1 and pm.n_red_spans == 1
+    assert pm.red_text_unverified is False
+
+
+def test_without_an_original_red_text_is_flagged_unverified(page_builder):
+    """With no original to compare against the tool cannot tell drawing text from
+    remarks, so it must say so instead of implying the output is clean."""
+    pm = extract_page(page_builder.text((300, 400), "falsch").build())
+    assert pm.red_text_unverified is True and pm.red_drawing_spans_dropped == 0
+
+
+def test_same_text_in_another_place_is_still_a_remark():
+    """The client may retype a note that the drawing also has elsewhere; only the
+    same text at the same spot (within 2 pt) is the drawing's own."""
+    from app.feedback.extract import drop_drawing_spans
+    fb = [("NOTE", (10, 10, 40, 20)), ("NOTE", (100, 100, 130, 110)), ("neu", (5, 5, 9, 9))]
+    orig = [("NOTE", (11, 10, 41, 20))]
+    kept, n = drop_drawing_spans(fb, orig)
+    assert n == 1 and [t for t, _ in kept] == ["NOTE", "neu"] and kept[0][1][0] == 100

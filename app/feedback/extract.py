@@ -23,13 +23,15 @@ BLUE_TOL = 0.12        # per channel; tight so cyan CAD layers are not 'our blue
 BALLOON_RADIUS = 9.0
 RADIUS_TOL = 1.5       # only a circle of this size is one of our balloons
 RIM_TOL = 1.5          # a leader starts on the rim: |distance to centre - r| below this
+DRAWING_SPAN_TOL = 2.0  # a red span this close (centre to centre) to the same text on the original is drawing content
 LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < this x line height
 
 # Recorded in every marks file (report.thresholds); a test fails when a new
 # numeric constant here is left out, so a knob cannot go unrecorded.
 EXTRACT_THRESHOLDS = {"OUR_BLUE": list(OUR_BLUE), "BLUE_TOL": BLUE_TOL,
                       "BALLOON_RADIUS": BALLOON_RADIUS, "RADIUS_TOL": RADIUS_TOL,
-                      "RIM_TOL": RIM_TOL, "LINE_GAP_FACTOR": LINE_GAP_FACTOR}
+                      "RIM_TOL": RIM_TOL, "LINE_GAP_FACTOR": LINE_GAP_FACTOR,
+                      "DRAWING_SPAN_TOL": DRAWING_SPAN_TOL}
 
 
 def colour_family(rgb):
@@ -79,6 +81,31 @@ def _spans(page):
                 elif fam == "blue":
                     blue.append(item)
     return red, blue
+
+
+def red_spans(page):
+    """The (text, bbox) of every red span on a page; the original drawing's list
+    is what `extract_page(original_red=...)` filters the feedback page against."""
+    return _spans(page)[0]
+
+
+def drop_drawing_spans(spans, original_spans):
+    """-> (kept, n_dropped). A red span that matches one on the ORIGINAL drawing
+    (same text, bbox centres within DRAWING_SPAN_TOL) is the drawing's own red
+    text, not a client remark. Each original span is used once. Pure: no files."""
+    pool = list(original_spans)
+    kept, dropped = [], 0
+    for text, bb in spans:
+        mx, my = centre(bb)
+        hit = next((i for i, (ot, ob) in enumerate(pool)
+                    if ot == text and hypot(centre(ob)[0] - mx, centre(ob)[1] - my) <= DRAWING_SPAN_TOL),
+                   None)
+        if hit is None:
+            kept.append((text, bb))
+        else:
+            pool.pop(hit)
+            dropped += 1
+    return kept, dropped
 
 
 def _joins(a, b):
@@ -215,12 +242,18 @@ def _marks(page):
     return marks, unused
 
 
-def extract_page(page) -> PageMarks:
-    """One page -> its remarks, our balloons and the client's red marks."""
+def extract_page(page, original_red=None) -> PageMarks:
+    """One page -> its remarks, our balloons and the client's red marks.
+    `original_red` is red_spans() of the original drawing's page, or None when
+    no original was found, in which case the result says red text is unverified."""
     red, blue = _spans(page)
+    dropped = 0
+    if original_red is not None:
+        red, dropped = drop_drawing_spans(red, original_red)
     marks, unused = _marks(page)
     balloons, unmatched = _balloons(page, blue)
     return PageMarks(comments=merge_spans(red), balloons=balloons,
                      unmatched_blue_digits=unmatched,
                      marks=marks, unused_annots=unused, n_red_spans=len(red),
-                     n_annots=len(marks) + len(unused), rotation=page.rotation)
+                     n_annots=len(marks) + len(unused), rotation=page.rotation,
+                     red_drawing_spans_dropped=dropped, red_text_unverified=original_red is None)

@@ -56,6 +56,8 @@ def build_checks(pm, lr, sheet):
             "rows_without_pos": [r.row for r in sheet.rows_without_pos], "n_red_spans": pm.n_red_spans,
             "spans_in_remarks": spans, "n_annots": pm.n_annots,
             "unmatched_blue_digits": pm.unmatched_blue_digits,
+            "red_drawing_spans_dropped": pm.red_drawing_spans_dropped,
+            "red_text_unverified": pm.red_text_unverified,
             "multi_balloon_crosses": multi,
             "unused_annots": list(pm.unused_annots), "unused_marks": list(lr.unused_marks),
             "unaccounted_marks": unaccounted, "unlinked_remarks": unlinked,
