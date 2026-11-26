@@ -23,6 +23,8 @@ LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame tou
 SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
 AREA_CROSS_MIN = 150.0     # a cross whose larger side is under this is a balloon mark, not an area mark
 CROSS_STROKE_TOL = 3.0     # a small cross discards a balloon whose centre is within radius + this of a stroke
+INK_CLOSED_FRAC = 0.2      # a freehand frame has a stroke whose start-end gap is under this x the bbox diagonal
+MIN_FRAME = 10.0           # a rect/circle with both sides under this is a stray click
 NEAREST_MAX = 40.0         # farthest a remark may sit from what it describes
 NEAREST_BALLOON_MAX = 20.0  # tighter: a remark with no mark at all must sit right by its balloon
 UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
@@ -31,6 +33,7 @@ THRESHOLDS = {
     "REMARK_REACH": REMARK_REACH, "HEAD_TO_BALLOON": HEAD_TO_BALLOON, "HEAD_TO_CALLOUT": HEAD_TO_CALLOUT,
     "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
     "AREA_CROSS_MIN": AREA_CROSS_MIN, "CROSS_STROKE_TOL": CROSS_STROKE_TOL,
+    "INK_CLOSED_FRAC": INK_CLOSED_FRAC, "MIN_FRAME": MIN_FRAME,
     "NEAREST_MAX": NEAREST_MAX, "NEAREST_BALLOON_MAX": NEAREST_BALLOON_MAX,
     "UNIQUE_RATIO": UNIQUE_RATIO,
 }
@@ -79,6 +82,19 @@ def _balloon_at(balloons, p):
         if s2 == s1 or s2 < UNIQUE_RATIO * s1:
             return None, [best[3], scored[1][3]]
     return best[3], []
+
+
+def _is_frame(m):
+    """rect/circle/ink that can frame something: not a stray click (both sides
+    under MIN_FRAME), and a freehand ink only if one stroke closes on itself
+    (measured: open strokes end 50-98% of the bbox diagonal from their start,
+    the real loop 2%)."""
+    w, h = m.rect[2] - m.rect[0], m.rect[3] - m.rect[1]
+    if m.kind in ("rect", "circle"):
+        return not (w < MIN_FRAME and h < MIN_FRAME)
+    diag = hypot(w, h)
+    return any(len(st) >= 2 and hypot(st[0][0] - st[-1][0], st[0][1] - st[-1][1]) <= INK_CLOSED_FRAC * diag
+               for st in m.strokes)
 
 
 def _crossed_out(cr, b):
@@ -154,7 +170,9 @@ def link_page(pm: PageMarks) -> LinkResult:
         add(comment_id=None, mark_ids=list(cr.mark_ids), balloon_pos=hit, method="cross",
             verdict="discard" if hit else "ignore_region", region=cr.rect)
 
-    shapes = [m for m in marks if m.kind in SHAPE_KINDS]
+    candidates = [m for m in marks if m.kind in SHAPE_KINDS]
+    shapes = [m for m in candidates if _is_frame(m)]
+    unused.extend(m.id for m in candidates if not _is_frame(m))
 
     # rule 3
     for a in (m for m in marks if m.kind == "arrow"):

@@ -332,3 +332,30 @@ def test_large_cross_keeps_the_bbox_rule():
     res = run(balloons=[B(1, 200, 30), B(2, 200, 270), B(3, 30, 150)], marks=_x(0, 0, 400, 300))
     (l,) = by_method(res, "cross")
     assert l.balloon_pos == [1, 2, 3]
+
+
+def _ink(id, strokes):
+    pts = [p for s in strokes for p in s]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return Mark(id, "ink", pts, (min(xs), min(ys), max(xs), max(ys)), [list(s) for s in strokes])
+
+
+def test_closed_freehand_loop_is_a_frame():
+    """A loop the client closed encloses what they meant; it must still frame its balloon."""
+    loop = [(100, 100), (200, 100), (200, 200), (100, 200), (101, 101)]
+    res = run(comments=[C("c1", (100, 60, 200, 72))], balloons=[B(5, 150, 150)], marks=[_ink("m1", [loop])])
+    (l,) = by_method(res, "nearest_unique")
+    assert l.balloon_pos == [5]
+
+
+def test_open_ink_stroke_is_not_a_frame():
+    """Measured: open strokes (underlines, arcs) have a start-end gap of 50-98% of their bbox diagonal; treating them as frames links every balloon in their bbox."""
+    arc = [(100, 100), (150, 90), (200, 100), (210, 150), (200, 200)]
+    res = run(comments=[C("c1", (100, 60, 200, 72))], balloons=[B(5, 150, 150)], marks=[_ink("m1", [arc])])
+    assert res.unused_marks == ["m1"] and res.links[-1].balloon_pos == [] and all(5 not in l.balloon_pos for l in res.links)
+
+
+def test_tiny_rect_is_a_stray_click_not_a_frame():
+    """Measured: a 4x6 pt rectangle is an accidental click; as a frame it would take the nearest remark."""
+    res = run(comments=[C("c1", (100, 60, 200, 72))], marks=[M("m1", "rect", rect=(100, 80, 104, 86))])
+    assert res.unused_marks == ["m1"] and by_method(res, "no_remark") == []
