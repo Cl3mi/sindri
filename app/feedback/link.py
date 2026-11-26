@@ -76,7 +76,7 @@ def nearest_unique(dists):
 
 
 def link_page(pm: PageMarks) -> LinkResult:
-    crosses, marks = find_crosses(pm.marks)
+    crosses, marks = find_crosses(pm.marks, pm.comments)
     comments, balloons = pm.comments, pm.balloons
     links, unused = [], []
     explicit = set()   # remarks tied by an arrow or leader: not up for 'nearest'

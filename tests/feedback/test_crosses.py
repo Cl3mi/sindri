@@ -39,3 +39,23 @@ def test_a_third_line_is_left_over():
     crosses, rest = find_crosses([L("m1", (0, 0), (20, 20)), L("m2", (20, 0), (0, 20)),
                                   L("m3", (100, 0), (100, 50))])
     assert len(crosses) == 1 and [m.id for m in rest] == ["m3"]
+
+
+def test_two_leaders_crossing_each_other_are_not_a_cross():
+    """Two leaders from remarks can cross on the page; reading that as an X would silently discard two balloons the client never crossed out."""
+    from app.feedback.model import Comment
+    comments = [Comment("c1", "a", (10, 10, 80, 22)), Comment("c2", "b", (10, 200, 80, 212))]
+    crosses, rest = find_crosses([L("m1", (82, 16), (192, 198)), L("m2", (82, 206), (192, 22))], comments)
+    assert crosses == [] and len(rest) == 2
+
+
+def test_a_very_lopsided_pair_is_not_a_cross():
+    """A hand-drawn X has two strokes of similar size; a tiny tick over a long line is a leader touching something."""
+    crosses, _ = find_crosses([L("m1", (0, 0), (100, 100)), L("m2", (52, 48), (48, 52))])
+    assert crosses == []
+
+
+def test_two_nearly_parallel_lines_are_not_a_cross():
+    """Lines meeting at a shallow angle are one stroke retraced, not an X; an X's arms are clearly apart."""
+    crosses, _ = find_crosses([L("m1", (0, 0), (100, 10)), L("m2", (0, 10), (100, 0))])
+    assert crosses == []

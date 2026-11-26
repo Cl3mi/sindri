@@ -177,3 +177,14 @@ def test_every_remark_ends_up_in_some_link_even_after_a_tie():
     res = run(comments=[C("c1", (200, 180, 260, 190)), C("c2", (270, 210, 330, 222))],
               marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
     assert {l.comment_id for l in res.links if l.comment_id} == {"c1", "c2"}
+
+
+# --- review fixes ----------------------------------------------------------
+
+def test_two_crossing_leaders_stay_two_leaders():
+    """A WRONG link is worse than an unresolved one: crossing leaders must each keep their own balloon, not become a discard."""
+    res = run(comments=[C("c1", (10, 10, 80, 22)), C("c2", (10, 200, 80, 212))],
+              balloons=[B(7, 200, 200), B(8, 200, 20)],
+              marks=[M("m1", "line", [(82, 16), (192, 198)]), M("m2", "line", [(82, 206), (192, 22)])])
+    assert by_method(res, "cross") == []
+    assert sorted((l.comment_id, tuple(l.balloon_pos)) for l in by_method(res, "leader")) == [("c1", (7,)), ("c2", (8,))]

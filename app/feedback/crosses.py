@@ -5,18 +5,35 @@ real pages. A cross is two plain lines (or the two strokes of one ink mark)
 that cross inside the middle of BOTH strokes -- an X, not a T or an L, which
 is what a leader touching a frame looks like.
 """
-from .geom import segment_params, union
+from math import acos, degrees, hypot
+
+from .geom import contains, inflate, segment_params, union
 from .model import Cross
 
 MID_LO, MID_HI = 0.2, 0.8
+REMARK_TOUCH = 6.0     # a stroke end this close to a remark makes it a leader, never an X
+MAX_LENGTH_RATIO = 2.5  # an X's two strokes are of similar size
+MIN_ANGLE = 30.0       # degrees; shallower than this is a retraced stroke, not an X
 
 
 def _is_x(p1, p2, q1, q2):
     tu = segment_params(p1, p2, q1, q2)
-    return tu is not None and MID_LO <= tu[0] <= MID_HI and MID_LO <= tu[1] <= MID_HI
+    if tu is None or not (MID_LO <= tu[0] <= MID_HI and MID_LO <= tu[1] <= MID_HI):
+        return False
+    r = (p2[0] - p1[0], p2[1] - p1[1])
+    s = (q2[0] - q1[0], q2[1] - q1[1])
+    lr, ls = hypot(*r), hypot(*s)
+    if max(lr, ls) > MAX_LENGTH_RATIO * min(lr, ls):
+        return False
+    cos = abs(r[0] * s[0] + r[1] * s[1]) / (lr * ls)
+    return degrees(acos(min(1.0, cos))) >= MIN_ANGLE
 
 
-def find_crosses(marks):
+def _touches_remark(comments, *pts):
+    return any(contains(inflate(c.bbox, REMARK_TOUCH), p) for c in comments for p in pts)
+
+
+def find_crosses(marks, comments=()):
     """-> (crosses, the marks not consumed by one)."""
     crosses, used = [], set()
     lines = [m for m in marks if m.kind == "line"]
@@ -26,7 +43,8 @@ def find_crosses(marks):
         for b in lines[i + 1:]:
             if b.id in used:
                 continue
-            if _is_x(a.points[0], a.points[1], b.points[0], b.points[1]):
+            if (not _touches_remark(comments, *a.points, *b.points)
+                    and _is_x(a.points[0], a.points[1], b.points[0], b.points[1])):
                 crosses.append(Cross(f"x{len(crosses) + 1}", [a.id, b.id], union([a.rect, b.rect])))
                 used |= {a.id, b.id}
                 break
