@@ -269,3 +269,29 @@ def test_arrow_into_nested_frames_lands_in_the_innermost():
                      M("m3", "arrow", [(82, 20), (135, 135)])])
     (l,) = by_method(res, "arrow")
     assert (l.mark_ids, l.balloon_pos) == (["m3", "m2"], [1])
+
+
+# --- reader-rule fixes (first real run) --------------------------------------
+
+def test_arrow_tail_at_the_clients_text_box_frame_attaches_to_the_remark():
+    """Measured: real tails start 6.7-10.8 pt from the text, at the client's text-box frame, so a 6 pt touch lost the remark."""
+    res = run(comments=[C("c1", (100, 100, 200, 112))], balloons=[B(7, 300, 300)],
+              marks=[M("m1", "arrow", [(210, 106), (295, 295)])])
+    (l,) = by_method(res, "arrow")
+    assert l.comment_id == "c1" and not l.ambiguous
+
+
+def test_arrow_tail_equally_near_two_remarks_is_ambiguous():
+    """A tail 8 pt from each of two remarks cannot choose; a wrong remark on a balloon is worse than an unresolved link."""
+    res = run(comments=[C("c1", (100, 100, 200, 112)), C("c2", (100, 128, 200, 140))],
+              balloons=[B(7, 300, 300)], marks=[M("m1", "arrow", [(150, 120), (295, 295)])])
+    (l,) = by_method(res, "arrow")
+    assert l.comment_id is None and l.ambiguous and l.candidates == ["c1", "c2"] and l.id in res.unresolved
+
+
+def test_leader_remark_end_reaches_the_text_box_frame_too():
+    """Leaders are drawn from the same text-box frame as arrows, so they share the reach."""
+    res = run(comments=[C("c1", (100, 100, 200, 112))], balloons=[B(7, 300, 300)],
+              marks=[M("m1", "line", [(210, 106), (295, 295)])])
+    (l,) = by_method(res, "leader")
+    assert l.comment_id == "c1"

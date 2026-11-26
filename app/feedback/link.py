@@ -16,7 +16,7 @@ from .crosses import find_crosses
 from .geom import contains, in_ellipse, inflate, point_rect_dist, rect_rect_dist
 from .model import Link, PageMarks
 
-ARROW_TAIL_INFLATE = 6.0   # a tail this close to a remark's bbox starts at it
+REMARK_REACH = 12.0        # an arrow tail / leader end this close to a remark's bbox starts at it (the client's text-box frame sits 7-11 pt off the text)
 HEAD_TO_BALLOON = 12.0     # a head/end this close to a balloon's rim points at it
 LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame touches it
 SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
@@ -25,7 +25,7 @@ NEAREST_BALLOON_MAX = 20.0  # tighter: a remark with no mark at all must sit rig
 UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
 
 THRESHOLDS = {
-    "ARROW_TAIL_INFLATE": ARROW_TAIL_INFLATE, "HEAD_TO_BALLOON": HEAD_TO_BALLOON,
+    "REMARK_REACH": REMARK_REACH, "HEAD_TO_BALLOON": HEAD_TO_BALLOON,
     "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
     "NEAREST_MAX": NEAREST_MAX, "NEAREST_BALLOON_MAX": NEAREST_BALLOON_MAX,
     "UNIQUE_RATIO": UNIQUE_RATIO,
@@ -67,6 +67,21 @@ def _comment_touching(comments, p, pad):
     return min(hits, key=lambda c: point_rect_dist(p, c.bbox)).id if hits else None
 
 
+def _remark_at(comments, p):
+    """The remark an arrow tail / leader end starts at: -> (id, []) for the
+    nearest within REMARK_REACH when it is clearly nearer than the runner-up,
+    (None, [a, b]) for a tie (never guess), (None, []) for none in reach."""
+    near = sorted((point_rect_dist(p, c.bbox), c.id) for c in comments
+                  if point_rect_dist(p, c.bbox) <= REMARK_REACH)
+    if not near:
+        return None, []
+    if len(near) > 1:
+        d1, d2 = near[0][0], near[1][0]
+        if d2 == d1 or d2 < UNIQUE_RATIO * d1:
+            return None, [near[0][1], near[1][1]]
+    return near[0][1], []
+
+
 def _shape_at(shapes, p, pad):
     """The smallest frame that holds p: a box drawn inside a bigger one is the
     more specific mark."""
@@ -102,7 +117,7 @@ def link_page(pm: PageMarks) -> LinkResult:
     comments, balloons = pm.comments, pm.balloons
     links, unused = [], []
     explicit = set()   # remarks tied by an arrow or leader: not up for 'nearest'
-    via = {}           # frame id -> [(comment_id, method, [mark ids])]
+    via = {}           # frame id -> [(comment_id, method, [mark ids], tied remark candidates)]
 
     def add(**kw):
         links.append(Link(id=f"l{len(links) + 1}", **kw))
@@ -119,53 +134,59 @@ def link_page(pm: PageMarks) -> LinkResult:
     # rule 3
     for a in (m for m in marks if m.kind == "arrow"):
         tail, head = a.points
-        cid = _comment_touching(comments, tail, ARROW_TAIL_INFLATE)
+        cid, ccands = _remark_at(comments, tail)
         if cid:
             explicit.add(cid)
         pos, amb = _balloon_at(balloons, head)
         if pos is not None or amb:
             add(comment_id=cid, mark_ids=[a.id], balloon_pos=[pos] if amb == [] else [],
-                method="arrow", ambiguous=bool(amb), balloon_candidates=amb,
-                region=(head[0], head[1], head[0], head[1]))
+                method="arrow", ambiguous=bool(amb or ccands), balloon_candidates=amb,
+                candidates=ccands, region=(head[0], head[1], head[0], head[1]))
             continue
         s = _shape_at(shapes, head, SHAPE_TOUCH)
         if s is not None:
-            via.setdefault(s.id, []).append((cid, "arrow", [a.id]))
+            via.setdefault(s.id, []).append((cid, "arrow", [a.id], ccands))
             continue
         add(comment_id=cid, mark_ids=[a.id], balloon_pos=[], method="arrow",
+            ambiguous=bool(ccands), candidates=ccands,
             region=(head[0], head[1], head[0], head[1]))
 
     # rule 4
     for ln in (m for m in marks if m.kind == "line"):
         p, q = ln.points
         for end_c, end_t in ((p, q), (q, p)):
-            cid = _comment_touching(comments, end_c, LEADER_TOUCH)
-            if not cid:
+            cid, ccands = _remark_at(comments, end_c)
+            if not cid and not ccands:
                 continue
             pos, amb = _balloon_at(balloons, end_t)
             if pos is not None or amb:
                 add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[pos] if amb == [] else [],
-                    method="leader", ambiguous=bool(amb), balloon_candidates=amb,
-                    region=(end_t[0], end_t[1], end_t[0], end_t[1]))
-                explicit.add(cid)
+                    method="leader", ambiguous=bool(amb or ccands), balloon_candidates=amb,
+                    candidates=ccands, region=(end_t[0], end_t[1], end_t[0], end_t[1]))
+                if cid:
+                    explicit.add(cid)
                 break
             s = _shape_at(shapes, end_t, LEADER_TOUCH)
             if s is not None:
-                via.setdefault(s.id, []).append((cid, "leader", [ln.id]))
-                explicit.add(cid)
+                via.setdefault(s.id, []).append((cid, "leader", [ln.id], ccands))
+                if cid:
+                    explicit.add(cid)
                 break
         else:
             # no balloon or frame at either end. If exactly one end touches a
             # remark and the other leaves it for open space, it points at a spot.
-            touched = [_comment_touching(comments, e, LEADER_TOUCH) for e in (p, q)]
-            if sum(1 for t in touched if t) == 1:
-                cid = next(t for t in touched if t)
-                far = q if touched[0] else p
-                bbox = next(c.bbox for c in comments if c.id == cid)
-                if not contains(inflate(bbox, LEADER_TOUCH), far):
+            touched = [_remark_at(comments, e) for e in (p, q)]
+            if sum(1 for t in touched if t[0] or t[1]) == 1:
+                cid, ccands = next(t for t in touched if t[0] or t[1])
+                far = q if (touched[0][0] or touched[0][1]) else p
+                near_ids = [cid] if cid else ccands
+                # the far end must leave every remark it could start at
+                if all(point_rect_dist(far, c.bbox) > REMARK_REACH for c in comments if c.id in near_ids):
                     add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[], method="leader",
+                        ambiguous=bool(ccands), candidates=ccands,
                         region=(far[0], far[1], far[0], far[1]))
-                    explicit.add(cid)
+                    if cid:
+                        explicit.add(cid)
                     continue
             unused.append(ln.id)
 
@@ -189,9 +210,9 @@ def link_page(pm: PageMarks) -> LinkResult:
                         if _inside(s, b.centre) or (b.leader_end and _inside(s, b.leader_end)))
         entries = via.get(s.id)
         if entries:
-            for cid, method, extra in entries:
+            for cid, method, extra, ccands in entries:
                 add(comment_id=cid, mark_ids=[*extra, s.id], balloon_pos=inside,
-                    method=method, region=s.rect)
+                    method=method, ambiguous=bool(ccands), candidates=ccands, region=s.rect)
             continue
         cid, cands = choice[s.id]
         method = "nearest_unique" if cid else ("ambiguous" if cands else "no_remark")
