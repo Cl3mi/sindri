@@ -102,7 +102,10 @@ still written); 2 = refused (agent session, unsafe `--out`, no root known).
 
 ### 7. Next brainstorm: turn the feedback into product changes
 
-Out of scope of the reader; brainstorm once the tables exist. Categories from
+Start from `feedback/BRIEF.md` (git-ignored: every finding grouped into
+candidate sub-projects with part/Pos sources and code pointers) and
+`feedback/client-mail-2026-11.md` (the mail, verbatim). Out of scope of the
+reader; brainstorm once the tables exist. Categories from
 the Excel remarks and the mail (no client values here):
 
 * **Value-column conventions the client stated**: a single printed tolerance
