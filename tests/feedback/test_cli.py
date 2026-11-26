@@ -16,11 +16,13 @@ def _setup(page_builder, tmp_path, rows_in_sheet=(1,)):
 
 
 def test_refuses_inside_an_agent_session(monkeypatch, tmp_path):
+    """The CLI opens client drawings, so it must refuse in an agent session even if the Bash guard is ever bypassed."""
     monkeypatch.setenv("CLAUDECODE", "1")
     assert read_feedback.main(["--pdfs", str(tmp_path)]) == 2
 
 
 def test_writes_marks_and_table_and_prints_counts_only(page_builder, tmp_path, monkeypatch, capsys):
+    """The terminal is read by agents, so only counts may be printed; the remark text belongs in the output files alone."""
     monkeypatch.delenv("CLAUDECODE", raising=False)
     argv, out = _setup(page_builder, tmp_path)
     assert read_feedback.main(argv) == 0
@@ -32,6 +34,7 @@ def test_writes_marks_and_table_and_prints_counts_only(page_builder, tmp_path, m
 
 
 def test_a_failed_check_exits_1_but_still_writes(page_builder, tmp_path, monkeypatch):
+    """A failed check must still write the files, or the operator loses the table exactly when it needs debugging."""
     monkeypatch.delenv("CLAUDECODE", raising=False)
     argv, out = _setup(page_builder, tmp_path, rows_in_sheet=(1, 2))
     assert read_feedback.main(argv) == 1
@@ -39,6 +42,7 @@ def test_a_failed_check_exits_1_but_still_writes(page_builder, tmp_path, monkeyp
 
 
 def test_a_page_without_its_sheet_is_skipped(page_builder, tmp_path, monkeypatch, capsys):
+    """A missing workbook must be visible (SKIP and exit 1), not silently dropped from a batch that otherwise looks successful."""
     monkeypatch.delenv("CLAUDECODE", raising=False)
     argv, out = _setup(page_builder, tmp_path)
     (tmp_path / "sheets" / "P1_feedback.xlsx").unlink()
@@ -81,6 +85,7 @@ def test_default_pdf_dir_falls_back_to_the_first_protected_root(page_builder, tm
 
 
 def test_no_pdfs_flag_and_no_root_exits_2(tmp_path, monkeypatch, capsys):
+    """With no root known the tool must stop and say how to supply one, rather than glob a guessed path or fall back to the working directory."""
     monkeypatch.delenv("CLAUDECODE", raising=False)
     monkeypatch.delenv("SINDRI_CLIENT_ROOT", raising=False)   # conftest leaves protected roots empty
     assert read_feedback.main(["--out", str(tmp_path / "out")]) == 2

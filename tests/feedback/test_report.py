@@ -23,6 +23,7 @@ def page_with_markup(page_builder):
 
 
 def test_checks_pass_on_a_consistent_page(page_builder):
+    """A clean page must report no problems, or the operator learns to ignore the checks that are meant to catch missed primitives."""
     pm = extract_page(page_with_markup(page_builder))
     lr = link_page(pm)
     chk = build_checks(pm, lr, {1: row(1), 2: row(2)})
@@ -30,12 +31,14 @@ def test_checks_pass_on_a_consistent_page(page_builder):
 
 
 def test_checks_name_missing_and_extra_positions(page_builder):
+    """A sheet row with no balloon (or the reverse) means the page and workbook disagree; naming the positions is what lets the operator find the cause."""
     pm = extract_page(page_with_markup(page_builder))
     chk = build_checks(pm, link_page(pm), {2: row(2), 3: row(3)})
     assert chk["missing_pos"] == [3] and chk["extra_pos"] == [1] and len(chk["problems"]) == 2
 
 
 def test_table_joins_excel_remark_pdf_verdict_and_pdf_remark(page_builder):
+    """The per-balloon row is the debugging product: the Excel remark, the page verdict and the page remark must land on the same line."""
     pm = extract_page(page_with_markup(page_builder))
     lr = link_page(pm)
     rows = {1: row(1, "Falsch erkannt", yellow=True), 2: row(2)}
@@ -47,6 +50,7 @@ def test_table_joins_excel_remark_pdf_verdict_and_pdf_remark(page_builder):
 
 
 def test_drawing_text_never_reaches_the_output(page_builder):
+    """The output may enter agent context only because it holds red remarks and our blue numbers; any other drawing text would break the NDA exception."""
     pm = extract_page(page_with_markup(page_builder))
     lr = link_page(pm)
     rows = {1: row(1), 2: row(2)}
@@ -56,6 +60,7 @@ def test_drawing_text_never_reaches_the_output(page_builder):
 
 
 def test_pipes_and_newlines_cannot_break_the_table(page_builder):
+    """Client remarks are free text; an unescaped pipe or newline would shift columns and misattribute a remark to the wrong balloon."""
     pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
     lr = link_page(pm)
     rows = {1: row(1, "a | b\nc")}

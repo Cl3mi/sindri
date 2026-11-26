@@ -4,6 +4,7 @@ from .conftest import make_sheet
 
 
 def test_rows_by_pos_with_yellow_flag_and_column_g(tmp_path):
+    """The client's yellow fill and column-G remark are the whole feedback signal in the workbook; losing either leaves a balloon looking untouched."""
     path = make_sheet(tmp_path / "p_feedback.xlsx", [
         (1, "Distance", "10", "0,1", "-0,1", False, None),
         (2, "Radius", "1,6", None, None, True, "Siehe Allgemeintoleranz"),
@@ -16,6 +17,7 @@ def test_rows_by_pos_with_yellow_flag_and_column_g(tmp_path):
 
 
 def test_header_rows_and_blank_lines_are_skipped(tmp_path):
+    """Our export has two header rows and clients leave stray lines; reading those as balloon positions would invent rows or crash."""
     path = make_sheet(tmp_path / "p_feedback.xlsx", [(1, "Distance", "5", None, None, False, None)])
     import openpyxl
     wb = openpyxl.load_workbook(path)
