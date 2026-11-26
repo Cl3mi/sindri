@@ -228,3 +228,13 @@ def test_head_inside_a_balloon_rim_wins_over_a_close_neighbour():
               marks=[M("m1", "arrow", [(82, 20), (204, 200)])])
     (l,) = by_method(res, "arrow")
     assert l.balloon_pos == [3] and not l.ambiguous
+
+
+def test_two_frames_claiming_the_same_remark_are_both_ambiguous():
+    """One remark cannot be proven to describe two different frames; assigning it to both would put a wrong link in the table."""
+    res = run(comments=[C("c1", (100, 90, 160, 100))], balloons=[B(1, 120, 130), B(2, 190, 130)],
+              marks=[M("m1", "rect", rect=(100, 110, 160, 160)), M("m2", "rect", rect=(165, 110, 225, 160))])
+    ls = [l for l in res.links if l.mark_ids in (["m1"], ["m2"])]
+    assert len(ls) == 2
+    assert all(l.method == "ambiguous" and l.ambiguous and l.comment_id is None and l.candidates == ["c1"] for l in ls)
+    assert all(l.id in res.unresolved for l in ls)

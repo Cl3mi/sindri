@@ -156,7 +156,21 @@ def link_page(pm: PageMarks) -> LinkResult:
                     continue
             unused.append(ln.id)
 
-    # rule 5
+    # rule 5. Every frame's nearest remark is computed first: a remark that
+    # two frames both claim proves nothing about either, so both become ties.
+    free = [c for c in comments if c.id not in explicit]
+    choice = {}
+    for s in shapes:
+        if not via.get(s.id):
+            choice[s.id] = nearest_unique([(rect_rect_dist(c.bbox, s.rect), c.id) for c in free])
+    claims = {}
+    for sid, (cid, _) in choice.items():
+        if cid:
+            claims.setdefault(cid, []).append(sid)
+    for cid, sids in claims.items():
+        if len(sids) > 1:
+            for sid in sids:
+                choice[sid] = (None, [cid])
     for s in shapes:
         inside = sorted(b.pos for b in balloons
                         if _inside(s, b.centre) or (b.leader_end and _inside(s, b.leader_end)))
@@ -166,8 +180,7 @@ def link_page(pm: PageMarks) -> LinkResult:
                 add(comment_id=cid, mark_ids=[*extra, s.id], balloon_pos=inside,
                     method=method, region=s.rect)
             continue
-        free = [c for c in comments if c.id not in explicit]
-        cid, cands = nearest_unique([(rect_rect_dist(c.bbox, s.rect), c.id) for c in free])
+        cid, cands = choice[s.id]
         method = "nearest_unique" if cid else ("ambiguous" if cands else "no_remark")
         add(comment_id=cid, mark_ids=[s.id], balloon_pos=inside, method=method,
             ambiguous=bool(cands), candidates=cands, region=s.rect)
