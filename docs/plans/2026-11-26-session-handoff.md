@@ -26,13 +26,12 @@ Suite at merge: 3108 passed, 5 skipped, 1 env failure
 Each operator step runs in YOUR terminal (or with `!` in a Claude session);
 the agent guard blocks every one of them for an agent, by design.
 
-### 1. Operator: confirm the guard self-test
+### 1. DONE 2026-11-26: guard self-test 51 passed, 0 failed
 
-    bash ~/.claude/hooks/test-sindri-guard.sh        # expect: 51 passed, 0 failed
-
-It could not run inside the agent sandbox (`~/.claude` is mounted read-only
-there, so it cannot set up its protected roots and reports 33/18). Nothing
-touched the guard this session.
+Run it in a plain terminal, NOT via `!` in a Claude session: the session
+sandbox mounts `~/.claude` read-only, so the script cannot install its test
+roots and reports 33 passed / 18 failed (every failure a DENY case that
+needs those roots). That is the test setup failing, not the guard.
 
 ### 2. Operator: move the feedback PDFs into the protected root (plan Task 0)
 
