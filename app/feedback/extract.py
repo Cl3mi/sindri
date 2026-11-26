@@ -133,7 +133,34 @@ def _balloons(page, blue_spans):
 
 
 def _marks(page):
-    return [], []
+    """Red annotations -> Marks (ids m1.. in annotation order); anything else
+    is listed as 'a<n>:<Subtype>' so the report can account for it."""
+    marks, unused = [], []
+    for i, a in enumerate(page.annots() or []):
+        name = a.type[1]
+        if colour_family((a.colors or {}).get("stroke")) != "red":
+            unused.append(f"a{i + 1}:{name}")
+            continue
+        mid, rect = f"m{len(marks) + 1}", tuple(a.rect)
+        if name == "Line":
+            v = [tuple(p) for p in a.vertices]
+            start_head, end_head = (e != fitz.PDF_ANNOT_LE_NONE for e in a.line_ends)
+            if end_head and not start_head:
+                marks.append(Mark(mid, "arrow", [v[0], v[1]], rect))
+            elif start_head and not end_head:
+                marks.append(Mark(mid, "arrow", [v[1], v[0]], rect))
+            else:
+                marks.append(Mark(mid, "line", [v[0], v[1]], rect))
+        elif name == "Square":
+            marks.append(Mark(mid, "rect", [], rect))
+        elif name == "Circle":
+            marks.append(Mark(mid, "circle", [], rect))
+        elif name == "Ink":
+            strokes = [[tuple(p) for p in s] for s in a.vertices]
+            marks.append(Mark(mid, "ink", [p for s in strokes for p in s], rect, strokes))
+        else:
+            unused.append(f"a{i + 1}:{name}")
+    return marks, unused
 
 
 def extract_page(page) -> PageMarks:

@@ -51,3 +51,31 @@ def test_black_digits_are_not_balloons(page_builder):
     """Dimension digits on the drawing are not our balloons; counting them would invent positions."""
     page = page_builder.text((300, 300), "42", color=(0, 0, 0)).build()
     assert extract_page(page).balloons == []
+
+
+def test_arrow_points_are_tail_then_head_whichever_end_has_the_head(page_builder):
+    """Linking follows the arrow head, so direction must not depend on how the client drew it."""
+    page = (page_builder.arrow((10, 10), (100, 50))
+            .line((200, 10), (300, 50), start_head=True).build())
+    a, b = extract_page(page).marks
+    assert (a.kind, a.points) == ("arrow", [(10, 10), (100, 50)])
+    assert (b.kind, b.points) == ("arrow", [(300, 50), (200, 10)])
+
+
+def test_plain_line_rect_circle_ink(page_builder):
+    """Each markup shape links by a different rule, so the kind must survive extraction."""
+    page = (page_builder.line((10, 10), (50, 10)).rect((100, 100, 150, 150))
+            .circle((200, 200, 260, 240)).ink([[(400, 100), (440, 140)], [(440, 100), (400, 140)]])
+            .build())
+    kinds = [m.kind for m in extract_page(page).marks]
+    assert kinds == ["line", "rect", "circle", "ink"]
+    ink = extract_page(page).marks[3]
+    assert len(ink.strokes) == 2 and len(ink.points) == 4
+
+
+def test_non_red_annotations_are_listed_unused_and_counted(page_builder):
+    """Every annotation must be accounted for, or a silently skipped one looks like a missing mark."""
+    page = page_builder.rect((100, 100, 150, 150), color=(0, 0, 1)).rect((200, 200, 250, 250)).build()
+    pm = extract_page(page)
+    assert [m.kind for m in pm.marks] == ["rect"]
+    assert pm.unused_annots == ["a1:Square"] and pm.n_annots == 2
