@@ -154,3 +154,26 @@ def test_a_remark_tied_by_an_arrow_is_not_also_the_nearest_for_another_frame():
                      M("m2", "rect", rect=(200, 200, 260, 260))])
     assert by_method(res, "arrow")[0].comment_id == "c1"
     assert by_method(res, "no_remark")[0].mark_ids == ["m2"]
+
+
+# --- rule 6: leftover remarks ----------------------------------------------
+
+def test_lone_remark_next_to_exactly_one_balloon():
+    """A remark with no marks that sits beside a single balloon almost certainly describes it."""
+    res = run(comments=[C("c1", (215, 195, 280, 207))], balloons=[B(7, 200, 200), B(8, 500, 500)])
+    (l,) = by_method(res, "nearest_balloon")
+    assert (l.comment_id, l.balloon_pos) == ("c1", [7])
+
+
+def test_remark_between_two_balloons_is_unanchored():
+    """With two balloons in reach, picking one would be a guess; an unanchored remark is honest and is not an error."""
+    res = run(comments=[C("c1", (215, 195, 280, 207))], balloons=[B(7, 200, 200), B(8, 295, 200)])
+    (l,) = by_method(res, "unanchored")
+    assert l.balloon_pos == [] and l.id not in res.unresolved
+
+
+def test_every_remark_ends_up_in_some_link_even_after_a_tie():
+    """No client remark may vanish from the output, including the ones a tie left without a frame."""
+    res = run(comments=[C("c1", (200, 180, 260, 190)), C("c2", (270, 210, 330, 222))],
+              marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    assert {l.comment_id for l in res.links if l.comment_id} == {"c1", "c2"}

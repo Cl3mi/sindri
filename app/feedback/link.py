@@ -147,5 +147,17 @@ def link_page(pm: PageMarks) -> LinkResult:
         add(comment_id=cid, mark_ids=[s.id], balloon_pos=inside, method=method,
             ambiguous=bool(cands), candidates=cands, region=s.rect)
 
+    # rule 6
+    used = {l.comment_id for l in links if l.comment_id}
+    for c in comments:
+        if c.id in used:
+            continue
+        near = sorted((point_rect_dist(b.centre, c.bbox) - b.radius, b.pos) for b in balloons)
+        near = [pos for g, pos in near if g <= NEAREST_MAX]
+        if len(near) == 1:
+            add(comment_id=c.id, mark_ids=[], balloon_pos=near, method="nearest_balloon")
+        else:
+            add(comment_id=c.id, mark_ids=[], balloon_pos=[], method="unanchored")
+
     unresolved = [l.id for l in links if l.ambiguous or (l.comment_id is None and not l.verdict)]
     return LinkResult(links, unresolved, unused, len(crosses))
