@@ -215,3 +215,19 @@ def test_unverified_red_text_is_a_problem(page_builder):
     pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
     chk = build_checks(pm, link_page(pm), Sheet(rows={1: row(1)}))
     assert chk["red_text_unverified"] is True and any("original" in p for p in chk["problems"])
+
+
+def test_a_tied_head_remark_shows_in_each_candidates_row(page_builder):
+    """A tied arrow has no balloon_pos, so without this its remark vanished from
+    the Pos rows; both candidate rows must show it, marked as a tie."""
+    pm = extract_page(page_builder
+                      .balloon(1, (100, 100), (150, 90, 200, 110))
+                      .balloon(2, (130, 100), (150, 120, 200, 140))
+                      .text((200, 60), "Welches?")
+                      .arrow((200, 62), (115, 100)).build())
+    lr = link_page(pm)
+    rows = Sheet(rows={1: row(1), 2: row(2)})
+    md = table_md("P1", pm, lr, rows, build_checks(pm, lr, rows))
+    for pos in ("1", "2"):
+        line = next(l for l in md.splitlines() if l.startswith(f"| {pos} |"))
+        assert "Welches?" in line and "ambiguous (tied)" in line
