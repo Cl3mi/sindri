@@ -59,3 +59,16 @@ def test_two_nearly_parallel_lines_are_not_a_cross():
     """Lines meeting at a shallow angle are one stroke retraced, not an X; an X's arms are clearly apart."""
     crosses, _ = find_crosses([L("m1", (0, 0), (100, 10)), L("m2", (0, 10), (100, 0))])
     assert crosses == []
+
+
+def test_ink_x_whose_stroke_ends_at_a_remark_is_not_a_cross():
+    """A two-stroke ink drawn from a remark to its target (one stroke each way)
+    is a leader pair, not an X; the line-pair rule already knows this, and the
+    ink path must not silently discard a balloon the client never crossed out."""
+    from app.feedback.model import Comment
+    ink = Mark("m1", "ink", [], (0, 0, 20, 20), [[(0, 0), (20, 20)], [(20, 0), (0, 20)]])
+    comments = [Comment("c1", "r", (22, 22, 60, 34))]   # (20, 20) is 2 pt from its bbox
+    crosses, rest = find_crosses([ink], comments)
+    assert crosses == [] and [m.id for m in rest] == ["m1"]
+    far = [Comment("c1", "r", (200, 200, 260, 212))]
+    assert len(find_crosses([ink], far)[0]) == 1

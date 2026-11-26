@@ -25,6 +25,12 @@ RADIUS_TOL = 1.5       # only a circle of this size is one of our balloons
 RIM_TOL = 1.5          # a leader starts on the rim: |distance to centre - r| below this
 LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < this x line height
 
+# Recorded in every marks file (report.thresholds); a test fails when a new
+# numeric constant here is left out, so a knob cannot go unrecorded.
+EXTRACT_THRESHOLDS = {"OUR_BLUE": list(OUR_BLUE), "BLUE_TOL": BLUE_TOL,
+                      "BALLOON_RADIUS": BALLOON_RADIUS, "RADIUS_TOL": RADIUS_TOL,
+                      "RIM_TOL": RIM_TOL, "LINE_GAP_FACTOR": LINE_GAP_FACTOR}
+
 
 def colour_family(rgb):
     """'red' (r > 0.6, g and b < 0.4), 'blue' (every channel within BLUE_TOL of

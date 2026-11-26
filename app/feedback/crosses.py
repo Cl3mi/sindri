@@ -15,6 +15,11 @@ REMARK_TOUCH = 6.0     # a stroke end this close to a remark makes it a leader, 
 MAX_LENGTH_RATIO = 2.5  # an X's two strokes are of similar size
 MIN_ANGLE = 30.0       # degrees; shallower than this is a retraced stroke, not an X
 
+# Recorded in every marks file (report.thresholds) so a tuning run can be read
+# back against the numbers it used; a test fails if a new knob is left out.
+THRESHOLDS = {"MID_LO": MID_LO, "MID_HI": MID_HI, "REMARK_TOUCH": REMARK_TOUCH,
+              "MAX_LENGTH_RATIO": MAX_LENGTH_RATIO, "MIN_ANGLE": MIN_ANGLE}
+
 
 def _is_x(p1, p2, q1, q2):
     tu = segment_params(p1, p2, q1, q2)
@@ -51,7 +56,9 @@ def find_crosses(marks, comments=()):
     for m in marks:
         if m.kind == "ink" and len(m.strokes) == 2:
             s1, s2 = m.strokes
-            if len(s1) >= 2 and len(s2) >= 2 and _is_x(s1[0], s1[-1], s2[0], s2[-1]):
+            if (len(s1) >= 2 and len(s2) >= 2
+                    and not _touches_remark(comments, s1[0], s1[-1], s2[0], s2[-1])
+                    and _is_x(s1[0], s1[-1], s2[0], s2[-1])):
                 crosses.append(Cross(f"x{len(crosses) + 1}", [m.id], m.rect))
                 used.add(m.id)
     return crosses, [m for m in marks if m.id not in used]
