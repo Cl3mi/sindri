@@ -10,6 +10,7 @@ from math import hypot
 
 from . import crosses, extract, link
 from .geom import centre
+from .sheet import SheetRow
 
 
 def thresholds():
@@ -92,8 +93,9 @@ def table_md(part, pm, lr, sheet, chk):
     out += [f"- {p}" for p in chk["problems"]]
     out += ["", "| Pos | Merkmal | Nennmaß | O-TOL | U-TOL | yellow | Excel G | PDF verdict | PDF remark(s) | method |",
             "|---|---|---|---|---|---|---|---|---|---|"]
-    for pos in sorted(rows):
-        r, ls = rows[pos], by_pos.get(pos, [])
+    for pos in sorted(set(rows) | set(by_pos)):
+        # a balloon with no sheet row still shows its remarks (cells left empty)
+        r, ls = rows.get(pos) or SheetRow(pos, "", "", "", "", False, ""), by_pos.get(pos, [])
         cells = (pos, r.char_type, r.nominal, r.upper, r.lower, "Y" if r.yellow else "", r.remark,
                  ", ".join(sorted({l.verdict for l in ls if l.verdict})),
                  " / ".join(text[l.comment_id] for l in ls if l.comment_id),

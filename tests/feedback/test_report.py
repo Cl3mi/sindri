@@ -147,3 +147,14 @@ def test_rows_added_without_a_pos_get_a_section_and_are_no_problem(page_builder)
     md = table_md("P1", pm, lr, sheet, chk)
     assert "## rows the client added without a Pos (1)" in md
     assert "row 4" in md and "R3" in md and "fehlt" in md
+
+
+def test_a_remark_on_a_balloon_with_no_sheet_row_still_appears(page_builder):
+    """A balloon missing from the workbook is already a problem, but the client's
+    remark on it is the feedback; dropping its table row would hide it."""
+    pm = extract_page(page_with_markup(page_builder))
+    lr = link_page(pm)
+    sheet = Sheet(rows={1: row(1)})
+    md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
+    line2 = next(l for l in md.splitlines() if l.startswith("| 2 |"))
+    assert "Nennmass ist 5" in line2
