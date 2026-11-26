@@ -18,6 +18,7 @@ to read.
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,6 +47,30 @@ def _default_pdf_dir():
     return roots[0] / "feedback" / "pdf" if roots else None
 
 
+def _out_refusal(out):
+    """None when --out may hold client remark text, else a fixed sentence (never
+    a path: it prints where an agent reads). Not inside a protected root, and
+    inside this repo only where git ignores it."""
+    out = Path(os.path.abspath(out)).resolve()
+    try:
+        from app.eval.review import _protected_roots
+        roots = [Path(r).resolve() for r in _protected_roots()]
+    except Exception:
+        return "refusing --out: the protected-roots file cannot be read"
+    env = os.environ.get("SINDRI_CLIENT_ROOT")
+    if env:
+        roots.append(Path(env).resolve())
+    if any(out == r or r in out.parents for r in roots):
+        return "refusing --out: it must be outside the protected client root"
+    if out == REPO or REPO in out.parents:
+        probe = (out / "x.table.md").relative_to(REPO)
+        ignored = subprocess.run(["git", "check-ignore", "-q", "--no-index", str(probe)],
+                                 cwd=REPO).returncode == 0
+        if not ignored:
+            return "refusing --out: inside the repo it must be a git-ignored path"
+    return None
+
+
 def main(argv=None) -> int:
     # Second line behind the Bash guard, as in export_share.py: an agent
     # session sets CLAUDECODE, and this opens client drawings.
@@ -57,6 +82,10 @@ def main(argv=None) -> int:
     ap.add_argument("--sheets", default=str(REPO / "feedback"))
     ap.add_argument("--out", default=str(REPO / "feedback" / "out"))
     a = ap.parse_args(argv)
+    refusal = _out_refusal(a.out)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
     pdf_dir = Path(a.pdfs) if a.pdfs else _default_pdf_dir()
     if pdf_dir is None:
         print("no client root known: pass --pdfs, or set SINDRI_CLIENT_ROOT", file=sys.stderr)

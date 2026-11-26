@@ -113,6 +113,45 @@ def test_output_is_written_as_utf8_whatever_the_locale(page_builder, tmp_path, m
     json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))
 
 
+def test_out_inside_a_protected_root_is_refused(page_builder, tmp_path, monkeypatch, capsys):
+    """The output holds client remark text; written under the protected root it
+    would sit beside drawings the guard treats as unreadable to agents, and the
+    sentence must not echo the path an agent might read it from."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    root = tmp_path / "protected"
+    root.mkdir()
+    roots_file = tmp_path / "roots.txt"
+    roots_file.write_text(f"{root}\n", encoding="utf-8")
+    monkeypatch.setenv("SINDRI_PROTECTED_PATHS", str(roots_file))
+    bad = root / "reports"
+    argv[argv.index("--out") + 1] = str(bad)
+    assert read_feedback.main(argv) == 2
+    err = capsys.readouterr().err
+    assert "refusing --out" in err and str(root) not in err
+    assert not bad.exists()
+
+
+def test_out_inside_the_repo_must_be_git_ignored(page_builder, tmp_path, monkeypatch, capsys):
+    """Remark text written to a tracked-looking repo path could be committed by
+    the next `git add -A`; only the git-ignored feedback/ may hold it."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, _ = _setup(page_builder, tmp_path)
+    argv[argv.index("--out") + 1] = str(read_feedback.REPO / "docs" / "feedback_out_probe")
+    assert read_feedback.main(argv) == 2
+    assert "refusing --out" in capsys.readouterr().err
+    assert not (read_feedback.REPO / "docs" / "feedback_out_probe").exists()
+
+
+def test_the_default_out_dir_is_accepted(tmp_path, monkeypatch, capsys):
+    """The refusal must not trip on the tool's own default location."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert read_feedback.main(["--pdfs", str(empty)]) == 2     # nothing to read, but not refused
+    assert "refusing" not in capsys.readouterr().err
+
+
 def _bad_pairs(tmp_path):
     """Corrupt and zero-page drawings, each with a workbook, sorting BEFORE the good pair."""
     pdfs, sheets = tmp_path / "pdfs", tmp_path / "sheets"
