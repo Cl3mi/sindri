@@ -1,7 +1,7 @@
 """Link remarks, marks and balloons on one page. Pure geometry, no I/O.
 
 Rules (spec 2026-11-26, applied in this order, a mark consumed once):
-2 crosses -> discard / ignore_region; 3 arrows: tail -> remark, head ->
+2 crosses -> discard / ignore_region (small crosses: by stroke distance), then a nearby free remark after rule 5; 3 arrows: tail -> remark, head ->
 balloon, else frame (chain), else bare region; 4 leaders: remark end + balloon
 or frame end; 5 frames: contain balloons by centre OR leader end, remark from
 3-4 or the unique nearest; 6 leftover remarks -> nearest_balloon / unanchored;
@@ -261,6 +261,26 @@ def link_page(pm: PageMarks) -> LinkResult:
         method = "nearest_unique" if cid else ("ambiguous" if cands else "no_remark")
         add(comment_id=cid, mark_ids=[s.id], balloon_pos=inside, method=method,
             ambiguous=bool(cands), candidates=cands, region=s.rect)
+
+    # rule 5b: a cross with no remark takes the nearest FREE one (not tied by an
+    # arrow/leader, not claimed by a frame, not a tied frame's candidate).
+    taken = {l.comment_id for l in links if l.comment_id} | {
+        cid for l in links if l.ambiguous for cid in l.candidates}
+    xfree = [c for c in comments if c.id not in explicit and c.id not in taken]
+    xlinks = [l for l in links if l.method == "cross"]
+    xchoice = {l.id: nearest_unique([(rect_rect_dist(c.bbox, l.region), c.id) for c in xfree])
+               for l in xlinks}
+    xclaims = {}
+    for lid, (cid, _) in xchoice.items():
+        if cid:
+            xclaims.setdefault(cid, []).append(lid)
+    for cid, lids in xclaims.items():
+        if len(lids) > 1:   # one remark cannot be proven to belong to two crosses
+            for lid in lids:
+                xchoice[lid] = (None, [cid])
+    for l in xlinks:
+        cid, cands = xchoice[l.id]
+        l.comment_id, l.candidates, l.ambiguous = cid, cands, bool(cands)
 
     # rule 6
     used = {l.comment_id for l in links if l.comment_id}

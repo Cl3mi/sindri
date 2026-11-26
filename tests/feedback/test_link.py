@@ -359,3 +359,35 @@ def test_tiny_rect_is_a_stray_click_not_a_frame():
     """Measured: a 4x6 pt rectangle is an accidental click; as a frame it would take the nearest remark."""
     res = run(comments=[C("c1", (100, 60, 200, 72))], marks=[M("m1", "rect", rect=(100, 80, 104, 86))])
     assert res.unused_marks == ["m1"] and by_method(res, "no_remark") == []
+
+
+def test_cross_takes_a_remark_29_pt_away():
+    """Measured: the one real remark on a cross sits 29 pt off; the verdict stays discard and the remark is no longer orphaned."""
+    res = run(comments=[C("c1", (169, 100, 230, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id == "c1" and l.verdict == "discard"
+    assert by_method(res, "unanchored") == [] and by_method(res, "nearest_balloon") == []
+
+
+def test_cross_ignores_a_remark_60_pt_away():
+    """Every other cross had its nearest remark 53+ pt off; claiming those would put unrelated complaints on a discard."""
+    res = run(comments=[C("c1", (200, 100, 260, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id is None
+
+
+def test_cross_between_two_equal_remarks_is_ambiguous():
+    """Two remarks equally near cannot be told apart; the tie is recorded, never guessed."""
+    res = run(comments=[C("c1", (100, 60, 160, 72)), C("c2", (100, 158, 160, 170))],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id is None and l.ambiguous and l.candidates == ["c1", "c2"] and l.id in res.unresolved
+
+
+def test_cross_does_not_take_a_remark_a_frame_claimed():
+    """A remark the frame stage already settled on is not up for a cross."""
+    res = run(comments=[C("c1", (169, 100, 230, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140) + [M("m3", "rect", rect=(169, 120, 230, 180))])
+    assert by_method(res, "cross")[0].comment_id is None
