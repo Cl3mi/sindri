@@ -1,6 +1,6 @@
 # Client feedback reader — design
 
-Date: 2026-11-26. Status: approved in brainstorming, not yet planned.
+Date: 2026-11-26. Status: implemented; updated to the decisions accepted in code review.
 
 ## Why
 
@@ -74,11 +74,11 @@ operator through a repo-root `read_feedback.py`, like `export_share.py`. It is
 | Module | Responsibility |
 |---|---|
 | `extract.py` | one page → `Comment` (merged red spans: text, bbox), `Balloon` (blue number, centre, leader end), `Mark` (`arrow` / `line` / `rect` / `circle` / `ink`, geometry). PyMuPDF only, no rules. |
-| `crosses.py` | marks → `Cross`: two plain lines intersecting near their midpoints, or a 2-stroke ink. Separate because it is the rule most likely to need tuning. |
+| `crosses.py` | marks → `Cross`: two plain lines intersecting near their midpoints, or a 2-stroke ink. A stroke ending on a remark makes a leader, never an X; the two strokes must be of similar length (ratio) and cross at a real angle. Separate because it is the rule most likely to need tuning. |
 | `link.py` | primitives → `Link`s. Pure geometry, no I/O. |
-| `sheet.py` | feedback Excel → rows by `Pos.`: our values (columns B-E), yellow flag, column G remark. |
+| `sheet.py` | feedback Excel (`Inspection` sheet) → rows by `Pos.`: our values (columns B-E), client-filled flag (`yellow`, any solid fill), column G remark; a duplicate `Pos.` keeps the first row and is a problem; rows with content but no `Pos.` (characteristics the client added) are kept separately. |
 | `report.py` | links + rows → `<part>.marks.json`, `<part>.table.md`, checks. |
-| `read_feedback.py` | pairs each part's ballooned feedback PDF with its feedback workbook by the part stem, writes the output dir, prints counts only. |
+| `read_feedback.py` | pairs each part's ballooned feedback PDF with its feedback workbook by the part stem, writes the output dir, prints counts only. A pair that cannot be read prints `ERROR <part>` with the exception type and the run continues. `--originals` filters red drawing text (below); `--out` is refused inside a protected root or at a non-git-ignored repo path. |
 
 ## Linking rules
 
@@ -91,20 +91,27 @@ two runs are comparable. Rules apply in this order; a mark is consumed once.
    `discard`. A cross over no balloon → `ignore_region`. A remark attaches only
    through rules 3-5.
 3. **Arrows**: the tail takes the remark block whose bbox, inflated by 6 pt,
-   contains it. The head takes a balloon within 12 pt of its circle; else the
-   rect/circle it lands in (chain remark → shape → balloons); else a bare point,
-   `region`.
+   contains it. The head takes a balloon within 12 pt of its circle; if two
+   balloons are both in reach it is **ambiguous** and keeps both as
+   `balloon_candidates` with no `balloon_pos`; else the rect/circle it lands in
+   (chain remark → shape → balloons); else a bare point, `region`.
 4. **Leaders** (plain lines not part of a cross): one end touching a remark
-   block, the other a balloon or shape → same chain.
-5. **Rect / circle** contains every balloon whose centre OR leader end lies
-   inside, so a balloon outside the frame pointing in counts. A shape without a
-   remark from rules 3-4 takes the **unique nearest** block within 40 pt
-   (runner-up at least 1.5x farther), else it is `ambiguous` with both
-   candidates kept.
-6. **Leftover remarks**: exactly one balloon within 40 pt → `nearest_balloon`;
-   otherwise `unanchored` (a general remark).
+   block, the other a balloon (same tie rule) or shape → same chain. A leader
+   from a remark into empty space is a **region** link (`balloon_pos` empty,
+   `region` = the far end).
+5. **Rect / circle / leftover ink** (a freehand frame counts as a shape)
+   contains every balloon whose centre OR leader end lies inside, so a balloon
+   outside the frame pointing in counts. A shape without a remark from rules
+   3-4 takes the **unique nearest** block within 40 pt (runner-up at least 1.5x
+   farther). A remark claimed as nearest by two frames makes both **ambiguous**.
+   Candidates of an ambiguous link are never anchored elsewhere.
+6. **Leftover remarks**: a clear nearest balloon within **20 pt** of its rim
+   whose runner-up is at least 1.5x farther → `nearest_balloon`; otherwise
+   `unanchored` (a general remark).
 7. **Shapes or arrow heads with no balloon** → `region_no_balloon` (a region we
    missed, or one to ignore; the remark says which, the tool does not guess).
+   Every link that hits a balloon also carries a `region` (the head / far end),
+   so reports orient at the point, never at the page origin.
 
 The tool does not classify what a remark means. It stays raw text.
 
@@ -112,16 +119,22 @@ The tool does not classify what a remark means. It stays raw text.
 
 `<part>.marks.json`: `thresholds`, primitives with ids and geometry, `links`
 (`id, comment_id, mark_ids, balloon_pos[], method, ambiguous, candidates[]`),
-`unresolved[]` (stage B's input: every `ambiguous` link plus every rect/circle
-left with no remark; a cross needs no remark and is never unresolved), `checks`.
+`unresolved[]` (stage B's input: a SUPERSET: every `ambiguous` link plus every
+link with no remark and no verdict, e.g. a rect with no remark or an arrow with
+no tail remark; a cross needs no remark and is never unresolved), `checks`.
 
 `<part>.table.md`: one row per Excel `Pos.` —
 `Pos | our values B-E | yellow | Excel G | PDF verdict | PDF remark(s) | method` —
-then sections `region_no_balloon`, `unanchored`, `ambiguous`, each with remark
-text and the nearest balloon numbers for orientation.
+then sections `region_no_balloon`, `ignore_region`, **crosses over several
+balloons** (an X that discards more than one balloon: not a problem, but worth an
+eye), `unanchored remarks`, `unresolved` (ambiguous links show `balloons tied`),
+and **rows the client added without a Pos** (B-E and G), each with remark text
+and the nearest balloon numbers for orientation. A balloon with a remark but no
+workbook row still gets a table row.
 
 **Checks**, printed as counts: blue balloons == Excel rows and each `Pos.`
-found exactly once; every red span in exactly one remark; every annotation
+found exactly once (on the page and in the sheet); no blue number without a
+balloon circle; one page; every red span in exactly one remark; every annotation
 consumed or listed unused; every remark linked, unanchored or ambiguous. A
 failed check is printed and exits non-zero, but the files are still written
 (the C2 grader's exit-3 pattern).
@@ -137,6 +150,14 @@ failed check is printed and exits non-zero, but the files are still written
   column G. No drawing pixels and no other drawing text. A test asserts that
   `.gitignore` covers `feedback/`, and a test asserts that drawing text in a
   non-red colour never reaches the output.
+* **Red drawing text**: some drawings print red notes themselves. With
+  `--originals` (default: the root's `corpus/originals`) every red span of the
+  feedback page whose text equals a red span on the original's page 0, centres
+  within 2 pt, is dropped and counted (`red_drawing_spans_dropped`). Without the
+  original the checks carry `red_text_unverified` and the terminal says
+  `unverified`.
+* `--out` is refused with a fixed sentence inside a protected root, and inside
+  the repo unless git ignores the path.
 * `docs/eval/DATA-HANDLING.md` gets a section stating this exception and its
   limits.
 

@@ -211,6 +211,18 @@ their edited copies of OUR Excel export. By the operator's decision:
   blue spans and nothing else, and `tests/feedback/test_report.py` asserts that
   drawing text in any other colour never reaches it. Never commit it;
   `tests/feedback/test_hygiene.py` asserts `feedback/` is ignored.
+* The tool reads only the workbook's `Inspection` sheet (or the first sheet when
+  there is none) and records which one in the checks. Its `yellow` column means
+  "client-filled": any solid fill, since our export applies none.
+* **Red drawing text** is filtered only when the part's original drawing is
+  found (`--originals`, default the root's `corpus/originals`): red spans that
+  match one on the original are dropped and counted. With no original the
+  checks say `red_text_unverified` and the terminal line says `unverified`, so
+  the output may then hold red text the drawing itself carries.
+* Part names appear in terminal output and in output file names, exactly as in
+  the workbook names the operator already shared.
+* `--out` is refused (fixed sentence, no path) inside a protected root, or
+  inside the repo unless git ignores it.
 * Do not quote remark text or values from `feedback/` in committed docs. Write
   findings as counts and categories, as in `docs/eval/`.
 
