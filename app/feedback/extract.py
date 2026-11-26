@@ -1,0 +1,114 @@
+"""Read one marked-up feedback page into typed primitives. No linking rules.
+
+What the page holds (measured on the client's returned files):
+* the client's remarks are RED text spans in the page content;
+* our balloons are BLUE: a number span inside a circle path, plus a leader
+  line from the rim (app/pipeline/ballooned_pdf.py draws them);
+* every client mark is a red annotation: Line (arrowhead or none), Square,
+  Circle, Ink.
+"""
+from math import hypot
+
+import fitz
+
+from .geom import centre, union
+from .model import Balloon, Comment, Mark, PageMarks
+
+BALLOON_RADIUS = 9.0   # our export's radius; used only when no circle path is found
+RIM_TOL = 1.5          # a leader starts on the rim: |distance to centre - r| below this
+LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < this x line height
+
+
+def colour_family(rgb):
+    if not rgb:
+        return "none"
+    r, g, b = rgb[:3]
+    if r > 0.6 and g < 0.4 and b < 0.4:
+        return "red"
+    if b > 0.6 and r < 0.4:
+        return "blue"
+    return "other"
+
+
+def _span_rgb(c):
+    return (((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0)
+
+
+def _spans(page):
+    red, blue = [], []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            for s in line["spans"]:
+                text = s["text"].strip()
+                if not text:
+                    continue
+                fam = colour_family(_span_rgb(s["color"]))
+                item = (text, tuple(s["bbox"]))
+                if fam == "red":
+                    red.append(item)
+                elif fam == "blue":
+                    blue.append(item)
+    return red, blue
+
+
+def _joins(a, b):
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    h = max(ay1 - ay0, by1 - by0)
+    x_ov = min(ax1, bx1) - max(ax0, bx0)
+    y_ov = min(ay1, by1) - max(ay0, by0)
+    if y_ov > 0:                      # same line: join across a gap under one line height
+        return -x_ov < h
+    v_gap = max(by0 - ay1, ay0 - by1)
+    return x_ov > 0 and v_gap < LINE_GAP_FACTOR * h
+
+
+def merge_spans(spans):
+    """Union-find red spans into remark blocks; ids c1.. in reading order."""
+    n = len(spans)
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if _joins(spans[i][1], spans[j][1]):
+                parent[find(i)] = find(j)
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(spans[i])
+    blocks = []
+    for members in groups.values():
+        members.sort(key=lambda s: (s[1][1], s[1][0]))
+        lines = []  # [bottom_y, [(x0, text), ...]]
+        for text, bb in members:
+            if lines and bb[1] < lines[-1][0] - 0.5 * (bb[3] - bb[1]):
+                lines[-1][1].append((bb[0], text))
+                lines[-1][0] = max(lines[-1][0], bb[3])
+            else:
+                lines.append([bb[3], [(bb[0], text)]])
+        text = "\n".join(" ".join(t for _, t in sorted(ts)) for _, ts in lines)
+        blocks.append((text, union(bb for _, bb in members), len(members)))
+    blocks.sort(key=lambda b: (b[1][1], b[1][0]))
+    return [Comment(id=f"c{i + 1}", text=t, bbox=bb, n_spans=k)
+            for i, (t, bb, k) in enumerate(blocks)]
+
+
+def _balloons(page, blue_spans):
+    return []
+
+
+def _marks(page):
+    return [], []
+
+
+def extract_page(page) -> PageMarks:
+    red, blue = _spans(page)
+    marks, unused = _marks(page)
+    return PageMarks(comments=merge_spans(red), balloons=_balloons(page, blue),
+                     marks=marks, unused_annots=unused, n_red_spans=len(red),
+                     n_annots=len(marks) + len(unused), rotation=page.rotation)
