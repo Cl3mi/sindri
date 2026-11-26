@@ -21,12 +21,14 @@ HEAD_TO_BALLOON = 12.0     # a head/end this close to a balloon's rim points at 
 LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame touches it
 SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
 NEAREST_MAX = 40.0         # farthest a remark may sit from what it describes
+NEAREST_BALLOON_MAX = 20.0  # tighter: a remark with no mark at all must sit right by its balloon
 UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
 
 THRESHOLDS = {
     "ARROW_TAIL_INFLATE": ARROW_TAIL_INFLATE, "HEAD_TO_BALLOON": HEAD_TO_BALLOON,
     "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
-    "NEAREST_MAX": NEAREST_MAX, "UNIQUE_RATIO": UNIQUE_RATIO,
+    "NEAREST_MAX": NEAREST_MAX, "NEAREST_BALLOON_MAX": NEAREST_BALLOON_MAX,
+    "UNIQUE_RATIO": UNIQUE_RATIO,
 }
 
 SHAPE_KINDS = ("rect", "circle", "ink")  # ink left after crosses = a freehand frame
@@ -195,9 +197,11 @@ def link_page(pm: PageMarks) -> LinkResult:
             add(comment_id=c.id, mark_ids=[], balloon_pos=[], method="unanchored")
             continue
         near = sorted((point_rect_dist(b.centre, c.bbox) - b.radius, b.pos) for b in balloons)
-        near = [pos for g, pos in near if g <= NEAREST_MAX]
-        if len(near) == 1:
-            add(comment_id=c.id, mark_ids=[], balloon_pos=near, method="nearest_balloon")
+        # a clear nearest: close enough AND the runner-up (any distance) clearly farther
+        clear = bool(near) and near[0][0] <= NEAREST_BALLOON_MAX and (
+            len(near) == 1 or near[1][0] > near[0][0] and near[1][0] >= UNIQUE_RATIO * max(near[0][0], 0.0))
+        if clear:
+            add(comment_id=c.id, mark_ids=[], balloon_pos=[near[0][1]], method="nearest_balloon")
         else:
             add(comment_id=c.id, mark_ids=[], balloon_pos=[], method="unanchored")
 

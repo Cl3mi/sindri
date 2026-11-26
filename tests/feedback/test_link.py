@@ -247,3 +247,15 @@ def test_a_candidate_of_an_ambiguous_link_is_never_pinned_on_a_balloon():
               marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
     assert by_method(res, "nearest_balloon") == []
     assert sorted(l.comment_id for l in by_method(res, "unanchored")) == ["c1", "c2"]
+
+
+def test_remark_with_only_a_distant_balloon_is_unanchored():
+    """Within 40 pt is too loose for a remark with no mark at all; a balloon 30 pt off is as likely to be a neighbour's as its subject."""
+    res = run(comments=[C("c1", (215, 195, 280, 207))], balloons=[B(7, 280 + 9 + 30, 200)])
+    assert by_method(res, "nearest_balloon") == [] and len(by_method(res, "unanchored")) == 1
+
+
+def test_leftover_remark_needs_a_clear_runner_up_gap_not_just_a_cutoff():
+    """A second balloon only slightly farther makes 'nearest' a coin toss that must not become a link."""
+    res = run(comments=[C("c1", (215, 195, 280, 207))], balloons=[B(7, 200, 200), B(8, 200, 213)])
+    assert by_method(res, "nearest_balloon") == [] and len(by_method(res, "unanchored")) == 1
