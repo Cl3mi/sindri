@@ -217,8 +217,9 @@ their edited copies of OUR Excel export. By the operator's decision:
 * **Red drawing text** is filtered only when the part's original drawing is
   found (`--originals`, default the root's `corpus/originals`): red spans that
   match one on the original are dropped and counted. With no original the
-  checks say `red_text_unverified` and the terminal line says `unverified`, so
-  the output may then hold red text the drawing itself carries.
+  checks say `red_text_unverified`, which is a PROBLEM (the run exits 1), and
+  the terminal line says `unverified`: the output may then hold red text the
+  drawing itself carries, so treat it as unclean.
 * Part names appear in terminal output and in output file names, exactly as in
   the workbook names the operator already shared.
 * `--out` is refused (fixed sentence, no path) inside a protected root, or

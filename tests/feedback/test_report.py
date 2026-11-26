@@ -24,7 +24,7 @@ def page_with_markup(page_builder):
 
 def test_checks_pass_on_a_consistent_page(page_builder):
     """A clean page must report no problems, or the operator learns to ignore the checks that are meant to catch missed primitives."""
-    pm = extract_page(page_with_markup(page_builder))
+    pm = extract_page(page_with_markup(page_builder), original_red=[])
     lr = link_page(pm)
     chk = build_checks(pm, lr, Sheet(rows={1: row(1), 2: row(2)}))
     assert chk["problems"] == [] and chk["n_balloons"] == 2
@@ -32,14 +32,14 @@ def test_checks_pass_on_a_consistent_page(page_builder):
 
 def test_checks_name_missing_and_extra_positions(page_builder):
     """A sheet row with no balloon (or the reverse) means the page and workbook disagree; naming the positions is what lets the operator find the cause."""
-    pm = extract_page(page_with_markup(page_builder))
+    pm = extract_page(page_with_markup(page_builder), original_red=[])
     chk = build_checks(pm, link_page(pm), Sheet(rows={2: row(2), 3: row(3)}))
     assert chk["missing_pos"] == [3] and chk["extra_pos"] == [1] and len(chk["problems"]) == 2
 
 
 def test_table_joins_excel_remark_pdf_verdict_and_pdf_remark(page_builder):
     """The per-balloon row is the debugging product: the Excel remark, the page verdict and the page remark must land on the same line."""
-    pm = extract_page(page_with_markup(page_builder))
+    pm = extract_page(page_with_markup(page_builder), original_red=[])
     lr = link_page(pm)
     rows = Sheet(rows={1: row(1, "Falsch erkannt", yellow=True), 2: row(2)})
     md = table_md("P1", pm, lr, rows, build_checks(pm, lr, rows))
@@ -51,7 +51,7 @@ def test_table_joins_excel_remark_pdf_verdict_and_pdf_remark(page_builder):
 
 def test_drawing_text_never_reaches_the_output(page_builder):
     """The output may enter agent context only because it holds red remarks and our blue numbers; any other drawing text would break the NDA exception."""
-    pm = extract_page(page_with_markup(page_builder))
+    pm = extract_page(page_with_markup(page_builder), original_red=[])
     lr = link_page(pm)
     rows = Sheet(rows={1: row(1), 2: row(2)})
     chk = build_checks(pm, lr, rows)
@@ -120,7 +120,8 @@ def test_a_cross_over_several_balloons_is_listed_but_not_a_problem(page_builder)
     pm = extract_page(page_builder
                       .balloon(1, (100, 100), (150, 90, 200, 110))
                       .balloon(2, (120, 100), (150, 120, 200, 140))
-                      .line((90, 90), (130, 110)).line((130, 90), (90, 110)).build())
+                      .line((90, 90), (130, 110)).line((130, 90), (90, 110)).build(),
+                      original_red=[])
     lr = link_page(pm)
     rows = Sheet(rows={1: row(1), 2: row(2)})
     chk = build_checks(pm, lr, rows)
@@ -138,7 +139,7 @@ def test_a_duplicate_sheet_pos_is_a_problem(page_builder):
 def test_rows_added_without_a_pos_get_a_section_and_are_no_problem(page_builder):
     """A characteristic the client added is the missed-region feedback itself:
     it must be shown with its values and remark, and must not fail the checks."""
-    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build(), original_red=[])
     sheet = Sheet(rows={1: row(1)}, sheet_name="Inspection",
                   rows_without_pos=[UnnumberedRow(4, "Radius", "R3", "0,1", "-0,1", "fehlt")])
     lr = link_page(pm)
@@ -152,7 +153,7 @@ def test_rows_added_without_a_pos_get_a_section_and_are_no_problem(page_builder)
 def test_a_remark_on_a_balloon_with_no_sheet_row_still_appears(page_builder):
     """A balloon missing from the workbook is already a problem, but the client's
     remark on it is the feedback; dropping its table row would hide it."""
-    pm = extract_page(page_with_markup(page_builder))
+    pm = extract_page(page_with_markup(page_builder), original_red=[])
     lr = link_page(pm)
     sheet = Sheet(rows={1: row(1)})
     md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
@@ -193,3 +194,24 @@ def test_a_multi_page_feedback_file_is_a_problem(page_builder):
     pm = extract_page(d[0])
     chk = build_checks(pm, link_page(pm), Sheet())
     assert chk["n_pages"] == 2 and any("2 pages" in p for p in chk["problems"])
+
+
+def test_duplicate_pos_rows_are_listed_in_their_own_section(page_builder):
+    """The first duplicate wins the table row, so the later rows (and their
+    remarks) must be shown somewhere or client feedback silently disappears."""
+    from app.feedback.sheet import DuplicateRow
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build(), original_red=[])
+    sheet = Sheet(rows={1: row(1)}, duplicate_pos=[1],
+                  duplicate_rows=[DuplicateRow(4, 1, "Radius", "99", "0,1", "-0,1", "zweite Zeile")])
+    lr = link_page(pm)
+    md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
+    assert "## duplicate Pos rows (later rows) (1)" in md
+    assert "row 4" in md and "Pos 1" in md and "zweite Zeile" in md
+
+
+def test_unverified_red_text_is_a_problem(page_builder):
+    """With no original to compare, red drawing text may sit in the agent-readable
+    output; an unclean run must stand out instead of passing quietly."""
+    pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).build())
+    chk = build_checks(pm, link_page(pm), Sheet(rows={1: row(1)}))
+    assert chk["red_text_unverified"] is True and any("original" in p for p in chk["problems"])

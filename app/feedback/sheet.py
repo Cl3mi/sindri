@@ -31,16 +31,38 @@ class UnnumberedRow:
 
 
 @dataclass
+class DuplicateRow:
+    """A later row repeating a Pos already seen: dropped from `rows`, kept here
+    so its remark is never lost."""
+    row: int
+    pos: int
+    char_type: str
+    nominal: str
+    upper: str
+    lower: str
+    remark: str
+
+
+@dataclass
 class Sheet:
     rows: Dict[int, SheetRow] = field(default_factory=dict)
     duplicate_pos: List[int] = field(default_factory=list)
     rows_without_pos: List[UnnumberedRow] = field(default_factory=list)
+    duplicate_rows: List[DuplicateRow] = field(default_factory=list)
     sheet_name: str = ""
 
 
 def _is_client_filled(cell):
     fill = cell.fill
-    return bool(fill) and fill.fill_type == "solid"
+    if not fill or fill.fill_type != "solid":
+        return False
+    c = fill.fgColor
+    # white is how a user "clears" a fill; it is not a mark
+    if c.type == "rgb" and str(c.rgb).upper().endswith("FFFFFF"):
+        return False
+    if c.type == "indexed" and c.indexed == 9:
+        return False
+    return True
 
 
 def _s(v):
@@ -77,6 +99,7 @@ def read_sheet(path) -> Sheet:
             continue
         if pos in out.rows:
             dups.add(pos)
+            out.duplicate_rows.append(DuplicateRow(r, pos, b, c, d, e, g))
             continue
         out.rows[pos] = SheetRow(pos, b, c, d, e,
                                  yellow=any(_is_client_filled(x) for x in cells), remark=g)

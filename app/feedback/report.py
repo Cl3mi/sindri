@@ -48,6 +48,8 @@ def build_checks(pm, lr, sheet):
     if pm.unmatched_blue_digits:
         problems.append(f"{pm.unmatched_blue_digits} blue number(s) with no balloon circle: "
                         "every blue number on our export should be a balloon")
+    if pm.red_text_unverified:
+        problems.append("no original drawing found: red drawing text may be in this output (--originals)")
     if pm.n_pages != 1:
         problems.append(f"file has {pm.n_pages} pages: only page 1 was read")
     if pm.rotation:
@@ -132,6 +134,10 @@ def table_md(part, pm, lr, sheet, chk):
     section("unanchored remarks", [l for l in lr.links if l.method == "unanchored"])
     unresolved = set(lr.unresolved)
     section("unresolved", [l for l in lr.links if l.id in unresolved])
+    out.extend(["", f"## duplicate Pos rows (later rows) ({len(sheet.duplicate_rows)})"])
+    for r in sheet.duplicate_rows:
+        out.append(f"- row {r.row}: Pos {r.pos} | {_cell(r.char_type)} | {_cell(r.nominal)} | {_cell(r.upper)}"
+                   f" | {_cell(r.lower)} | Excel G: {_cell(r.remark)}")
     out.extend(["", f"## rows the client added without a Pos ({len(sheet.rows_without_pos)})"])
     for r in sheet.rows_without_pos:
         out.append(f"- row {r.row}: {_cell(r.char_type)} | {_cell(r.nominal)} | {_cell(r.upper)}"

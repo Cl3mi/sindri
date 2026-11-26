@@ -88,3 +88,28 @@ def test_formula_cells_are_read_as_their_cached_value(tmp_path):
     wb.active["A3"] = "=1+0"          # openpyxl writes no cached value
     wb.save(path)
     assert read_sheet(path).rows == {}   # uncached formula reads as empty, never as '=1+0'
+
+
+def test_a_solid_white_fill_is_not_a_client_mark(tmp_path):
+    """Excel users 'clear' a fill by painting it white; reading that as feedback
+    would flag rows the client never touched."""
+    path = make_sheet(tmp_path / "p_feedback.xlsx", [(1, "Distance", "5", None, None, False, None),
+                                                     (2, "Distance", "5", None, None, False, None)])
+    wb = openpyxl.load_workbook(path)
+    wb.active["B3"].fill = PatternFill(fill_type="solid", fgColor="FFFFFFFF")
+    wb.active["B4"].fill = PatternFill(fill_type="solid", fgColor="00FFFFFF")
+    wb.save(path)
+    rows = read_sheet(path).rows
+    assert rows[1].yellow is False and rows[2].yellow is False
+
+
+def test_every_dropped_duplicate_row_is_kept_with_its_cells(tmp_path):
+    """Keeping the first row must not lose the client's remark on a later one."""
+    path = make_sheet(tmp_path / "p_feedback.xlsx", [
+        (1, "Distance", "10", None, None, False, "first"),
+        (1, "Radius", "99", "0,1", "-0,1", False, "second"),
+        (1, "Angle", "5", None, None, False, "third"),
+    ])
+    dups = read_sheet(path).duplicate_rows
+    assert [(d.row, d.pos, d.remark) for d in dups] == [(4, 1, "second"), (5, 1, "third")]
+    assert (dups[0].char_type, dups[0].nominal, dups[0].upper) == ("Radius", "99", "0,1")

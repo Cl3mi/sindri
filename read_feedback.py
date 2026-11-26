@@ -116,7 +116,11 @@ def main(argv=None) -> int:
     if pdf_dir is None:
         print("no client root known: pass --pdfs, or set SINDRI_CLIENT_ROOT", file=sys.stderr)
         return 2
-    pdfs = sorted(pdf_dir.glob("*" + SUFFIX))
+    try:
+        pdfs = sorted(pdf_dir.glob("*" + SUFFIX))
+    except OSError as e:   # type only: the text carries the path
+        print(f"cannot read the drawings folder ({type(e).__name__})", file=sys.stderr)
+        return 2
     if not pdfs:
         print(f"no *{SUFFIX} under --pdfs", file=sys.stderr)
         return 2
@@ -126,7 +130,11 @@ def main(argv=None) -> int:
         root = _client_root()
         originals = root / "corpus" / "originals" if root else None
     out = Path(a.out)
-    out.mkdir(parents=True, exist_ok=True)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"cannot prepare the output folder ({type(e).__name__})", file=sys.stderr)
+        return 2
     status = 0
     for pdf in pdfs:
         part = pdf.name[: -len(SUFFIX)]

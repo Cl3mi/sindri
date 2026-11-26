@@ -12,7 +12,11 @@ def _setup(page_builder, tmp_path, rows_in_sheet=(1,)):
     page_builder.save(pdfs / "P1_ballooned_feedback.pdf")
     make_sheet(sheets / "P1_feedback.xlsx",
                [(p, "Distance", "10", None, None, False, None) for p in rows_in_sheet])
-    return ["--pdfs", str(pdfs), "--sheets", str(sheets), "--out", str(out)], out
+    origs = tmp_path / "origs"
+    origs.mkdir()
+    page_builder.save_original(origs / "P1.pdf")   # a clean original keeps the run verified
+    return ["--pdfs", str(pdfs), "--sheets", str(sheets), "--out", str(out),
+            "--originals", str(origs)], out
 
 
 def test_refuses_inside_an_agent_session(monkeypatch, tmp_path):
@@ -152,6 +156,17 @@ def test_the_default_out_dir_is_accepted(tmp_path, monkeypatch, capsys):
     assert "refusing" not in capsys.readouterr().err
 
 
+def test_an_unusable_out_path_exits_2_naming_only_the_error_type(page_builder, tmp_path, monkeypatch, capsys):
+    """A traceback here would print the --out path (and for a mangled argument,
+    client text); the operator gets a fixed sentence and the exception type."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    out.write_text("i am a file", encoding="utf-8")
+    assert read_feedback.main(argv) == 2
+    err = capsys.readouterr().err
+    assert "cannot prepare" in err and "Error)" in err and str(tmp_path) not in err
+
+
 def _with_original(page_builder, tmp_path):
     """Feedback page = original red note + the client's own remark; originals dir holds the clean drawing."""
     pdfs, sheets, out = tmp_path / "pdfs", tmp_path / "sheets", tmp_path / "out"
@@ -179,15 +194,15 @@ def test_red_drawing_text_is_filtered_when_the_original_is_found(page_builder, t
     assert "red_dropped=1" in printed and "unverified" not in printed
 
 
-def test_a_part_without_an_original_is_unverified_not_failed(page_builder, tmp_path, monkeypatch, capsys):
-    """No original means red drawing text could remain in the output; that is
-    stated on the terminal and in the checks, but is not a failed check."""
+def test_a_part_without_an_original_is_unverified_and_fails_the_run(page_builder, tmp_path, monkeypatch, capsys):
+    """No original means red drawing text could remain in the output; the run
+    must say so on the terminal and fail, so it cannot pass as clean."""
     monkeypatch.delenv("CLAUDECODE", raising=False)
     argv, originals, out = _with_original(page_builder, tmp_path)
     (originals / "P1.pdf").unlink()
-    assert read_feedback.main(argv + ["--originals", str(originals)]) == 0
+    assert read_feedback.main(argv + ["--originals", str(originals)]) == 1
     chk = json.loads((out / "P1.marks.json").read_text(encoding="utf-8"))["checks"]
-    assert chk["red_text_unverified"] is True and chk["problems"] == []
+    assert chk["red_text_unverified"] is True and len(chk["problems"]) == 1
     assert "unverified" in capsys.readouterr().out
 
 
