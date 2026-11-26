@@ -79,3 +79,78 @@ def test_arrow_without_a_remark_at_its_tail_is_unresolved():
     res = run(balloons=[B(7, 200, 200)], marks=[M("m1", "arrow", [(20, 20), (190, 195)])])
     (l,) = by_method(res, "arrow")
     assert l.comment_id is None and l.id in res.unresolved
+
+
+# --- rule 4: leaders -------------------------------------------------------
+
+def test_leader_from_a_remark_to_a_balloon():
+    """A plain line from a remark to a balloon is the client's hand-drawn tie, same meaning as an arrow."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(7, 200, 200)],
+              marks=[M("m1", "line", [(82, 16), (192, 196)])])
+    (l,) = by_method(res, "leader")
+    assert (l.comment_id, l.balloon_pos) == ("c1", [7])
+
+
+def test_leader_from_a_remark_to_a_frame_chains_to_its_balloons():
+    """A remark led into a frame describes the whole framed group; stopping at the frame would lose the balloons."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 220, 220)],
+              marks=[M("m1", "line", [(82, 16), (200, 205)]),
+                     M("m2", "rect", rect=(200, 200, 260, 260))])
+    (l,) = by_method(res, "leader")
+    assert (l.comment_id, l.mark_ids, l.balloon_pos) == ("c1", ["m1", "m2"], [3])
+
+
+def test_a_line_touching_no_remark_is_unused():
+    """A stray line that ties nothing must be reported as unused so the operator sees what the reader ignored."""
+    res = run(balloons=[B(7, 500, 500)], marks=[M("m1", "line", [(10, 300), (60, 300)])])
+    assert res.unused_marks == ["m1"]
+
+
+# --- rule 5: frames --------------------------------------------------------
+
+def test_frame_holds_a_balloon_whose_leader_points_into_it():
+    """Our balloon sits outside the dimension it measures and only its leader enters the frame; centre-only containment would miss it."""
+    res = run(comments=[C("c1", (200, 170, 260, 182))],
+              balloons=[B(5, 150, 220, leader_end=(210, 220))],
+              marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    (l,) = by_method(res, "nearest_unique")
+    assert (l.comment_id, l.balloon_pos) == ("c1", [5])
+
+
+def test_circle_frame_ignores_a_balloon_in_its_bbox_corner():
+    """A circle's bounding box has corners the client never enclosed; a balloon there was not circled."""
+    res = run(comments=[C("c1", (200, 170, 260, 182))], balloons=[B(5, 202, 202)],
+              marks=[M("m1", "circle", rect=(200, 200, 260, 260))])
+    assert by_method(res, "nearest_unique")[0].balloon_pos == []
+
+
+def test_two_remarks_nearly_equidistant_from_a_frame_are_ambiguous():
+    """Guessing between two equally close remarks would attach the wrong complaint to a balloon; record the tie instead."""
+    res = run(comments=[C("c1", (200, 180, 260, 190)), C("c2", (270, 210, 330, 222))],
+              marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    (l,) = by_method(res, "ambiguous")
+    assert l.candidates == ["c1", "c2"] and l.comment_id is None and l.id in res.unresolved
+
+
+def test_frame_with_no_remark_nearby_is_unresolved():
+    """A frame with no remark in reach carries no message and needs a human, so it must be listed as unresolved."""
+    res = run(comments=[C("c1", (600, 600, 650, 612))], marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    (l,) = by_method(res, "no_remark")
+    assert l.id in res.unresolved
+
+
+def test_frame_with_no_balloon_is_a_region():
+    """A frame around no balloon marks a missed dimension; it must survive as a region rather than be dropped."""
+    res = run(comments=[C("c1", (200, 180, 260, 190))], balloons=[B(9, 500, 500)],
+              marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    (l,) = by_method(res, "nearest_unique")
+    assert l.balloon_pos == [] and l.region == (200, 200, 260, 260)
+
+
+def test_a_remark_tied_by_an_arrow_is_not_also_the_nearest_for_another_frame():
+    """A remark already tied by an arrow must not be reused by proximity, or one comment would describe two things."""
+    res = run(comments=[C("c1", (200, 180, 260, 190))], balloons=[B(7, 400, 400)],
+              marks=[M("m1", "arrow", [(230, 192), (395, 395)]),
+                     M("m2", "rect", rect=(200, 200, 260, 260))])
+    assert by_method(res, "arrow")[0].comment_id == "c1"
+    assert by_method(res, "no_remark")[0].mark_ids == ["m2"]

@@ -111,6 +111,26 @@ def link_page(pm: PageMarks) -> LinkResult:
         add(comment_id=cid, mark_ids=[a.id], balloon_pos=[], method="arrow",
             region=(head[0], head[1], head[0], head[1]))
 
+    # rule 4
+    for ln in (m for m in marks if m.kind == "line"):
+        p, q = ln.points
+        for end_c, end_t in ((p, q), (q, p)):
+            cid = _comment_touching(comments, end_c, LEADER_TOUCH)
+            if not cid:
+                continue
+            pos = _balloon_at(balloons, end_t)
+            if pos is not None:
+                add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[pos], method="leader")
+                explicit.add(cid)
+                break
+            s = _shape_at(shapes, end_t, LEADER_TOUCH)
+            if s is not None:
+                via.setdefault(s.id, []).append((cid, "leader", [ln.id]))
+                explicit.add(cid)
+                break
+        else:
+            unused.append(ln.id)
+
     # rule 5
     for s in shapes:
         inside = sorted(b.pos for b in balloons
