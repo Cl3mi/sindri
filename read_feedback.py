@@ -115,16 +115,16 @@ def main(argv=None) -> int:
             finally:
                 doc.close()
             lr = link_page(pm)
-            rows = read_sheet(sheet)
-            chk = build_checks(pm, lr, rows)
+            sheet_data = read_sheet(sheet)
+            chk = build_checks(pm, lr, sheet_data)
             (out / f"{part}.marks.json").write_text(
                 json.dumps(marks_json(part, pm, lr, chk), ensure_ascii=False, indent=1), encoding="utf-8")
-            (out / f"{part}.table.md").write_text(table_md(part, pm, lr, rows, chk), encoding="utf-8")
+            (out / f"{part}.table.md").write_text(table_md(part, pm, lr, sheet_data, chk), encoding="utf-8")
         except Exception as e:   # type only: the text can hold client paths or content
             print(f"ERROR {part}: could not read ({type(e).__name__})")
             status = 1
             continue
-        print(f"{part}: remarks={len(pm.comments)} balloons={len(pm.balloons)} rows={len(rows)}"
+        print(f"{part}: remarks={len(pm.comments)} balloons={len(pm.balloons)} rows={len(sheet_data.rows)}"
               f" links={len(lr.links)} crosses={lr.n_crosses} unresolved={len(lr.unresolved)}"
               f" problems={len(chk['problems'])}")
         if chk["problems"]:

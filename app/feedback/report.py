@@ -18,7 +18,8 @@ def thresholds():
     return {**extract.EXTRACT_THRESHOLDS, **crosses.THRESHOLDS, **link.THRESHOLDS}
 
 
-def build_checks(pm, lr, rows):
+def build_checks(pm, lr, sheet):
+    rows = sheet.rows
     found = [b.pos for b in pm.balloons]
     dup = sorted({p for p in found if found.count(p) > 1})
     missing = sorted(set(rows) - set(found))
@@ -35,6 +36,8 @@ def build_checks(pm, lr, rows):
         problems.append(f"balloons with no sheet row: {extra}")
     if dup:
         problems.append(f"balloon numbers found more than once: {dup}")
+    if sheet.duplicate_pos:
+        problems.append(f"sheet Pos values found more than once (first row kept): {sheet.duplicate_pos}")
     if spans != pm.n_red_spans:
         problems.append(f"red spans {pm.n_red_spans} != spans in remarks {spans}")
     if unaccounted:
@@ -47,7 +50,9 @@ def build_checks(pm, lr, rows):
     if pm.rotation:
         problems.append(f"page rotated {pm.rotation} deg: annotation and text coordinates may disagree")
     return {"n_balloons": len(found), "n_rows": len(rows), "missing_pos": missing,
-            "extra_pos": extra, "duplicate_pos": dup, "n_red_spans": pm.n_red_spans,
+            "extra_pos": extra, "duplicate_pos": dup,
+            "sheet": sheet.sheet_name, "duplicate_sheet_pos": list(sheet.duplicate_pos),
+            "rows_without_pos": [r.row for r in sheet.rows_without_pos], "n_red_spans": pm.n_red_spans,
             "spans_in_remarks": spans, "n_annots": pm.n_annots,
             "unmatched_blue_digits": pm.unmatched_blue_digits,
             "multi_balloon_crosses": multi,
@@ -73,7 +78,8 @@ def _nearest(balloons, p, k=3):
     return [b.pos for b in sorted(balloons, key=lambda b: hypot(b.centre[0] - p[0], b.centre[1] - p[1]))[:k]]
 
 
-def table_md(part, pm, lr, rows, chk):
+def table_md(part, pm, lr, sheet, chk):
+    rows = sheet.rows
     text = {c.id: c.text for c in pm.comments}
     bbox = {c.id: c.bbox for c in pm.comments}
     by_pos = {}
@@ -115,4 +121,8 @@ def table_md(part, pm, lr, rows, chk):
     section("unanchored remarks", [l for l in lr.links if l.method == "unanchored"])
     unresolved = set(lr.unresolved)
     section("unresolved", [l for l in lr.links if l.id in unresolved])
+    out.extend(["", f"## rows the client added without a Pos ({len(sheet.rows_without_pos)})"])
+    for r in sheet.rows_without_pos:
+        out.append(f"- row {r.row}: {_cell(r.char_type)} | {_cell(r.nominal)} | {_cell(r.upper)}"
+                   f" | {_cell(r.lower)} | Excel G: {_cell(r.remark)}")
     return "\n".join(out) + "\n"
