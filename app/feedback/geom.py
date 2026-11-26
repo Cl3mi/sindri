@@ -54,3 +54,12 @@ def segment_params(p1, p2, q1, q2):
         return None
     qx, qy = q1[0] - p1[0], q1[1] - p1[1]
     return (qx * sy - qy * sx) / den, (qx * ry - qy * rx) / den
+
+
+def point_segment_dist(p, a, b):
+    """Distance from p to the SEGMENT a-b (clamped to its ends, not the infinite
+    line); a zero-length segment is the point a."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    den = dx * dx + dy * dy
+    t = 0.0 if den == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / den))
+    return hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))

@@ -44,6 +44,7 @@ class Cross:
     id: str
     mark_ids: List[str]
     rect: Rect
+    segments: List[Tuple[Pt, Pt]] = field(default_factory=list)  # the strokes, for small crosses
 
 
 @dataclass

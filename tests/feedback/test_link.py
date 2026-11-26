@@ -93,7 +93,8 @@ def test_leader_from_a_remark_to_a_balloon():
 
 def test_leader_from_a_remark_to_a_frame_chains_to_its_balloons():
     """A remark led into a frame describes the whole framed group; stopping at the frame would lose the balloons."""
-    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 220, 220)],
+    # balloon moved (220,220) -> (240,240): at 16 pt from the rim it now counts as pointed at directly (reach 20)
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(3, 240, 240)],
               marks=[M("m1", "line", [(82, 16), (200, 205)]),
                      M("m2", "rect", rect=(200, 200, 260, 260))])
     (l,) = by_method(res, "leader")
@@ -263,9 +264,130 @@ def test_leftover_remark_needs_a_clear_runner_up_gap_not_just_a_cutoff():
 
 def test_arrow_into_nested_frames_lands_in_the_innermost():
     """The client circles a group then boxes one item inside it; taking the outer frame would tie the remark to balloons it was not about."""
-    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(1, 120, 120), B(2, 250, 250)],
+    res = run(comments=[C("c1", (10, 10, 80, 22))], # balloon 1 moved (120,120) -> (106,106): 12 pt from the rim of the old spot now counts as pointed at directly (reach 20)
+              balloons=[B(1, 106, 106), B(2, 250, 250)],
               marks=[M("m1", "rect", rect=(100, 100, 300, 300)),
                      M("m2", "rect", rect=(105, 105, 140, 140)),
                      M("m3", "arrow", [(82, 20), (135, 135)])])
     (l,) = by_method(res, "arrow")
     assert (l.mark_ids, l.balloon_pos) == (["m3", "m2"], [1])
+
+
+# --- reader-rule fixes (first real run) --------------------------------------
+
+def test_arrow_tail_at_the_clients_text_box_frame_attaches_to_the_remark():
+    """Measured: real tails start 6.7-10.8 pt from the text, at the client's text-box frame, so a 6 pt touch lost the remark."""
+    res = run(comments=[C("c1", (100, 100, 200, 112))], balloons=[B(7, 300, 300)],
+              marks=[M("m1", "arrow", [(210, 106), (295, 295)])])
+    (l,) = by_method(res, "arrow")
+    assert l.comment_id == "c1" and not l.ambiguous
+
+
+def test_arrow_tail_equally_near_two_remarks_is_ambiguous():
+    """A tail 8 pt from each of two remarks cannot choose; a wrong remark on a balloon is worse than an unresolved link."""
+    res = run(comments=[C("c1", (100, 100, 200, 112)), C("c2", (100, 128, 200, 140))],
+              balloons=[B(7, 300, 300)], marks=[M("m1", "arrow", [(150, 120), (295, 295)])])
+    (l,) = by_method(res, "arrow")
+    assert l.comment_id is None and l.ambiguous and l.candidates == ["c1", "c2"] and l.id in res.unresolved
+
+
+def test_leader_remark_end_reaches_the_text_box_frame_too():
+    """Leaders are drawn from the same text-box frame as arrows, so they share the reach."""
+    res = run(comments=[C("c1", (100, 100, 200, 112))], balloons=[B(7, 300, 300)],
+              marks=[M("m1", "line", [(210, 106), (295, 295)])])
+    (l,) = by_method(res, "leader")
+    assert l.comment_id == "c1"
+
+
+def test_arrow_head_pointing_at_the_dimension_links_the_balloon_by_its_callout():
+    """Measured: heads point at the dimension our balloon calls out (18.8-25 pt from its leader end), not at the balloon (16 pt off the rim)."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))], balloons=[B(7, 300, 300, leader_end=(360, 300))],
+              marks=[M("m1", "arrow", [(82, 20), (360, 322)])])
+    (l,) = by_method(res, "arrow")
+    assert l.balloon_pos == [7] and not l.ambiguous
+
+
+def test_arrow_head_nearly_equally_near_two_callouts_is_ambiguous():
+    """23 pt vs 25 pt from two callouts is a coin toss; a wrong balloon is worse than an unresolved link."""
+    res = run(comments=[C("c1", (10, 10, 80, 22))],
+              balloons=[B(1, 500, 450, leader_end=(500, 500)), B(2, 548, 450, leader_end=(548, 500))],
+              marks=[M("m1", "arrow", [(82, 20), (523, 500)])])
+    (l,) = by_method(res, "arrow")
+    assert (l.balloon_pos, l.ambiguous, l.balloon_candidates) == ([], True, [1, 2])
+
+
+def _x(x0, y0, x1, y1):
+    return [M("m1", "line", [(x0, y0), (x1, y1)]), M("m2", "line", [(x1, y0), (x0, y1)])]
+
+
+def test_small_cross_discards_only_balloons_a_stroke_touches():
+    """Measured: true hits sit 0.2-4.4 pt from a stroke, over-discarded neighbours 17-22 pt; a small X's bbox must not catch them."""
+    res = run(balloons=[B(1, 115, 115), B(2, 115, 90)], marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert (l.balloon_pos, l.verdict) == ([1], "discard")
+
+
+def test_large_cross_keeps_the_bbox_rule():
+    """A deliberate big X over a table means everything under it; only small crosses are balloon marks."""
+    res = run(balloons=[B(1, 200, 30), B(2, 200, 270), B(3, 30, 150)], marks=_x(0, 0, 400, 300))
+    (l,) = by_method(res, "cross")
+    assert l.balloon_pos == [1, 2, 3]
+
+
+def _ink(id, strokes):
+    pts = [p for s in strokes for p in s]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return Mark(id, "ink", pts, (min(xs), min(ys), max(xs), max(ys)), [list(s) for s in strokes])
+
+
+def test_closed_freehand_loop_is_a_frame():
+    """A loop the client closed encloses what they meant; it must still frame its balloon."""
+    loop = [(100, 100), (200, 100), (200, 200), (100, 200), (101, 101)]
+    res = run(comments=[C("c1", (100, 60, 200, 72))], balloons=[B(5, 150, 150)], marks=[_ink("m1", [loop])])
+    (l,) = by_method(res, "nearest_unique")
+    assert l.balloon_pos == [5]
+
+
+def test_open_ink_stroke_is_not_a_frame():
+    """Measured: open strokes (underlines, arcs) have a start-end gap of 50-98% of their bbox diagonal; treating them as frames links every balloon in their bbox."""
+    arc = [(100, 100), (150, 90), (200, 100), (210, 150), (200, 200)]
+    res = run(comments=[C("c1", (100, 60, 200, 72))], balloons=[B(5, 150, 150)], marks=[_ink("m1", [arc])])
+    assert res.unused_marks == ["m1"] and res.links[-1].balloon_pos == [] and all(5 not in l.balloon_pos for l in res.links)
+
+
+def test_tiny_rect_is_a_stray_click_not_a_frame():
+    """Measured: a 4x6 pt rectangle is an accidental click; as a frame it would take the nearest remark."""
+    res = run(comments=[C("c1", (100, 60, 200, 72))], marks=[M("m1", "rect", rect=(100, 80, 104, 86))])
+    assert res.unused_marks == ["m1"] and by_method(res, "no_remark") == []
+
+
+def test_cross_takes_a_remark_29_pt_away():
+    """Measured: the one real remark on a cross sits 29 pt off; the verdict stays discard and the remark is no longer orphaned."""
+    res = run(comments=[C("c1", (169, 100, 230, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id == "c1" and l.verdict == "discard"
+    assert by_method(res, "unanchored") == [] and by_method(res, "nearest_balloon") == []
+
+
+def test_cross_ignores_a_remark_60_pt_away():
+    """Every other cross had its nearest remark 53+ pt off; claiming those would put unrelated complaints on a discard."""
+    res = run(comments=[C("c1", (200, 100, 260, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id is None
+
+
+def test_cross_between_two_equal_remarks_is_ambiguous():
+    """Two remarks equally near cannot be told apart; the tie is recorded, never guessed."""
+    res = run(comments=[C("c1", (100, 60, 160, 72)), C("c2", (100, 158, 160, 170))],
+              marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert l.comment_id is None and l.ambiguous and l.candidates == ["c1", "c2"] and l.id in res.unresolved
+
+
+def test_cross_does_not_take_a_remark_a_frame_claimed():
+    """A remark the frame stage already settled on is not up for a cross."""
+    res = run(comments=[C("c1", (169, 100, 230, 112))], balloons=[B(1, 115, 115)],
+              marks=_x(90, 90, 140, 140) + [M("m3", "rect", rect=(169, 120, 230, 180))])
+    assert by_method(res, "cross")[0].comment_id is None

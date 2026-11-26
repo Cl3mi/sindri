@@ -1,5 +1,5 @@
 from app.feedback.geom import (centre, contains, in_ellipse, inflate, point_rect_dist,
-                               rect_rect_dist, segment_params, union)
+                               point_segment_dist, rect_rect_dist, segment_params, union)
 
 
 def test_inflate_and_contains():
@@ -50,3 +50,10 @@ def test_centre_and_union():
     """Merged remark blocks and crosses are the union of their parts' rects."""
     assert centre((0, 0, 10, 20)) == (5, 10)
     assert union([(0, 0, 1, 1), (5, -2, 6, 3)]) == (0, -2, 6, 3)
+
+
+def test_point_segment_dist_clamps_to_the_ends():
+    """A balloon beyond a stroke's end is measured to the end point, not to the infinite line, or a stroke would 'reach' balloons it never touched."""
+    assert point_segment_dist((5, 3), (0, 0), (10, 0)) == 3.0
+    assert point_segment_dist((13, 4), (0, 0), (10, 0)) == 5.0
+    assert point_segment_dist((3, 4), (0, 0), (0, 0)) == 5.0

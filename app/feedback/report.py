@@ -90,10 +90,12 @@ def table_md(part, pm, lr, sheet, chk):
     rows = sheet.rows
     text = {c.id: c.text for c in pm.comments}
     bbox = {c.id: c.bbox for c in pm.comments}
-    by_pos = {}
+    by_pos = {}   # pos -> [(link, method shown)]
     for l in lr.links:
         for p in l.balloon_pos:
-            by_pos.setdefault(p, []).append(l)
+            by_pos.setdefault(p, []).append((l, l.method))
+        for p in l.balloon_candidates:   # a tied head has no balloon_pos: show it on each candidate
+            by_pos.setdefault(p, []).append((l, "ambiguous (tied)"))
     out = [f"# Feedback {part}", "",
            f"checks: {'OK' if not chk['problems'] else 'PROBLEMS'}"
            f" (balloons {chk['n_balloons']}, sheet rows {chk['n_rows']}, unresolved {chk['n_unresolved']})"]
@@ -104,9 +106,9 @@ def table_md(part, pm, lr, sheet, chk):
         # a balloon with no sheet row still shows its remarks (cells left empty)
         r, ls = rows.get(pos) or SheetRow(pos, "", "", "", "", False, ""), by_pos.get(pos, [])
         cells = (pos, r.char_type, r.nominal, r.upper, r.lower, "Y" if r.yellow else "", r.remark,
-                 ", ".join(sorted({l.verdict for l in ls if l.verdict})),
-                 " / ".join(text[l.comment_id] for l in ls if l.comment_id),
-                 ", ".join(l.method for l in ls))
+                 ", ".join(sorted({l.verdict for l, _ in ls if l.verdict})),
+                 " / ".join(text[l.comment_id] for l, _ in ls if l.comment_id),
+                 ", ".join(m for _, m in ls))
         out.append("| " + " | ".join(_cell(c) for c in cells) + " |")
 
     def where(l):
