@@ -37,14 +37,16 @@ def centre(r):
 
 
 def union(rects):
+    """Bounding rect of the inputs; requires at least one rect."""
     rects = list(rects)
     return (min(r[0] for r in rects), min(r[1] for r in rects),
             max(r[2] for r in rects), max(r[3] for r in rects))
 
 
 def segment_params(p1, p2, q1, q2):
-    """(t, u) with p1 + t(p2-p1) == q1 + u(q2-q1), or None for parallel lines.
-    Both in [0, 1] means the segments cross."""
+    """(t, u) with p1 + t(p2-p1) == q1 + u(q2-q1). Both in [0, 1] means the
+    segments cross. None for parallel, collinear AND zero-length segments (the
+    threshold is absolute, in pt^2, which is fine at PDF scale)."""
     rx, ry = p2[0] - p1[0], p2[1] - p1[1]
     sx, sy = q2[0] - q1[0], q2[1] - q1[1]
     den = rx * sy - ry * sx

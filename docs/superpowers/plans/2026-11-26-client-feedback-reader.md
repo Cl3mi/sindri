@@ -135,13 +135,13 @@ Expected: the three `test_everything_under_feedback_is_git_ignored` cases FAIL; 
 
 - [ ] **Step 3: Add the ignore rule**
 
-Append to `.gitignore`, right after the `export/` line:
+Append to `.gitignore`, right after the `export/` line: Anchor it with a leading slash: a bare `feedback/` also ignores app/feedback and tests/feedback.
 
 ```gitignore
 
 # Client feedback round (operator-shared workbooks + read_feedback.py output).
 # Holds client remark text; see docs/eval/DATA-HANDLING.md "Client feedback".
-feedback/
+/feedback/
 ```
 
 - [ ] **Step 4: Run, expect PASS**
