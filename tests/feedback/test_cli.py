@@ -1,0 +1,87 @@
+import json
+
+import read_feedback
+
+from .conftest import make_sheet
+
+
+def _setup(page_builder, tmp_path, rows_in_sheet=(1,)):
+    pdfs, sheets, out = tmp_path / "pdfs", tmp_path / "sheets", tmp_path / "out"
+    pdfs.mkdir(); sheets.mkdir()
+    page_builder.balloon(1, (100, 100), (150, 90, 200, 110)).text((112, 60), "falsch")
+    page_builder.save(pdfs / "P1_ballooned_feedback.pdf")
+    make_sheet(sheets / "P1_feedback.xlsx",
+               [(p, "Distance", "10", None, None, False, None) for p in rows_in_sheet])
+    return ["--pdfs", str(pdfs), "--sheets", str(sheets), "--out", str(out)], out
+
+
+def test_refuses_inside_an_agent_session(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert read_feedback.main(["--pdfs", str(tmp_path)]) == 2
+
+
+def test_writes_marks_and_table_and_prints_counts_only(page_builder, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    assert read_feedback.main(argv) == 0
+    data = json.loads((out / "P1.marks.json").read_text())
+    assert data["kind"] == "feedback-marks" and data["checks"]["problems"] == []
+    assert (out / "P1.table.md").read_text().startswith("# Feedback P1")
+    printed = capsys.readouterr().out
+    assert "P1:" in printed and "falsch" not in printed
+
+
+def test_a_failed_check_exits_1_but_still_writes(page_builder, tmp_path, monkeypatch):
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path, rows_in_sheet=(1, 2))
+    assert read_feedback.main(argv) == 1
+    assert (out / "P1.table.md").exists()
+
+
+def test_a_page_without_its_sheet_is_skipped(page_builder, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    (tmp_path / "sheets" / "P1_feedback.xlsx").unlink()
+    assert read_feedback.main(argv) == 1
+    assert "SKIP P1" in capsys.readouterr().out
+
+
+def _without_pdfs_flag(argv):
+    i = argv.index("--pdfs")
+    return argv[:i] + argv[i + 2:]
+
+
+def test_default_pdf_dir_comes_from_the_client_root_env_var(page_builder, tmp_path, monkeypatch):
+    """The client-data root's path must not be written into the repo, so the
+    default is read from the environment, never hardcoded."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    root = tmp_path / "envroot"
+    (root / "feedback").mkdir(parents=True)
+    (tmp_path / "pdfs").rename(root / "feedback" / "pdf")
+    monkeypatch.setenv("SINDRI_CLIENT_ROOT", str(root))
+    assert read_feedback.main(_without_pdfs_flag(argv)) == 0
+    assert (out / "P1.table.md").exists()
+
+
+def test_default_pdf_dir_falls_back_to_the_first_protected_root(page_builder, tmp_path, monkeypatch):
+    """Operators already list the client root in the protected-roots file the
+    guard reads; reusing it means no second place to configure the path."""
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("SINDRI_CLIENT_ROOT", raising=False)
+    argv, out = _setup(page_builder, tmp_path)
+    root = tmp_path / "protected"
+    (root / "feedback").mkdir(parents=True)
+    (tmp_path / "pdfs").rename(root / "feedback" / "pdf")
+    roots_file = tmp_path / "roots.txt"
+    roots_file.write_text(f"# client data\n{root}\n")
+    monkeypatch.setenv("SINDRI_PROTECTED_PATHS", str(roots_file))
+    assert read_feedback.main(_without_pdfs_flag(argv)) == 0
+    assert (out / "P1.table.md").exists()
+
+
+def test_no_pdfs_flag_and_no_root_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.delenv("SINDRI_CLIENT_ROOT", raising=False)   # conftest leaves protected roots empty
+    assert read_feedback.main(["--out", str(tmp_path / "out")]) == 2
+    assert "--pdfs" in capsys.readouterr().err
