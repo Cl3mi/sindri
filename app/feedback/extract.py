@@ -98,8 +98,38 @@ def merge_spans(spans):
             for i, (t, bb, k) in enumerate(blocks)]
 
 
+def _blue_geometry(page):
+    """Our balloon circles (blue paths made only of curves, square bbox) and
+    every blue straight segment (leader candidates)."""
+    circles, segments = [], []
+    for d in page.get_drawings():
+        if colour_family(d.get("color")) != "blue":
+            continue
+        items, r = d["items"], d["rect"]
+        if items and all(it[0] == "c" for it in items) and abs(r.width - r.height) < 1.0:
+            circles.append(((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0, r.width / 2.0))
+        for it in items:
+            if it[0] == "l":
+                segments.append(((it[1].x, it[1].y), (it[2].x, it[2].y)))
+    return circles, segments
+
+
 def _balloons(page, blue_spans):
-    return []
+    circles, segments = _blue_geometry(page)
+    out = []
+    for text, bb in blue_spans:
+        if not text.isdigit():
+            continue
+        mid = centre(bb)
+        circ = next((c for c in circles if hypot(c[0] - mid[0], c[1] - mid[1]) <= c[2]), None)
+        cx, cy, r = circ if circ else (mid[0], mid[1], BALLOON_RADIUS)
+        end = None
+        for a, b in segments:
+            for near, far in ((a, b), (b, a)):
+                if abs(hypot(near[0] - cx, near[1] - cy) - r) <= RIM_TOL:
+                    end = far
+        out.append(Balloon(pos=int(text), centre=(cx, cy), radius=r, leader_end=end))
+    return out
 
 
 def _marks(page):
