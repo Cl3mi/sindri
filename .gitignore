@@ -35,3 +35,7 @@ Originalzeichnungen/
 # VPS campaign working dirs hold client data (docs/deploy/vps.md)
 import/
 export/
+
+# Client feedback round (operator-shared workbooks + read_feedback.py output).
+# Holds client remark text; see docs/eval/DATA-HANDLING.md "Client feedback".
+/feedback/
