@@ -118,3 +118,12 @@ def test_superscript_digit_is_not_a_balloon_number(page_builder):
     """'²'.isdigit() is True but int('²') raises; a stray superscript must not abort the page."""
     page = page_builder.text((300, 300), "²", color=(0.0, 0.3, 0.8)).build()
     assert extract_page(page).balloons == []
+
+
+def test_a_leaderless_balloon_does_not_steal_a_neighbours_leader(page_builder):
+    """A leader ending beside another balloon's rim belongs to its own balloon, or the wrong position gets linked."""
+    page = (page_builder.balloon(1, (100, 100), (195, 90, 240, 110))
+            .balloon(2, (192, 109), (182, 99, 202, 119)).build())
+    by_pos = {b.pos: b for b in extract_page(page).balloons}
+    assert by_pos[2].leader_end is None
+    assert abs(by_pos[1].leader_end[0] - 192.5) < 0.6 and abs(by_pos[1].leader_end[1] - 100) < 0.6

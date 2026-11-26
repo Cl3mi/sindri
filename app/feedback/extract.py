@@ -141,7 +141,7 @@ def _balloons(page, blue_spans):
     with no such circle is counted, never guessed at (the span centre is 2-3 pt
     off the true centre, so a guess would also lose the leader)."""
     circles, segments = _blue_geometry(page)
-    out, unmatched = [], 0
+    found, unmatched = [], 0   # (pos, cx, cy, r)
     for text, bb in blue_spans:
         if not re.fullmatch(r"[0-9]+", text):
             continue
@@ -152,13 +152,25 @@ def _balloons(page, blue_spans):
         if circ is None:
             unmatched += 1
             continue
-        cx, cy, r = circ
-        end = None
-        for a, b in segments:
-            for near, far in ((a, b), (b, a)):
-                if abs(hypot(near[0] - cx, near[1] - cy) - r) <= RIM_TOL:
-                    end = far
-        out.append(Balloon(pos=int(text), centre=(cx, cy), radius=r, leader_end=end))
+        found.append((int(text),) + circ)
+    # Leaders are assigned across ALL balloons at once. The exporter draws a
+    # leader from the rim outwards, so a segment belongs to the balloon whose
+    # rim its START lies on; its far end may well touch a neighbour's rim (that
+    # is how a leaderless neighbour used to steal it). Each segment is claimed
+    # once, best rim fit first, and a balloon takes at most one.
+    cands = []
+    for bi, (_, cx, cy, r) in enumerate(found):
+        for si, (a, b) in enumerate(segments):
+            dev = abs(hypot(a[0] - cx, a[1] - cy) - r)
+            if dev <= RIM_TOL and hypot(b[0] - cx, b[1] - cy) > r + RIM_TOL:
+                cands.append((dev, si, bi))
+    ends, used = {}, set()
+    for dev, si, bi in sorted(cands):
+        if bi not in ends and si not in used:
+            ends[bi] = segments[si][1]
+            used.add(si)
+    out = [Balloon(pos=pos, centre=(cx, cy), radius=r, leader_end=ends.get(bi))
+           for bi, (pos, cx, cy, r) in enumerate(found)]
     return out, unmatched
 
 
