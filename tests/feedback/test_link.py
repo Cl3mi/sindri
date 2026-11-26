@@ -238,3 +238,12 @@ def test_two_frames_claiming_the_same_remark_are_both_ambiguous():
     assert len(ls) == 2
     assert all(l.method == "ambiguous" and l.ambiguous and l.comment_id is None and l.candidates == ["c1"] for l in ls)
     assert all(l.id in res.unresolved for l in ls)
+
+
+def test_a_candidate_of_an_ambiguous_link_is_never_pinned_on_a_balloon():
+    """A remark still in play for an unresolved frame must stay visibly unanchored; a nearest_balloon link would make it look settled."""
+    res = run(comments=[C("c1", (200, 180, 260, 190)), C("c2", (270, 210, 330, 222))],
+              balloons=[B(9, 345, 216)],
+              marks=[M("m1", "rect", rect=(200, 200, 260, 260))])
+    assert by_method(res, "nearest_balloon") == []
+    assert sorted(l.comment_id for l in by_method(res, "unanchored")) == ["c1", "c2"]

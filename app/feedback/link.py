@@ -187,8 +187,12 @@ def link_page(pm: PageMarks) -> LinkResult:
 
     # rule 6
     used = {l.comment_id for l in links if l.comment_id}
+    in_play = {cid for l in links if l.ambiguous for cid in l.candidates}
     for c in comments:
         if c.id in used:
+            continue
+        if c.id in in_play:   # still a candidate elsewhere: stay visibly unanchored
+            add(comment_id=c.id, mark_ids=[], balloon_pos=[], method="unanchored")
             continue
         near = sorted((point_rect_dist(b.centre, c.bbox) - b.radius, b.pos) for b in balloons)
         near = [pos for g, pos in near if g <= NEAREST_MAX]
