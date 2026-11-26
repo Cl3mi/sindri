@@ -105,7 +105,11 @@ def table_md(part, pm, lr, sheet, chk):
     def where(l):
         if l.region:
             return centre(l.region)
-        return centre(bbox[l.comment_id]) if l.comment_id else (0.0, 0.0)
+        if l.comment_id:
+            return centre(bbox[l.comment_id])
+        tied = [b.centre for b in pm.balloons if b.pos in (l.balloon_pos or l.balloon_candidates)]
+        # never (0, 0): that would list whatever sits in the page corner
+        return tied[0] if tied else None
 
     def section(title, ls):
         out.extend(["", f"## {title} ({len(ls)})"])
@@ -114,7 +118,7 @@ def table_md(part, pm, lr, sheet, chk):
             cands = " | candidates: " + " / ".join(text[c] for c in l.candidates) if l.candidates else ""
             tied = f" | balloons tied: {l.balloon_candidates}" if l.balloon_candidates else ""
             out.append(f"- {l.id} [{l.method}] {_cell(remark)}{_cell(cands)}{tied}"
-                       f" — near balloons {_nearest(pm.balloons, where(l))}")
+                       + (f" — near balloons {_nearest(pm.balloons, w)}" if (w := where(l)) else ""))
 
     section("region_no_balloon", [l for l in lr.links if not l.balloon_pos and not l.ambiguous
                                   and l.method not in ("unanchored", "cross")])

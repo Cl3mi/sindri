@@ -158,3 +158,18 @@ def test_a_remark_on_a_balloon_with_no_sheet_row_still_appears(page_builder):
     md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
     line2 = next(l for l in md.splitlines() if l.startswith("| 2 |"))
     assert "Nennmass ist 5" in line2
+
+
+def test_an_arrow_with_no_remark_orients_the_operator_at_its_balloon(page_builder):
+    """An unresolved arrow used to be placed at (0, 0), so 'near balloons' listed
+    whatever sat in the page corner; it must name the balloon it points at."""
+    pm = extract_page(page_builder
+                      .balloon(1, (100, 100), (150, 90, 200, 110))
+                      .balloon(2, (600, 500), (650, 490, 700, 510))
+                      .arrow((560, 400), (606, 492)).build())
+    lr = link_page(pm)
+    sheet = Sheet(rows={1: row(1), 2: row(2)})
+    md = table_md("P1", pm, lr, sheet, build_checks(pm, lr, sheet))
+    line = next(l for l in md.splitlines() if l.startswith("- l1 [arrow]"))
+    assert line.endswith("near balloons [2, 1]")
+    assert next(l for l in lr.links if l.id == "l1").region is not None

@@ -125,7 +125,8 @@ def link_page(pm: PageMarks) -> LinkResult:
         pos, amb = _balloon_at(balloons, head)
         if pos is not None or amb:
             add(comment_id=cid, mark_ids=[a.id], balloon_pos=[pos] if amb == [] else [],
-                method="arrow", ambiguous=bool(amb), balloon_candidates=amb)
+                method="arrow", ambiguous=bool(amb), balloon_candidates=amb,
+                region=(head[0], head[1], head[0], head[1]))
             continue
         s = _shape_at(shapes, head, SHAPE_TOUCH)
         if s is not None:
@@ -144,7 +145,8 @@ def link_page(pm: PageMarks) -> LinkResult:
             pos, amb = _balloon_at(balloons, end_t)
             if pos is not None or amb:
                 add(comment_id=cid, mark_ids=[ln.id], balloon_pos=[pos] if amb == [] else [],
-                    method="leader", ambiguous=bool(amb), balloon_candidates=amb)
+                    method="leader", ambiguous=bool(amb), balloon_candidates=amb,
+                    region=(end_t[0], end_t[1], end_t[0], end_t[1]))
                 explicit.add(cid)
                 break
             s = _shape_at(shapes, end_t, LEADER_TOUCH)
