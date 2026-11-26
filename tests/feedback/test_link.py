@@ -314,3 +314,21 @@ def test_arrow_head_nearly_equally_near_two_callouts_is_ambiguous():
               marks=[M("m1", "arrow", [(82, 20), (523, 500)])])
     (l,) = by_method(res, "arrow")
     assert (l.balloon_pos, l.ambiguous, l.balloon_candidates) == ([], True, [1, 2])
+
+
+def _x(x0, y0, x1, y1):
+    return [M("m1", "line", [(x0, y0), (x1, y1)]), M("m2", "line", [(x1, y0), (x0, y1)])]
+
+
+def test_small_cross_discards_only_balloons_a_stroke_touches():
+    """Measured: true hits sit 0.2-4.4 pt from a stroke, over-discarded neighbours 17-22 pt; a small X's bbox must not catch them."""
+    res = run(balloons=[B(1, 115, 115), B(2, 115, 90)], marks=_x(90, 90, 140, 140))
+    (l,) = by_method(res, "cross")
+    assert (l.balloon_pos, l.verdict) == ([1], "discard")
+
+
+def test_large_cross_keeps_the_bbox_rule():
+    """A deliberate big X over a table means everything under it; only small crosses are balloon marks."""
+    res = run(balloons=[B(1, 200, 30), B(2, 200, 270), B(3, 30, 150)], marks=_x(0, 0, 400, 300))
+    (l,) = by_method(res, "cross")
+    assert l.balloon_pos == [1, 2, 3]

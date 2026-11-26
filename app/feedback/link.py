@@ -13,7 +13,7 @@ from math import hypot
 from typing import List
 
 from .crosses import find_crosses
-from .geom import contains, in_ellipse, inflate, point_rect_dist, rect_rect_dist
+from .geom import contains, in_ellipse, inflate, point_rect_dist, point_segment_dist, rect_rect_dist
 from .model import Link, PageMarks
 
 REMARK_REACH = 12.0        # an arrow tail / leader end this close to a remark's bbox starts at it (the client's text-box frame sits 7-11 pt off the text)
@@ -21,6 +21,8 @@ HEAD_TO_BALLOON = 20.0     # a head/end this close to a balloon's rim points at 
 HEAD_TO_CALLOUT = 30.0     # ... or this close to its leader end, the dimension it calls out (measured 18.8-25 pt)
 LEADER_TOUCH = 6.0         # a plain line's end this close to a remark/frame touches it
 SHAPE_TOUCH = 3.0          # an arrow head this close to a frame lands in it
+AREA_CROSS_MIN = 150.0     # a cross whose larger side is under this is a balloon mark, not an area mark
+CROSS_STROKE_TOL = 3.0     # a small cross discards a balloon whose centre is within radius + this of a stroke
 NEAREST_MAX = 40.0         # farthest a remark may sit from what it describes
 NEAREST_BALLOON_MAX = 20.0  # tighter: a remark with no mark at all must sit right by its balloon
 UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nearest unique
@@ -28,6 +30,7 @@ UNIQUE_RATIO = 1.5         # runner-up must be this much farther to call the nea
 THRESHOLDS = {
     "REMARK_REACH": REMARK_REACH, "HEAD_TO_BALLOON": HEAD_TO_BALLOON, "HEAD_TO_CALLOUT": HEAD_TO_CALLOUT,
     "LEADER_TOUCH": LEADER_TOUCH, "SHAPE_TOUCH": SHAPE_TOUCH,
+    "AREA_CROSS_MIN": AREA_CROSS_MIN, "CROSS_STROKE_TOL": CROSS_STROKE_TOL,
     "NEAREST_MAX": NEAREST_MAX, "NEAREST_BALLOON_MAX": NEAREST_BALLOON_MAX,
     "UNIQUE_RATIO": UNIQUE_RATIO,
 }
@@ -78,9 +81,15 @@ def _balloon_at(balloons, p):
     return best[3], []
 
 
-def _comment_touching(comments, p, pad):
-    hits = [c for c in comments if contains(inflate(c.bbox, pad), p)]
-    return min(hits, key=lambda c: point_rect_dist(p, c.bbox)).id if hits else None
+def _crossed_out(cr, b):
+    """A big cross is an area mark: any balloon its bbox reaches. A small one is
+    a balloon mark: measured, true hits sit 0.2-4.4 pt from a stroke while the
+    neighbours its bbox also caught were 17-22 pt away."""
+    w, h = cr.rect[2] - cr.rect[0], cr.rect[3] - cr.rect[1]
+    if max(w, h) >= AREA_CROSS_MIN or not cr.segments:
+        return point_rect_dist(b.centre, cr.rect) <= b.radius
+    return any(point_segment_dist(b.centre, p, q) <= b.radius + CROSS_STROKE_TOL
+               for p, q in cr.segments)
 
 
 def _remark_at(comments, p):
@@ -141,7 +150,7 @@ def link_page(pm: PageMarks) -> LinkResult:
 
     # rule 2
     for cr in crosses:
-        hit = sorted(b.pos for b in balloons if point_rect_dist(b.centre, cr.rect) <= b.radius)
+        hit = sorted(b.pos for b in balloons if _crossed_out(cr, b))
         add(comment_id=None, mark_ids=list(cr.mark_ids), balloon_pos=hit, method="cross",
             verdict="discard" if hit else "ignore_region", region=cr.rect)
 

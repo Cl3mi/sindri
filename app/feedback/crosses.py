@@ -50,7 +50,8 @@ def find_crosses(marks, comments=()):
                 continue
             if (not _touches_remark(comments, *a.points, *b.points)
                     and _is_x(a.points[0], a.points[1], b.points[0], b.points[1])):
-                crosses.append(Cross(f"x{len(crosses) + 1}", [a.id, b.id], union([a.rect, b.rect])))
+                crosses.append(Cross(f"x{len(crosses) + 1}", [a.id, b.id], union([a.rect, b.rect]),
+                                     [(a.points[0], a.points[1]), (b.points[0], b.points[1])]))
                 used |= {a.id, b.id}
                 break
     for m in marks:
@@ -59,6 +60,7 @@ def find_crosses(marks, comments=()):
             if (len(s1) >= 2 and len(s2) >= 2
                     and not _touches_remark(comments, s1[0], s1[-1], s2[0], s2[-1])
                     and _is_x(s1[0], s1[-1], s2[0], s2[-1])):
-                crosses.append(Cross(f"x{len(crosses) + 1}", [m.id], m.rect))
+                crosses.append(Cross(f"x{len(crosses) + 1}", [m.id], m.rect,
+                                     [(p, q) for st in m.strokes for p, q in zip(st, st[1:])]))
                 used.add(m.id)
     return crosses, [m for m in marks if m.id not in used]
