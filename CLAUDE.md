@@ -98,6 +98,12 @@ The export folder and the manifest stay out of git and out of the repo.
 
 ## 2. Where things stand
 
+**NEWEST (2026-11-26): the client's first feedback round is in, and a reader
+for it is merged** (`app/feedback/`, operator CLI `read_feedback.py`). Open
+items, in order: `docs/plans/2026-11-26-session-handoff.md`. The workbooks in
+the git-ignored `feedback/` may be read by an agent (operator decision,
+`docs/eval/DATA-HANDLING.md` "Client feedback"); the marked-up PDFs may not.
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then

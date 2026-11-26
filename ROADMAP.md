@@ -10,6 +10,8 @@ makes → fold the findings into the application → regular use with the same c
 running continuously to detect drift between what the application does and what the client wants.
 
 ## Now
+- Operator: run the client-feedback reader on the four returned drawings, agent validates the tables (`docs/plans/2026-11-26-session-handoff.md` §1-5)
+- Brainstorm how the feedback becomes product changes: value-column conventions, never-balloon list, clockwise numbering, balloon style (handoff §7)
 - Operator: re-ingest gold with `--originals` (H2; the grader refuses pre-H2 gold)
 - Operator: inspect the test-run campaign `pilot-1` locally (`campaign_ops.sh local-up`) and report UI issues
 
