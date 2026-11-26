@@ -21,6 +21,24 @@ Suite at merge: 3108 passed, 5 skipped, 1 env failure
 (`test_campaign_ops_smoke`, system python3 lacks PyMuPDF), with
 `tests/test_vlm_verify_region.py` ignored (no torch) and `no_proxy` set.
 
+## Status (end of 2026-11-26)
+
+Items 1-5 are DONE: guard 51/0, PDFs moved, originals found, reader run
+twice, six rule fixes merged (`fix/feedback-reader-rules`), stage-B gate not
+triggered (EXPERIMENTS.md, 2026-11-26). The four tables are in
+`feedback/out/`. Still open: item 6 (push), item 7 (the brainstorm), and the
+operator's on-screen spot-checks — (1) 21-0065 cross near Pos 32 does not
+touch Pos 29, (2) 22-1463 cross near Pos 39 does not touch Pos 36, (3) the
+large X on 22-1463 covers the material table, Pos 1-7, (4) on 21-0065, is the
+"material, coating, weight" remark meant for both long frames and the small
+one beside them (today a recorded tie). A disagreement becomes a failing
+synthetic test first.
+
+Run command used (the default root is the first line of the protected-roots
+file, which is not the client root on this machine):
+
+    .venv/bin/python read_feedback.py --pdfs <client-root>/feedback/pdf --originals <client-root>/corpus/originals
+
 ## Open items, in order
 
 Each operator step runs in YOUR terminal (or with `!` in a Claude session);
