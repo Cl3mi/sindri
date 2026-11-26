@@ -194,6 +194,26 @@ bootstrap CIs, hashed doc ids.
 Never: drawing images, cell values, nominals/tolerances, raw VLM
 transcriptions, real part numbers.
 
+## Client feedback (2026-11-26)
+
+The client returned marked-up copies of OUR exported ballooned drawings plus
+their edited copies of OUR Excel export. By the operator's decision:
+
+* The **workbooks** live in the repo's git-ignored `feedback/` and MAY enter
+  agent context: they are our export plus the client's yellow fills and
+  column-G remarks. The Bash guard still denies any command naming a
+  spreadsheet, so the operator dumps them (`!` in the session) when needed.
+* The **marked-up PDFs** are client drawings and live in the protected root's
+  `feedback/pdf/`. Only the operator runs `read_feedback.py` on them.
+* Its output, `feedback/out/<part>.marks.json` and `<part>.table.md`, MAY enter
+  agent context. It holds the client's red remark text, our blue balloon
+  numbers and our exported values only: `app/feedback/extract.py` keeps red and
+  blue spans and nothing else, and `tests/feedback/test_report.py` asserts that
+  drawing text in any other colour never reaches it. Never commit it;
+  `tests/feedback/test_hygiene.py` asserts `feedback/` is ignored.
+* Do not quote remark text or values from `feedback/` in committed docs. Write
+  findings as counts and categories, as in `docs/eval/`.
+
 ## Honest limits
 
 * The guard stops *accidental* ingestion by a cooperating agent; it is not an
