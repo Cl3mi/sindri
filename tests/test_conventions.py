@@ -74,13 +74,23 @@ def test_an_edge_break_with_two_limits_places_each_by_sign():
 
 
 def test_edge_break_and_single_tolerance_never_both_fire():
-    """Disjoint by construction: single_tolerance needs a nominal, edge_break
-    needs none. Checked on every shape this file uses."""
-    for text in ("-0,3", "+0,3", "-0,1 +0,3", "5 -0,1", "5 +0,1", "20 ±0,1"):
-        signed, unsigned = conv._split(text)
-        fires_single = "±" not in text and len(signed) == 1 and bool(unsigned)
-        fires_edge = "±" not in text and bool(signed) and not unsigned
-        assert not (fires_single and fires_edge), text
+    """Disjoint by behaviour: for each input at most one of the two rules, run
+    alone, changes what the empty rule set produces. Runs the real rules, so it
+    fails if either one's guard drifts."""
+    for text in ("-0,3", "+0,3", "-0,1 +0,3", "5 -0,1", "5 +0,1", "20 ±0,1",
+                 "5 -0,1 0", "Ø6,6 +0,2 0"):
+        base = _cols(parse_value(text, conventions=()))
+        changed = [name for name in ("edge_break", "single_tolerance")
+                   if _cols(parse_value(text, conventions=(name,))) != base]
+        assert len(changed) <= 1, (text, changed)
+
+
+def test_apply_accepts_a_generator_of_names():
+    """The unknown-name check must not consume a one-shot iterable before the
+    rules run."""
+    c = parse_value("5 MAX", conventions=())
+    conv.apply(c, "5 MAX", (n for n in ("max_limit",)))
+    assert c.upper_tol == "0"
 
 
 # --- MIN / MAX limits (client rule 2; MAX mirrors it) -------------------------
@@ -130,3 +140,54 @@ def test_a_chamfer_callout_is_not_an_angle():
 def test_plain_angles_stay_angles():
     assert parse_value("30° ±3°").char_type == "Angle"
     assert parse_value("45°").char_type == "Angle"
+
+
+_BASELINE_CASES = [
+    ('20', '', ('Distance', '20', '', '')),
+    ('20 ±0,1', '', ('Distance', '20', '0,1', '-0,1')),
+    ('Ø20 ±0,05', '', ('Diameter', '20', '0,05', '-0,05')),
+    ('20 +0,2 -0,1', '', ('Distance', '20', '0,2', '-0,1')),
+    ('20 -0,1 -0,2', '', ('Distance', '20', '-0,1', '-0,2')),
+    ('20 +0,2 +0,1', '', ('Distance', '20', '0,2', '0,1')),
+    ('5 -0,1', '', ('Distance', '5', '-0,1', '')),
+    ('5 +0,1', '', ('Distance', '5', '0,1', '')),
+    ('Ø5.5 +0.1', '', ('Diameter', '5,5', '0,1', '')),
+    ('Ø6,6 +0,2 0', '', ('Diameter', '6,6', '0,2', '0')),
+    ('-0,3', '', ('Distance', '-0,3', '-0,3', '')),
+    ('+0,3', '', ('Distance', '0,3', '0,3', '')),
+    ('-0,1 +0,3', '', ('Distance', '-0,1', '-0,1', '0,3')),
+    ('5 MIN', '', ('Distance', '5', '', '')),
+    ('Ø5 min.', '', ('Diameter', '5', '', '')),
+    ('5 MAX', '', ('Distance', '5', '', '')),
+    ('R0,5 MAX', '', ('Radius', '0,5', '0', '')),
+    ('R2', '', ('Radius', '2', '', '')),
+    ('R0,5 ±0,1', '', ('Radius', '0,5', '0,1', '-0,1')),
+    ('Ø12', '', ('Diameter', '12', '', '')),
+    ('30° ±3°', '', ('Distance', '30', '3', '-3')),
+    ('45°', '', ('Distance', '45', '', '')),
+    ('Ø5 90°', '', ('Diameter', '5', '', '')),
+    ('0,5x45°', '', ('Distance', '0,5', '', '')),
+    ('3x45°', '', ('Distance', '3', '', '')),
+    ('(12)', '', ('Reference', '12', '', '')),
+    ('5 +0,1 MIN', '', ('Distance', '5', '0,1', '')),
+    ('⏥ 0,05', 'gdt', ('Flatness', '0', '0,05', '0')),
+    ('⌖ Ø0,1 A B', 'gdt', ('Position', '0', '0,1', '0')),
+    ('Ø0,1 A', 'gdt', ('Position', '0', '0,1', '0')),
+    ('Werkstoff 1.4301', 'material', ('Material', 'Werkstoff 1.4301', '', '')),
+    ('Ra 1,6', 'note', ('Note', 'Ra 1,6', '', '')),
+    ('Entgraten', 'note', ('Note', 'Entgraten', '', '')),
+    ('20', 'theoretical', ('Theoretical', '20', '', '')),
+    ('[20]', 'theoretical', ('Theoretical', '20', '', '')),
+    ('', '', ('Distance', '', '', '')),
+    ('5 MINUTEN', '', ('Distance', '5', '', '')),
+]
+
+
+@pytest.mark.parametrize("text,hint,expected", _BASELINE_CASES)
+def test_baseline_reproduces_the_old_parser_on_representative_shapes(
+        text, hint, expected):
+    """Pins the frozen pre-change parse (expected values generated once by
+    running parser.py from commit 79e9fcd). Stored dumps and the reparse gate
+    depend on BASELINE reproducing it exactly."""
+    c = parse_value(text, hint, conventions=conv.BASELINE)
+    assert (c.char_type, c.nominal, c.upper_tol, c.lower_tol) == expected

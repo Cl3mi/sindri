@@ -133,6 +133,7 @@ ACTIVE: Tuple[str, ...] = ("angle_type", "edge_break", "single_tolerance",
 def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:
     """Run the named rules in RULES order (the order is the contract, not the
     order of `names`)."""
+    names = tuple(names)  # a generator would be spent by the check below
     unknown = sorted(set(names) - set(_BY_NAME))
     if unknown:
         raise ValueError(f"unknown convention rule(s): {unknown}")
