@@ -145,6 +145,24 @@ def values_equal(a, b) -> bool:
     return canon_value(a) == canon_value(b)
 
 
+# Words that name a type only when no other mapped word does. Angle was mapped
+# after the other synonyms, so counting it as an equal would turn labels that
+# resolved to one type ("Abstand Winkel" -> Distance) into two reachable types,
+# i.e. unresolved -- breaking "monotone by construction" below. A weak word
+# beside a distance word cannot pick the angle.
+_WEAK_SYNONYMS = frozenset({"angle", "winkel"})
+
+
+def reachable_char_types(words) -> set:
+    """The characteristic names a label's WORDS reach; weak words only count
+    when no other mapped word is reachable."""
+    strong = {CHAR_TYPE_SYNONYMS[w] for w in words
+              if w in CHAR_TYPE_SYNONYMS and w not in _WEAK_SYNONYMS}
+    if strong:
+        return strong
+    return {CHAR_TYPE_SYNONYMS[w] for w in words if w in _WEAK_SYNONYMS}
+
+
 def canon_char_type(v) -> str:
     """Gold label or parser constant -> one canonical characteristic name.
 
@@ -173,7 +191,7 @@ def canon_char_type(v) -> str:
     if key in CHAR_TYPE_SYNONYMS:
         return CHAR_TYPE_SYNONYMS[key]
     words = {w.strip(".,;:()[]").casefold() for w in text.split()}
-    reachable = {CHAR_TYPE_SYNONYMS[w] for w in words if w in CHAR_TYPE_SYNONYMS}
+    reachable = reachable_char_types(words)
     return reachable.pop() if len(reachable) == 1 else key
 
 
