@@ -76,5 +76,6 @@ def test_the_char_type_choices_are_exactly_what_the_parser_can_emit():
     emitted = {parser.DIAMETER, parser.RADIUS, parser.FLATNESS, parser.DISTANCE,
                parser.MATERIAL, parser.NOTE, parser.THEORETICAL, parser.REFERENCE,
                *parser._GDT_SYMBOLS.values()}
+    emitted.add("Angle")   # emitted by conventions.angle_type, not a parser constant
     assert set(offered) == emitted
     assert len(offered) == len(set(offered))

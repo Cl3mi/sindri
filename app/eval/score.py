@@ -39,7 +39,8 @@ _CONF_EDGES = (0.2, 0.4, 0.6, 0.8)
 _PARSER_CHAR_TYPES = frozenset({
     "Diameter", "Radius", "Flatness", "Distance", "Material", "Note",
     "Theoretical", "Reference", "Position", "Circularity", "Concentricity",
-    "Cylindricity", "Parallelism", "Perpendicularity", "Angularity"})
+    "Cylindricity", "Parallelism", "Perpendicularity", "Angularity",
+    "Surface profile", "Angle"})
 
 
 def _ctype_label(v) -> str:

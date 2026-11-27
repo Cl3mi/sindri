@@ -7,7 +7,7 @@
 export const CHAR_TYPES = [
   'Distance', 'Diameter', 'Radius', 'Flatness', 'Position', 'Circularity',
   'Concentricity', 'Cylindricity', 'Parallelism', 'Perpendicularity',
-  'Angularity', 'Theoretical', 'Reference', 'Material', 'Note',
+  'Angularity', 'Surface profile', 'Angle', 'Theoretical', 'Reference', 'Material', 'Note',
 ];
 
 // `typed` is the cell's text now, `current` what it held on focus. An
