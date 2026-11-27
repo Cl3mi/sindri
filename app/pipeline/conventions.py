@@ -63,7 +63,25 @@ def _single_tolerance(c: Characteristic, body: str) -> None:
     _place_one(c, signed[0])
 
 
+def _edge_break(c: Characteristic, body: str) -> None:
+    # An ISO 13715 edge callout prints only signed limits ("-0,3"); the
+    # client's report wants nominal 0 with the limits in their columns.
+    signed, unsigned = _split(body)
+    if "±" in body or not signed or unsigned:
+        return
+    c.nominal = "0"
+    if len(signed) == 1:
+        _place_one(c, signed[0])
+        return
+    a, b = (_norm(t) for t in signed[:2])
+    if a.startswith("-") and b.startswith("+"):
+        a, b = b, a
+    c.upper_tol = a.lstrip("+")
+    c.lower_tol = b if b.startswith("-") else b.lstrip("+")
+
+
 RULES: Tuple[Tuple[str, Rule], ...] = (
+    ("edge_break", _edge_break),
     ("single_tolerance", _single_tolerance),
     ("radius_max", _radius_max),
 )
@@ -72,7 +90,7 @@ _BY_NAME: Dict[str, Rule] = dict(RULES)
 # FROZEN: what parse_value did before this module existed. Never edit it; a
 # dump without RunConfig.extra["conventions"] was produced by exactly this.
 BASELINE: Tuple[str, ...] = ("radius_max",)
-ACTIVE: Tuple[str, ...] = ("single_tolerance", "radius_max")
+ACTIVE: Tuple[str, ...] = ("edge_break", "single_tolerance", "radius_max")
 
 
 def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:

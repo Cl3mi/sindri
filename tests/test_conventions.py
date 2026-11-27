@@ -59,3 +59,25 @@ def test_two_tolerances_and_symmetric_are_untouched():
 def test_baseline_still_reproduces_the_old_upper_column():
     assert _cols(parse_value("5 -0,1", conventions=conv.BASELINE)) == (
         "5", "-0,1", "")
+
+
+# --- edge break, ISO 13715: nominal 0 (client rule 4) -------------------------
+
+def test_an_edge_break_has_nominal_zero():
+    assert _cols(parse_value("-0,3")) == ("0", "0", "-0,3")
+    assert _cols(parse_value("+0,3")) == ("0", "0,3", "0")
+
+
+def test_an_edge_break_with_two_limits_places_each_by_sign():
+    assert _cols(parse_value("-0,1 +0,3")) == ("0", "0,3", "-0,1")
+    assert _cols(parse_value("+0,3 -0,1")) == ("0", "0,3", "-0,1")
+
+
+def test_edge_break_and_single_tolerance_never_both_fire():
+    """Disjoint by construction: single_tolerance needs a nominal, edge_break
+    needs none. Checked on every shape this file uses."""
+    for text in ("-0,3", "+0,3", "-0,1 +0,3", "5 -0,1", "5 +0,1", "20 ±0,1"):
+        signed, unsigned = conv._split(text)
+        fires_single = "±" not in text and len(signed) == 1 and bool(unsigned)
+        fires_edge = "±" not in text and bool(signed) and not unsigned
+        assert not (fires_single and fires_edge), text
