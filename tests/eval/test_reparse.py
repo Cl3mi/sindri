@@ -200,3 +200,42 @@ def test_gate_reparses_an_old_dump_with_the_baseline_conventions():
               dict(char_type="Distance", nominal="5", upper_tol="0",
                    lower_tol="-0,1"))
     assert r["identical"] == r["n_pairs"] == 1
+
+
+def test_per_rule_breakdown_prices_single_tolerance():
+    r = _case(dict(char_type="Distance", nominal="5", upper_tol="-0,1",
+                   raw_text="5 -0,1", kind="dimension"),
+              dict(char_type="Distance", nominal="5", upper_tol="0",
+                   lower_tol="-0,1"))
+    conv_out = r["conventions"]
+    assert conv_out["conventions:single_tolerance:touched"] == 1
+    assert conv_out["conventions:single_tolerance:would_fix"] == 1
+    assert conv_out["conventions:single_tolerance:would_break"] == 0
+    assert conv_out["conventions:min_limit:touched"] == 0
+    assert conv_out["conventions:all:would_fix"] == 1
+    assert "conventions:surface_profile:touched" in conv_out
+
+
+def test_unflagged_splits_by_whether_the_filled_row_is_right():
+    """min_limit fills U-TOL, so no_tolerance stops flagging the row. If the
+    row is then wrong, it is a NEW silent error: the damage counter."""
+    right = _case(dict(char_type="Distance", nominal="5", raw_text="5 MIN",
+                       kind="dimension"),
+                  dict(char_type="Distance", nominal="5", lower_tol="0"))
+    wrong = _case(dict(char_type="Distance", nominal="5", raw_text="5 MIN",
+                       kind="dimension"),
+                  dict(char_type="Distance", nominal="5", upper_tol="0,2",
+                       lower_tol="0"))
+    assert right["conventions"]["conventions:min_limit:unflagged_correct"] == 1
+    assert right["conventions"]["conventions:min_limit:unflagged_wrong"] == 0
+    assert wrong["conventions"]["conventions:min_limit:unflagged_wrong"] == 1
+
+
+def test_conventions_breakdown_is_values_blind():
+    import json
+    r = _case(dict(char_type="Distance", nominal="5", raw_text="5 -0,1",
+                   kind="dimension"),
+              dict(char_type="Distance", nominal="5"))
+    blob = json.dumps(r["conventions"], ensure_ascii=False)
+    for leak in ("-0,1", "upper_tol", "lower_tol", "raw_text"):
+        assert leak not in blob

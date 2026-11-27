@@ -28,6 +28,7 @@ from app.eval import vocab_probe
 from app.eval.report import is_char_type_only, scorer_side
 from app.pipeline import conventions as conv
 from app.pipeline.parser import _GDT_SYMBOLS, parse_value
+from app.pipeline.policy_rules import FLAG_RULES
 
 # Copy of extract._HINTS: detector kind -> parser hint. Duplicated so this
 # module never imports extract (which pulls in render/detect/ocr); the equality
@@ -90,6 +91,41 @@ def _probe_row(probe: Dict, transcription: str, label: str, side: str) -> None:
         vocab_probe.has_unlisted_symbol(transcription))
 
 
+_STATS = ("touched", "would_fix", "would_break",
+          "unflagged_correct", "unflagged_wrong")
+
+
+def _conventions_breakdown(pairs) -> Dict:
+    """Each ACTIVE rule priced ALONE on top of BASELINE, plus "all". Both sides
+    are FRESH parses, so a dump's older parser drift cannot leak into a rule's
+    count. `unflagged_wrong` is the damage counter: a row no_tolerance flagged
+    under BASELINE that the rule unflags and that is then wrong ships silently.
+    Keys are namespaced so a committed digest never carries a bare field name
+    (CLAUDE.md §5, the digest-key trap)."""
+    no_tol = FLAG_RULES["no_tolerance"]
+    arms = [(r, tuple(conv.BASELINE) + (r,)) for r in conv.ACTIVE]
+    arms.append(("all", tuple(conv.ACTIVE)))
+    out = {f"conventions:{name}:{s}": 0 for name, _ in arms for s in _STATS}
+    for p, g in pairs:
+        base = _fresh(p, conv.BASELINE)
+        base_right = _matches_gold(base, g)
+        for name, names in arms:
+            new = _fresh(p, names)
+            if _same_parse(base, new):
+                continue
+            k = f"conventions:{name}:"
+            out[k + "touched"] += 1
+            new_right = _matches_gold(new, g)
+            if new_right and not base_right:
+                out[k + "would_fix"] += 1
+            elif base_right and not new_right:
+                out[k + "would_break"] += 1
+            if no_tol(base) and not no_tol(new):
+                out[k + ("unflagged_correct" if new_right
+                         else "unflagged_wrong")] += 1
+    return out
+
+
 def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     """Counts only — never a value — over every matched pair in `scores`.
 
@@ -116,6 +152,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     # then balloon, exactly as review.collect_gdt_rows numbers them), so each
     # can be read beside the operator's answer for that row in the tally.
     by_row = []
+    matched = []
     out["gdt_char_type_only"] = gdt
     for score in scores:
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
@@ -128,6 +165,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
             if p is None or g is None:
                 continue
             out["n_pairs"] += 1
+            matched.append((p, g))
             if p.kind == "gdt" and is_char_type_only(pair):
                 gdt["n"] += 1
                 if gdt_symbol_recognised(p.raw_text):
@@ -163,4 +201,5 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
                 by_row[-1][2].update(outcome=outcome, taxonomy=pair.taxonomy)
     by_row.sort(key=lambda t: (t[0], t[1]))
     gdt["rows"] = {f"g{i}": sig for i, (_, _, sig, _) in enumerate(by_row, 1)}
+    out["conventions"] = _conventions_breakdown(matched)
     return out
