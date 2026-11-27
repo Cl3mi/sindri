@@ -146,3 +146,14 @@ def test_containment_can_only_ever_make_a_row_correct_never_break_one():
     assert char_type_equal("Distance", "Distance")
     assert not char_type_equal("Radius", "Diameter")
     assert not char_type_equal("Distance", "STANZGRATSEITE INNEN")
+
+
+def test_angle_labels_map_to_the_parsers_angle_type():
+    """parser now emits Angle (conventions.angle_type). Both words were already
+    in _DIMENSION_WORDS, so this cannot change which gold rows are scored --
+    test_the_synonym_map_never_widens_which_gold_rows_are_scored still pins
+    the size. 'Winkligkeit' is angularity and stays unmapped."""
+    from app.eval.normalize import char_type_equal, canon_char_type
+    assert char_type_equal("Winkel", "Angle")
+    assert char_type_equal("angle", "Angle")
+    assert canon_char_type("Winkligkeit") != "Angle"

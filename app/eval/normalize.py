@@ -57,15 +57,17 @@ CHAR_TYPE_SYNONYMS: Dict[str, str] = {
     "rundheit": "Circularity", "roundness": "Circularity",
     "parallelism": "Parallelism",
     "parallelität": "Parallelism", "parallelitaet": "Parallelism",
+    # parser emits Angle since the value conventions (2026-11-27). Both words
+    # were already in _DIMENSION_WORDS, so n_gold does not move.
+    "angle": "Angle", "winkel": "Angle",
     # DELIBERATELY NOT MAPPED, and each for a reason worth keeping:
     #   symmetrie/symmetry, rundlauf/runout, profil/profile, oberfläche/surface
     #     -- the parser has no such char_type constant, so mapping the gold label
     #        would point it at a value the pipeline can never emit. Fixing these
     #        means extending parser._GDT_SYMBOLS, not this map.
-    #   winkel/angle/winkligkeit
-    #     -- ambiguous (Winkligkeit is angularity, Rechtwinkligkeit is
-    #        perpendicularity) AND the parser has no Angle constant, so any
-    #        mapping here would be scoring policy inventing a win.
+    #   winkligkeit
+    #     -- angularity, not angle; "Rechtwinkligkeit" is perpendicularity.
+    #        winkel/angle ARE mapped above since the parser emits Angle.
     #   gewinde/thread, fase/chamfer
     #     -- genuinely different characteristics, not distance synonyms.
     # Adding a key that is NOT already in _DIMENSION_WORDS below would change
