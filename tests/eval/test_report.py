@@ -964,3 +964,37 @@ def test_comparison_with_both_sides_reapplied_produces_no_derived_warning():
                               "reparsed": True}
     assert not any("reapplied_policy" in w or "derived" in w.lower()
                   for w in compare_runs(a, b, seed=13)["warnings"])
+
+
+def _with_conventions(run, conventions=None, reapplied=None):
+    extra = {} if conventions is None else {"conventions": conventions}
+    run.config = RunConfig(model_id="stub", extra=extra)
+    if reapplied is not None:
+        run.reapplied_policy = reapplied
+    return run
+
+
+def test_comparison_warns_when_value_conventions_differ():
+    a = _with_conventions(_run("a", [10.0, 12.0]))
+    b = _with_conventions(_run("b", [9.0, 11.0]), ["angle_type", "edge_break"])
+    cmp = compare_runs(a, b, seed=13)
+    assert any("conventions differ" in w for w in cmp["warnings"]), cmp["warnings"]
+
+
+def test_comparison_is_quiet_when_neither_side_has_conventions():
+    a = _with_conventions(_run("a", [10.0, 12.0]))
+    b = _with_conventions(_run("b", [9.0, 11.0]))
+    assert not any("conventions differ" in w
+                   for w in compare_runs(a, b, seed=13)["warnings"])
+
+
+def test_a_reapplied_report_is_read_by_its_reapplied_conventions():
+    """The dump config of a --reapply-policy report is stale (it names what the
+    dump was predicted with); the conventions it was re-parsed under are in
+    reapplied_policy."""
+    a = _with_conventions(_run("a", [10.0, 12.0]))
+    b = _with_conventions(_run("b", [9.0, 11.0]), reapplied={
+        "flag_rules": [], "drop_rules": [], "reparsed": True,
+        "conventions": ["angle_type"]})
+    cmp = compare_runs(a, b, seed=13)
+    assert any("conventions differ" in w for w in cmp["warnings"]), cmp["warnings"]

@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 from app.eval.models import (DocScore, MatchParams, ReviewCostWeights,
                              RunConfig, RunReport, SCHEMA_VERSION)
 from app.eval.score import _PARSER_CHAR_TYPES
+from app.pipeline import conventions as _conv
 
 N_BOOTSTRAP = 10_000
 
@@ -975,6 +976,24 @@ def compare_runs(a: RunReport, b: RunReport, seed: int = 13,
             f"treatment (-13 to -15 on dev/test when the kept set was "
             f"added). State which policy each side ran wherever this result "
             f"is quoted.")
+    # The value conventions (app/pipeline/conventions.py) are one more post-read
+    # stage. A dump without the key was parsed by BASELINE; a --reapply-policy
+    # report names the conventions it was re-parsed under, since its dump
+    # config is stale.
+    def _conventions(r):
+        rp = r.reapplied_policy or {}
+        if "conventions" in rp:
+            return list(rp["conventions"])
+        return list((r.config.extra or {}).get("conventions",
+                                               _conv.BASELINE))
+    conv_a, conv_b = _conventions(a), _conventions(b)
+    if conv_a != conv_b:
+        warnings.append(
+            f"value conventions differ: {conv_a} -> {conv_b}. The nominal / "
+            f"O-TOL / U-TOL column rules changed between the two sides, so "
+            f"this delta includes the parser change, not only the treatment. "
+            f"State which conventions each side ran wherever this result is "
+            f"quoted.")
     # reapplied_policy marks a report as DERIVED (score --reapply-policy
     # re-parsed and re-flagged a stored dump offline) rather than measured by
     # a predict run. Comparing a derived report against a measured one blends

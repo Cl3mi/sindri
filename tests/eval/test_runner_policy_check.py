@@ -74,9 +74,11 @@ def test_reapply_policy_scores_with_the_active_rules_and_says_so(
     monkeypatch.setattr(pr, "ACTIVE_DROP_STAGES", (("empty_read",),))
     run, gold_dir = _write(tmp_path)
     assert _score(tmp_path, run, gold_dir, "--reapply-policy") == 0
+    from app.pipeline import conventions as conv
     r = json.loads((tmp_path / "r.report.json").read_text())
     assert r["reapplied_policy"] == {"flag_rules": ["nondim_kind"],
                                      "drop_rules": ["empty_read"],
+                                     "conventions": list(conv.ACTIVE),
                                      "reparsed": True}
     assert r["taxonomy"].get("false_detection", 0) == 0   # empty read dropped
     assert r["taxonomy"].get("escaped_error", 0) == 0     # gdt row flagged
