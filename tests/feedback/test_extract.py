@@ -178,3 +178,13 @@ def test_same_text_in_another_place_is_still_a_remark():
     orig = [("NOTE", (11, 10, 41, 20))]
     kept, n = drop_drawing_spans(fb, orig)
     assert n == 1 and [t for t, _ in kept] == ["NOTE", "neu"] and kept[0][1][0] == 100
+
+
+def test_reader_radius_range_matches_the_pipelines_style():
+    """The reader cannot import app.pipeline, so BALLOON_RADIUS_RANGE restates
+    the default radius and the clamp. If either side changes alone, the next
+    feedback round stops finding our balloons; this fails first."""
+    from app.feedback.extract import BALLOON_RADIUS_RANGE
+    from app.pipeline.balloon_style import _CLAMP, _DEFAULTS
+    r = _DEFAULTS["SINDRI_BALLOON_RADIUS_PT"]
+    assert BALLOON_RADIUS_RANGE == (r * _CLAMP[0], r * _CLAMP[1])

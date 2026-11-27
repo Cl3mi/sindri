@@ -15,13 +15,15 @@ import fitz
 from .geom import centre, union
 from .model import Balloon, Comment, Mark, PageMarks
 
-# Our export's balloon style, copied from app/pipeline/ballooned_pdf.py (_BLUE,
-# _RADIUS). app/feedback must not import app.pipeline; the tests draw balloons
-# with the real renderer, so a drift there fails here instead of finding nothing.
+# Our export's balloon style: the colour is copied from app/pipeline/
+# ballooned_pdf.py (_BLUE), the radius from app/pipeline/balloon_style.py
+# (_DEFAULTS, _CLAMP). app/feedback must not import app.pipeline; the tests draw
+# balloons with the real renderer and pin the radius range, so a drift there
+# fails here instead of finding nothing.
 OUR_BLUE = (0.0, 0.3, 0.8)
 BLUE_TOL = 0.12        # per channel; tight so cyan CAD layers are not 'our blue'
 BALLOON_RADIUS = 9.0
-RADIUS_TOL = 1.5       # only a circle of this size is one of our balloons
+RADIUS_TOL = 1.5       # a circle within BALLOON_RADIUS_RANGE +- this is one of our balloons
 # Balloons scale with the sheet since F2 (app/pipeline/balloon_style.py:
 # 9 pt at the reference format, factor clamped to [0.75, 2]). This package
 # must not import app.pipeline, so it accepts the whole range; the blue

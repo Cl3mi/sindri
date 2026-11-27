@@ -70,6 +70,10 @@ An invalid value refuses the boot; a blank value means the default.
 `SINDRI_BALLOON_REF_FORMAT` is the format on which the client judged the size
 right.
 
+A non-default `SINDRI_BALLOON_RADIUS_PT` (or a changed clamp) needs
+`BALLOON_RADIUS_RANGE` in `app/feedback/extract.py` widened to match, or the
+feedback reader will report our balloons as problems.
+
 ## What campaign-only mode allows
 
 `SINDRI_CAMPAIGN_ONLY=1` permits only: GET/HEAD `/api/health`,
