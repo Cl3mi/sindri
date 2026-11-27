@@ -1,0 +1,90 @@
+{
+ "kind": "run-comparison-digest",
+ "schema_version": 1,
+ "run_a": "conv-reapply-train",
+ "run_b": "limitflag-reapply-train",
+ "n_docs": 49,
+ "mean_delta": -0.9592,
+ "ci95": [
+  -2.2653,
+  0.2041
+ ],
+ "significant": false,
+ "per_doc_deltas": {
+  "e05e850a": 2.0,
+  "ff47f7d3": -13.0,
+  "a20d1e5a": -14.0,
+  "7508ef41": 0.0,
+  "62f9a390": 0.0,
+  "5572722c": -4.0,
+  "bbd7f143": 0.0,
+  "acc41867": -9.0,
+  "9a51ce73": -13.0,
+  "21df7f7e": 0.0,
+  "70b6269f": 0.0,
+  "8a285323": 5.0,
+  "a36c43ba": 0.0,
+  "36a740b7": 0.0,
+  "73ad9d23": 2.0,
+  "e0a56d89": -4.0,
+  "325f231b": 0.0,
+  "670e5f1c": 0.0,
+  "82c75bcf": -2.0,
+  "dec10d4e": 10.0,
+  "9125b511": 0.0,
+  "2b639e1d": -9.0,
+  "22fff542": 0.0,
+  "9a3e803e": 0.0,
+  "091163d6": 0.0,
+  "b5a86e35": 0.0,
+  "1ab7f938": 4.0,
+  "d787db3c": 0.0,
+  "58d8ac1f": 0.0,
+  "6a95ec1a": 0.0,
+  "a1ef1967": -7.0,
+  "8c9cd572": 0.0,
+  "6d490e85": 0.0,
+  "af82ed91": 0.0,
+  "86f81b65": 0.0,
+  "21ad99e3": 0.0,
+  "6226c996": 0.0,
+  "4b954d80": 2.0,
+  "386b2758": 0.0,
+  "beaa3aa5": 0.0,
+  "a64c232b": 0.0,
+  "c1014cf4": -4.0,
+  "1ef3d91e": 0.0,
+  "fb1ff9fa": 0.0,
+  "7c68a681": 0.0,
+  "ea84b517": 0.0,
+  "e0504ab7": 0.0,
+  "b59c0610": 3.0,
+  "6e4eb003": 4.0
+ },
+ "headline": {
+  "conv-reapply-train": {
+   "mean_review_cost": 120.3061224489796,
+   "recall": 0.6396023198011599,
+   "escaped_rate": 0.009113504556752278
+  },
+  "limitflag-reapply-train": {
+   "mean_review_cost": 119.34693877551021,
+   "recall": 0.6462303231151616,
+   "escaped_rate": 0.004971002485501243
+  }
+ },
+ "weight_sensitivity": {
+  "n_weight_vectors": 6,
+  "b_better_fraction": 0.6666666666666666,
+  "mean_delta_per_weighting": [
+   -0.9592,
+   -2.898,
+   -0.0408,
+   0.2245,
+   -1.2653,
+   0.1633
+  ],
+  "robust": false
+ },
+ "warnings": []
+}

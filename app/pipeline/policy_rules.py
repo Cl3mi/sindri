@@ -354,8 +354,10 @@ DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]
 # train, dev and test on every guard, individually and jointly. Joint, derived
 # exactly from stored dumps: dev 131.87 -> 118.73, test 165.18 -> 149.73,
 # auto-accept precision 0.53 -> 0.80 (dev). r4-control must reproduce it.
-# limit_filled (2026-11-27) is ACTIVE on this branch only to be priced:
-# docs/plans/2026-11-27-limit-flag-registration.md decides whether it stays.
+# limit_filled kept 2026-11-27 by OPERATOR OVERRIDE
+# (docs/plans/2026-11-27-limit-flag-registration.md, Result): it passed the
+# precision, silent-error and rate clauses on train/dev/test (escaped 11->6,
+# 7->6, 2->1) and failed the registered "6 of 6 weightings" cost clause.
 ACTIVE_FLAG_RULES: Tuple[str, ...] = ("nondim_kind", "no_tolerance",
                                       "limit_filled")
 

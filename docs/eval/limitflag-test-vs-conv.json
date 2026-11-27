@@ -1,0 +1,52 @@
+{
+ "kind": "run-comparison-digest",
+ "schema_version": 1,
+ "run_a": "conv-reapply-test",
+ "run_b": "limitflag-reapply-test",
+ "n_docs": 11,
+ "mean_delta": -1.9091,
+ "ci95": [
+  -4.6364,
+  0.7273
+ ],
+ "significant": false,
+ "per_doc_deltas": {
+  "106c200d": 0.0,
+  "a0d5ed7c": -3.0,
+  "ef4c0de1": -7.0,
+  "9a66aa77": 0.0,
+  "0dcb770f": 0.0,
+  "b670d22a": 0.0,
+  "dc48d088": -7.0,
+  "69872454": 7.0,
+  "f09db1ed": 0.0,
+  "a46a1ade": -11.0,
+  "70545598": 0.0
+ },
+ "headline": {
+  "conv-reapply-test": {
+   "mean_review_cost": 150.72727272727272,
+   "recall": 0.5547945205479452,
+   "escaped_rate": 0.00684931506849315
+  },
+  "limitflag-reapply-test": {
+   "mean_review_cost": 148.8181818181818,
+   "recall": 0.5684931506849316,
+   "escaped_rate": 0.003424657534246575
+  }
+ },
+ "weight_sensitivity": {
+  "n_weight_vectors": 6,
+  "b_better_fraction": 0.5,
+  "mean_delta_per_weighting": [
+   -1.9091,
+   -5.8182,
+   0.0,
+   0.2727,
+   -2.1818,
+   0.1818
+  ],
+  "robust": false
+ },
+ "warnings": []
+}

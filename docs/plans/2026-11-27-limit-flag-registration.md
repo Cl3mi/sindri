@@ -41,3 +41,39 @@ precision does not fall, the rate does not fall by more than 0.02, and
 the auto-accept rate. It moved by +0.010/+0.010 when the conventions shipped,
 so it can move. If it fails, the conventions stay as shipped and the review
 campaign decides.
+
+## Result (2026-11-27) — KEPT BY OPERATOR OVERRIDE
+
+DERIVED (`--reapply-policy` on stored dumps). Each split is this branch
+(conventions + `limit_filled`) against the shipped conventions on the same
+dumps (`conv-reapply-{train,dev,test}`). Digests:
+`docs/eval/limitflag-*`, `docs/eval/conv-reapply-train-summary.json`.
+
+| | train | dev | test |
+|---|---|---|---|
+| escaped_error | 11 → 6 | 7 → 6 | 2 → 1 |
+| auto-accept precision | 0.944 → 0.966 | 0.863 → 0.875 | 0.929 → 0.958 |
+| delivered precision | 0.857 → 0.887 | 0.530 → 0.539 | 0.897 → 0.958 |
+| auto-accept rate | −0.011 | −0.007 | −0.010 |
+| missed | 435 → 427 | 106 → 104 | 130 → 126 |
+| flagged_correct | +22 | +5 | +7 |
+| cost (n.s. on all) | −0.96 | −0.13 | −1.91 |
+| weightings better | 4 of 6 | 3 of 6 | 3 of 6 |
+
+**Against the keep rule.** The rule has four clauses. Precision did not fall,
+the rate fell by at most 0.011 (limit 0.02), and `escaped_error` did not rise:
+these three PASS on every split. "Cost under 6 of 6 weightings" FAILS on every
+split. The flag returns correct rows to review (`flagged_correct` +22/+5/+7),
+and the weightings that price a flag high count each of those against the arm.
+That clause works against the client's precision-first ranking for any flag
+that re-flags correct rows. It was a poor gate to register for a flag arm.
+
+**Against the predictions.** `escaped_error` was predicted at −3/−1/−1 and
+came out −5/−1/−1. `missed` returned by 8/2/4: the tray rows came back, as
+predicted. The rate stayed within its bound. On test the arm reproduces the r5
+control exactly (cost 148.82, precision 0.958, delivered 0.958), so it undoes
+the conventions' only damage while the columns keep the client's convention.
+
+**Decision.** The operator kept it by override, 2026-11-27, citing the client's
+precision-over-recall priority. Quote it as "kept by override of the
+weightings clause", never as having passed its registered rule.
