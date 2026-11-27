@@ -58,19 +58,22 @@ def settings() -> Settings:
     test's monkeypatched environment applies without any cache to reset."""
     values = {}
     for name, default in _DEFAULTS.items():
-        raw = os.environ.get(name)
+        # Blank or whitespace-only counts as unset, like an empty string.
+        raw = (os.environ.get(name) or "").strip()
         try:
-            v = float(raw) if raw not in (None, "") else default
+            v = float(raw) if raw else default
         except ValueError:
             raise BalloonStyleError(f"{name} must be a positive number") from None
         if not math.isfinite(v) or v <= 0:
             raise BalloonStyleError(f"{name} must be a positive number")
         values[name] = v
-    ref = (os.environ.get("SINDRI_BALLOON_REF_FORMAT") or _DEFAULT_FORMAT).upper()
+    ref = (os.environ.get("SINDRI_BALLOON_REF_FORMAT", "").strip()
+           or _DEFAULT_FORMAT).upper()
     if ref not in _FORMATS:
         raise BalloonStyleError(
             "SINDRI_BALLOON_REF_FORMAT must be one of A4, A3, A2, A1, A0")
-    scaling = (os.environ.get("SINDRI_BALLOON_SCALING") or "sqrt").lower()
+    scaling = (os.environ.get("SINDRI_BALLOON_SCALING", "").strip()
+               or "sqrt").lower()
     if scaling not in ("sqrt", "off"):
         raise BalloonStyleError("SINDRI_BALLOON_SCALING must be sqrt or off")
     return Settings(BalloonStyle(values["SINDRI_BALLOON_RADIUS_PT"],
@@ -84,7 +87,10 @@ def scale_factor(short_side_pt: Optional[float]) -> float:
     """sqrt(short side / reference short side), clamped; 1.0 when the page
     size is unknown or scaling is off, i.e. exactly the reference style."""
     s = settings()
-    if short_side_pt is None or short_side_pt <= 0 or s.scaling == "off":
+    # NaN fails every comparison, so it must be refused by isfinite, not <= 0
+    # (it used to come back as a NaN factor and a NaN radius).
+    if (short_side_pt is None or not math.isfinite(short_side_pt)
+            or short_side_pt <= 0 or s.scaling == "off"):
         return 1.0
     f = math.sqrt(short_side_pt / _FORMATS[s.ref_format])
     return min(max(f, _CLAMP[0]), _CLAMP[1])

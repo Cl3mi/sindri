@@ -11,8 +11,8 @@ from app.batch.paths import DataDir
 from app.batch.repo import Repo, UnknownDocument
 from app.batch.uploads import MIB, Uploads
 from app.batch.worker import Worker
-from app.review.store import ReviewStore
 from app.pipeline.balloon_style import settings as _balloon_settings
+from app.review.store import ReviewStore
 
 log = logging.getLogger(__name__)
 

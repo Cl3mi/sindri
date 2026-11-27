@@ -36,8 +36,22 @@ def test_every_value_scales_together():
         (9.0 * f, 1.75 * f, 1.25 * f, 10.0 * f))
 
 
-def test_unknown_page_size_means_factor_one():
-    assert bs.scale_factor(None) == 1.0
+@pytest.mark.parametrize("size", [None, float("nan"), float("inf"), 0, -5])
+def test_unknown_or_unreal_page_size_means_factor_one(size):
+    assert bs.scale_factor(size) == 1.0
+
+
+def test_blank_settings_fall_back_and_case_and_padding_are_forgiven(monkeypatch):
+    for name in ("SINDRI_BALLOON_RADIUS_PT", "SINDRI_BALLOON_REF_FORMAT",
+                 "SINDRI_BALLOON_SCALING"):
+        monkeypatch.setenv(name, "  ")
+    assert bs.settings().style.radius_pt == 9.0
+    assert bs.settings().ref_format == "A3" and bs.settings().scaling == "sqrt"
+    monkeypatch.setenv("SINDRI_BALLOON_REF_FORMAT", " a3 ")
+    assert bs.settings().ref_format == "A3"
+    for v in ("off", "OFF"):
+        monkeypatch.setenv("SINDRI_BALLOON_SCALING", v)
+        assert bs.scale_factor(A1) == 1.0
 
 
 def test_settings_are_read_from_the_environment(monkeypatch):
@@ -55,15 +69,22 @@ def test_scaling_off_gives_factor_one_everywhere(monkeypatch):
     assert bs.scale_factor(A1) == 1.0
 
 
-@pytest.mark.parametrize("name,value", [
-    ("SINDRI_BALLOON_RADIUS_PT", "abc"), ("SINDRI_BALLOON_CIRCLE_PT", "0"),
-    ("SINDRI_BALLOON_LEADER_PT", "-1"), ("SINDRI_BALLOON_FONT_PT", "nan"),
-    ("SINDRI_BALLOON_REF_FORMAT", "B5"), ("SINDRI_BALLOON_SCALING", "linear")])
-def test_an_invalid_setting_is_refused_by_name_never_by_value(monkeypatch, name, value):
+_POS = " must be a positive number"
+@pytest.mark.parametrize("name,value,message", [
+    ("SINDRI_BALLOON_RADIUS_PT", "abc", "SINDRI_BALLOON_RADIUS_PT" + _POS),
+    ("SINDRI_BALLOON_CIRCLE_PT", "0", "SINDRI_BALLOON_CIRCLE_PT" + _POS),
+    ("SINDRI_BALLOON_LEADER_PT", "-1", "SINDRI_BALLOON_LEADER_PT" + _POS),
+    ("SINDRI_BALLOON_FONT_PT", "nan", "SINDRI_BALLOON_FONT_PT" + _POS),
+    ("SINDRI_BALLOON_REF_FORMAT", "B5",
+     "SINDRI_BALLOON_REF_FORMAT must be one of A4, A3, A2, A1, A0"),
+    ("SINDRI_BALLOON_SCALING", "linear",
+     "SINDRI_BALLOON_SCALING must be sqrt or off")])
+def test_an_invalid_setting_is_refused_by_name_never_by_value(
+        monkeypatch, name, value, message):
     monkeypatch.setenv(name, value)
     with pytest.raises(bs.BalloonStyleError) as e:
         bs.settings()
-    assert name in str(e.value) and value not in str(e.value)
+    assert str(e.value) == message
 
 
 def test_module_stays_stdlib_only():
