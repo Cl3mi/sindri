@@ -92,43 +92,104 @@ def _probe_row(probe: Dict, transcription: str, label: str, side: str) -> None:
         vocab_probe.has_unlisted_symbol(transcription))
 
 
-_STATS = ("touched", "would_fix", "would_break",
-          "unflagged_correct", "unflagged_wrong")
+_STATS = ("touched", "touched_all", "would_fix", "would_break",
+          "unflagged_correct", "unflagged_wrong", "flagged_new",
+          "to_tray", "from_tray")
 
 
-def _conventions_breakdown(pairs) -> Dict:
-    """Each ACTIVE rule priced ALONE on top of BASELINE, plus "all". Both sides
-    are FRESH parses, so a dump's older parser drift cannot leak into a rule's
-    count. `unflagged_wrong` is the damage counter: a row no_tolerance flagged
-    under BASELINE that the rule unflags and that is then wrong ships silently.
+def _states(dump) -> Dict:
+    """pos -> where the post-read pipeline left that row: flagged and shipped
+    are both in `characteristics` (the reviewer sees the first as a question),
+    `tray` is a suggestion (never exported unconfirmed); a row in neither
+    (stage-1 duplicate) is simply absent."""
+    st = {c.pos: ("flagged" if c.needs_review else "shipped")
+          for c in dump.result.characteristics}
+    st.update({c.pos: "tray" for c in dump.result.suggestions})
+    return st
+
+
+def _conventions_breakdown(dumps: Dict, golds: Dict, scores: List) -> Dict:
+    """Each ACTIVE rule priced ALONE on top of BASELINE, plus "all", through
+    the REAL post-read pipeline (`reapply_current_code`: parse, review flags,
+    flag rules, drop stages) run twice per document, under BASELINE and under
+    the arm. Flags other than no_tolerance (missing nominal) and the stage-2
+    drops both react to a re-parse: `conf_below_099` and `tight_cluster` fire
+    only on UNFLAGGED rows, so a row a rule unflags is often moved to the tray
+    and a matched flagged row (cost 1) becomes a miss (cost 10).
+
+    The stored pairs stay FIXED: matching is not re-run, so re-pairing (a
+    changed nominal gaining a value bonus) is invisible here, and `touched_all`
+    is the bound on it -- rows whose parse differs over ALL stored predictions,
+    matched or not. Per matched pair, with correctness = the arm's fresh parse
+    against gold:
+      touched / would_fix / would_break  the parse differs / flips right / wrong
+      unflagged_*   flagged under BASELINE, shipped under the arm, by the arm's
+                    correctness; unflagged_wrong is the damage counter (a NEW
+                    silent error, which the client ranks above everything)
+      flagged_new   shipped under BASELINE, flagged under the arm
+      to_tray       in characteristics under BASELINE, in the tray (or gone)
+                    under the arm: lost recall; from_tray is the reverse
     Keys are namespaced so a committed digest never carries a bare field name
-    (CLAUDE.md §5, the digest-key trap)."""
-    no_tol = FLAG_RULES["no_tolerance"]
+    (CLAUDE.md §5, the digest-key trap).
+
+    Imports reapply lazily: it pulls in `app.pipeline.extract` (render, detect,
+    ocr), which the rest of this module deliberately avoids."""
+    from app.eval.reapply import reapply_current_code
     arms = [(r, tuple(conv.BASELINE) + (r,)) for r in conv.ACTIVE]
     arms.append(("all", tuple(conv.ACTIVE)))
     out = {f"conventions:{name}:{s}": 0 for name, _ in arms for s in _STATS}
-    for p, g in pairs:
-        base = _fresh(p, conv.BASELINE)
-        base_right = _matches_gold(base, g)
+    for score in scores:
+        dump = dumps[score.doc_id]
+        rows = {c.pos: c for c in [*dump.result.characteristics,
+                                   *dump.result.suggestions]}
+        base_state = _states(reapply_current_code(
+            dump, conventions=conv.BASELINE))
+        base_fresh = {pos: _fresh(p, conv.BASELINE) for pos, p in rows.items()}
+        gold_by_num = {g.balloon: g for g in golds[score.doc_id].characteristics}
         for name, names in arms:
-            new = _fresh(p, names)
-            if _same_parse(base, new):
-                continue
             k = f"conventions:{name}:"
-            out[k + "touched"] += 1
-            new_right = _matches_gold(new, g)
-            if new_right and not base_right:
-                out[k + "would_fix"] += 1
-            elif base_right and not new_right:
-                out[k + "would_break"] += 1
-            if no_tol(base) and not no_tol(new):
-                out[k + ("unflagged_correct" if new_right
-                         else "unflagged_wrong")] += 1
+            arm_state = _states(reapply_current_code(dump, conventions=names))
+            for pos, p in rows.items():
+                if not _same_parse(base_fresh[pos], _fresh(p, names)):
+                    out[k + "touched_all"] += 1
+            for pair in score.pairs:
+                pos = pair.pred_pos
+                p = rows.get(pos)
+                g = gold_by_num.get(pair.gold_balloon)
+                if p is None or g is None:
+                    continue
+                base, new = base_fresh[pos], _fresh(p, names)
+                before, after = base_state.get(pos), arm_state.get(pos)
+                if before in ("flagged", "shipped") \
+                        and after not in ("flagged", "shipped"):
+                    out[k + "to_tray"] += 1
+                elif before not in ("flagged", "shipped") \
+                        and after in ("flagged", "shipped"):
+                    out[k + "from_tray"] += 1
+                if before == "shipped" and after == "flagged":
+                    out[k + "flagged_new"] += 1
+                new_right = _matches_gold(new, g)
+                if before == "flagged" and after == "shipped":
+                    out[k + ("unflagged_correct" if new_right
+                             else "unflagged_wrong")] += 1
+                if _same_parse(base, new):
+                    continue
+                out[k + "touched"] += 1
+                base_right = _matches_gold(base, g)
+                if new_right and not base_right:
+                    out[k + "would_fix"] += 1
+                elif base_right and not new_right:
+                    out[k + "would_break"] += 1
     return out
 
 
 def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     """Counts only — never a value — over every matched pair in `scores`.
+
+    The top-level would_fix / would_break price a CANDIDATE parser edit against
+    dumps parsed with their own recorded conventions, so on an unmodified
+    parser they are 0 by construction. The value conventions are priced only
+    under `conventions:*`, each rule alone through the post-read pipeline.
 
     would_fix / would_break are the two directions that matter: a parser change
     is worth shipping when it flips wrong rows to right without flipping right
@@ -153,7 +214,6 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     # then balloon, exactly as review.collect_gdt_rows numbers them), so each
     # can be read beside the operator's answer for that row in the tally.
     by_row = []
-    matched = []
     out["gdt_char_type_only"] = gdt
     for score in scores:
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
@@ -166,7 +226,6 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
             if p is None or g is None:
                 continue
             out["n_pairs"] += 1
-            matched.append((p, g))
             if p.kind == "gdt" and is_char_type_only(pair):
                 gdt["n"] += 1
                 if gdt_symbol_recognised(p.raw_text):
@@ -202,7 +261,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
                 by_row[-1][2].update(outcome=outcome, taxonomy=pair.taxonomy)
     by_row.sort(key=lambda t: (t[0], t[1]))
     gdt["rows"] = {f"g{i}": sig for i, (_, _, sig, _) in enumerate(by_row, 1)}
-    out["conventions"] = _conventions_breakdown(matched)
+    out["conventions"] = _conventions_breakdown(dumps, golds, scores)
     # Counts only. A dump with no title block says nothing about the drawing,
     # so it is not_measured, never not_found (CLAUDE.md §4: defaults must not lie).
     cov = {"found": 0, "not_found": 0, "not_measured": 0}
