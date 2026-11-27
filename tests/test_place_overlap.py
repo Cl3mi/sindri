@@ -12,13 +12,15 @@ app/eval: scoring takes every position from `target_region` via
 score._center_pt. So none of the committed numbers (170.05, 176.40, 172.00,
 174.05) can move, and improving the drawing cannot flatter the metric.
 """
+import math
+
 from app.models import Characteristic
-from app.pipeline.ballooned_pdf import _RADIUS
+from app.pipeline.balloon_style import BASELINE_STYLE
 from app.pipeline.place import place_balloons
 
-# The marker is drawn as a circle of _RADIUS PDF points; at 300 dpi that is
-# _RADIUS * 300/72 pixels, and balloon_xy is its centre in image space.
-_R_PX = _RADIUS * 300.0 / 72.0
+# The marker is drawn as a circle of the style radius in PDF points; at 300 dpi that is
+# radius * 300/72 pixels, and balloon_xy is its centre in image space.
+_R_PX = BASELINE_STYLE.radius_pt * 300.0 / 72.0
 
 
 def _char(box, pos=1):
@@ -90,11 +92,28 @@ def test_a_balloon_never_leaves_the_page():
     assert x >= 10 and y >= 10, f"balloon {corner.balloon_xy} left the page"
 
 
-def test_the_placement_radius_matches_the_radius_actually_drawn():
-    """place.py duplicates the radius rather than importing it, so that pure
-    geometry does not drag fitz into every caller. Duplication is only safe
-    while something checks it: if ballooned_pdf ever draws a bigger circle than
-    placement reserves, every avoidance decision is computed against the wrong
-    footprint and balloons overlap again with no test failing."""
-    from app.pipeline.place import _RADIUS_PT
-    assert _RADIUS_PT == _RADIUS
+def test_place_no_longer_carries_its_own_radius_copy():
+    """place.py and ballooned_pdf.py used to carry two copies of 9 pt; both
+    now ask balloon_style for the page in hand, so they cannot drift."""
+    import app.pipeline.place as place
+    assert not hasattr(place, "_RADIUS_PT")
+
+
+def test_a_large_sheet_reserves_the_scaled_radius():
+    """On an A1 sheet the drawn balloon is sqrt(A1/A3) bigger; placement must
+    keep that much space free or balloons overlap callouts again."""
+    from app.pipeline import balloon_style as bs
+    a1 = 1683.78
+    r_px = bs.style_for_page(a1).radius_pt * 300 / 72.0
+    # Offset 40 px puts the lower callout's first-choice (up-left) marker at
+    # (460, 460), 44.7 px from the upper callout: clear of a 9 pt (37.5 px)
+    # circle but inside the A1 one (~53 px). Without the scaled radius that
+    # spot is accepted and the drawn balloon would sit on the upper callout.
+    upper = _char((500.0, 420.0, 560.0, 440.0), pos=1)
+    lower = _char((500.0, 500.0, 560.0, 520.0), pos=2)
+    assert BASELINE_STYLE.radius_pt * 300 / 72.0 < math.hypot(40, 20) < r_px
+    place_balloons([upper, lower], dpi=300, offset=40, short_side_pt=a1)
+    for c in (upper, lower):
+        for o in (upper, lower):
+            if o is not c:
+                assert not _hits_box(c.balloon_xy, o.target_region, r=r_px)

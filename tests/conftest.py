@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import shutil
 import sys
 import pytest
@@ -28,6 +29,12 @@ def _isolated_runtime(tmp_path, monkeypatch):
     # missing salt delenvs this and points DEFAULT_SALT_FILE at its own path.
     monkeypatch.setenv("SINDRI_DOC_SALT", "conftest-salt")
     monkeypatch.delenv("SINDRI_ALLOW_NEW_SALT", raising=False)
+    # Balloon style is a deployment setting (app/pipeline/balloon_style.py);
+    # an exported SINDRI_BALLOON_* in a developer's shell must not change what
+    # any test draws or places.
+    for name in list(os.environ):
+        if name.startswith("SINDRI_BALLOON_"):
+            monkeypatch.delenv(name, raising=False)
     # The runner's output checks (H1) consult the protected-roots file. A test
     # must never depend on -- or read -- this machine's real one, so by
     # default every test runs in the no-roots mode the GPU container and CI

@@ -64,6 +64,12 @@ def active_review_policy() -> dict:
     from app.pipeline import conventions as conv
     if tuple(conv.ACTIVE) != tuple(conv.BASELINE):
         out["conventions"] = list(conv.ACTIVE)
+    # Balloon placement depends on the style (balloon_style.py), recorded
+    # against the frozen baseline like the crop knobs.
+    from app.pipeline import balloon_style
+    style = balloon_style.recorded()
+    if style is not None:
+        out["balloon_style"] = style
     return out
 
 

@@ -51,6 +51,29 @@ step below with the same bundle on both sides:
    `curl -sI https://<domain>/` answers 401 without credentials; from ANOTHER machine
    `curl -m5 http://<server-ip>:8000/api/health` must fail to connect.
 
+## Balloon style
+
+The export's balloons are set at a reference format and scaled to each sheet
+(square root of short side over the reference's, clamped to 0.75-2). All
+optional; set them in the compose environment.
+
+| variable | default | meaning |
+|---|---|---|
+| `SINDRI_BALLOON_RADIUS_PT` | 9 | balloon radius at the reference format |
+| `SINDRI_BALLOON_CIRCLE_PT` | 1.75 | circle stroke at the reference |
+| `SINDRI_BALLOON_LEADER_PT` | 1.25 | leader stroke at the reference |
+| `SINDRI_BALLOON_FONT_PT` | 10 | number size at the reference |
+| `SINDRI_BALLOON_REF_FORMAT` | A3 | A4, A3, A2, A1 or A0 (ISO 216 short side) |
+| `SINDRI_BALLOON_SCALING` | sqrt | `sqrt` or `off` (factor 1 on every sheet) |
+
+An invalid value refuses the boot; a blank value means the default.
+`SINDRI_BALLOON_REF_FORMAT` is the format on which the client judged the size
+right.
+
+A non-default `SINDRI_BALLOON_RADIUS_PT` (or a changed clamp) needs
+`BALLOON_RADIUS_RANGE` in `app/feedback/extract.py` widened to match, or the
+feedback reader will report our balloons as problems.
+
 ## What campaign-only mode allows
 
 `SINDRI_CAMPAIGN_ONLY=1` permits only: GET/HEAD `/api/health`,

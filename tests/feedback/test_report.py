@@ -105,10 +105,10 @@ def test_an_arrow_between_two_balloons_is_listed_once_with_its_tied_balloons(pag
 
 
 def test_a_blue_number_without_our_circle_is_a_problem(page_builder):
-    """Every blue number on our export is a balloon; one with no r=9 circle was
+    """Every blue number on our export is a balloon; one with no circle in the scaled range was
     not recognised, so a client mark on it would be lost without a trace."""
     pm = extract_page(page_builder.balloon(1, (100, 100), (150, 90, 200, 110))
-                      .blue_circle((300, 300), 14, "7").build())
+                      .blue_circle((300, 300), 25, "7").build())
     chk = build_checks(pm, link_page(pm), Sheet(rows={1: row(1)}))
     assert chk["unmatched_blue_digits"] == 1
     assert any("blue" in p for p in chk["problems"])

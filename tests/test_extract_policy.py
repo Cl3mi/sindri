@@ -45,6 +45,10 @@ def test_no_active_rules_leaves_run_config_as_it_was(monkeypatch):
     monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "0")   # the detect filter is on by default
     from app.pipeline import conventions as conv
     monkeypatch.setattr(conv, "ACTIVE", conv.BASELINE)
+    # "No active rules" means a baseline run, so the balloon style is baseline too.
+    monkeypatch.setenv("SINDRI_BALLOON_CIRCLE_PT", "1.5")
+    monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")
+    monkeypatch.setenv("SINDRI_BALLOON_SCALING", "off")
     assert active_review_policy() == {"review_low_conf": 0.8}
 
 
@@ -139,3 +143,19 @@ def test_run_config_records_the_conventions(monkeypatch):
     assert pol["conventions"] == list(conv.ACTIVE)
     monkeypatch.setattr(conv, "ACTIVE", conv.BASELINE)
     assert "conventions" not in active_review_policy()
+
+
+def test_run_config_records_the_balloon_style():
+    """Placement depends on the style, so a dump placed with it must never be
+    config-identical to one placed before (_reusable_dump)."""
+    pol = active_review_policy()
+    assert pol["balloon_style"] == {"radius_pt": 9.0, "circle_pt": 1.75,
+                                    "leader_pt": 1.25, "font_pt": 10.0,
+                                    "ref_format": "A3", "scaling": "sqrt"}
+
+
+def test_baseline_balloon_style_is_not_recorded(monkeypatch):
+    monkeypatch.setenv("SINDRI_BALLOON_CIRCLE_PT", "1.5")
+    monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")
+    monkeypatch.setenv("SINDRI_BALLOON_SCALING", "off")
+    assert "balloon_style" not in active_review_policy()

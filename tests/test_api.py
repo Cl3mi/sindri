@@ -560,6 +560,43 @@ def test_read_region_sets_needs_review_on_empty_read(monkeypatch):
     assert row["review_reasons"] == ["empty read"]
 
 
+_NO_RESULT = object()
+
+
+@pytest.mark.parametrize("sid,meta,dpi", [
+    ("a1" + "0" * 30, {"render_scale": 2.0}, 2.0 * 72.0),
+    ("a2" + "0" * 30, _NO_RESULT, 300.0),
+    ("a3" + "0" * 30, {"render_scale": True}, 300.0),
+    ("a4" + "0" * 30, {"render_scale": float("inf")}, 300.0),
+    ("a5" + "0" * 30, {"render_scale": 0}, 300.0),
+    ("a6" + "0" * 30, {"render_scale": "4"}, 300.0)])
+def test_read_region_places_at_the_sessions_render_scale(monkeypatch, sid, meta, dpi):
+    """The page image was rendered at the session's render_scale (clamped for
+    a large sheet), so the balloon gap, which is specified in PDF points, must
+    use that scale, not an assumed 300 dpi. No usable scale (no result.json,
+    a bool, Infinity, zero, a string) falls back to the nominal 300 dpi."""
+    import inspect
+    import json
+    import app.main as main
+    from PIL import Image
+    from app.pipeline.place import place_balloons
+
+    monkeypatch.setattr("app.main._BACKEND", StubVLMBackend(text="1,2"))
+    work = main._doc_dir(sid)
+    work.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (2000, 2000), "white").save(work / "page.png")
+    if meta is not _NO_RESULT:
+        (work / "result.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    resp = client.post("/api/read_region",
+                       json={"session_id": sid, "box": [1000, 1000, 1100, 1050]})
+    assert resp.status_code == 200
+    gap_pt = inspect.signature(place_balloons).parameters["gap_pt"].default
+    gap = int(round(gap_pt * dpi / 72.0))
+    # Nothing else on the page, so the first candidate (up-left) is taken.
+    assert resp.json()["balloon_xy"] == [1000 - gap, 1000 - gap]
+
+
 def test_read_region_applies_active_flag_rules_like_the_pipeline(monkeypatch):
     """extract() runs _apply_active_policy after review_flags (app/pipeline/
     extract.py); a manual read through /api/read_region skipped that step

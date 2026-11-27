@@ -18,7 +18,7 @@ Or by hand, one run at a time:
 Or single drawings by real part number, without naming the run (the shipped-policy
 controls are searched, dev first):
 
-    python export_share.py --ids IPB_21-0010 IPB_22-1463 --out ~/client-share
+    python export_share.py --ids <part-number> <feedback-drawing-1> --out ~/client-share
 
 Every export re-applies the plain-rectangle filter to the stored rows (boxed note
 numbers / datum letters / basic dimensions are dropped, rounded boxes and GD&T
@@ -116,14 +116,16 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
             im = im.convert("RGB")
             rects = bx.find_plain_rectangles(im) if drop_boxed else []
             ink = InkMap.from_image(im)
+        pr = render.page_rect
+        short_side = min(pr[2] - pr[0], pr[3] - pr[1])
 
     def unboxed(cs):
         return [c for c in cs
                 if not (c.target_region and bx.in_plain_rectangle(c.target_region, rects))]
     kept, kept_s = unboxed(rows), unboxed(suggestions)
     kept = number_characteristics(kept)
-    place_balloons(kept, dpi=scale * 72.0, ink=ink)
-    place_balloons(kept_s, dpi=scale * 72.0, ink=ink)
+    place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
+    place_balloons(kept_s, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
     return kept, kept_s, len(rows) + len(suggestions) - len(kept) - len(kept_s)
 
 

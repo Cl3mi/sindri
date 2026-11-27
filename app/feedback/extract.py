@@ -15,13 +15,20 @@ import fitz
 from .geom import centre, union
 from .model import Balloon, Comment, Mark, PageMarks
 
-# Our export's balloon style, copied from app/pipeline/ballooned_pdf.py (_BLUE,
-# _RADIUS). app/feedback must not import app.pipeline; the tests draw balloons
-# with the real renderer, so a drift there fails here instead of finding nothing.
+# Our export's balloon style: the colour is copied from app/pipeline/
+# ballooned_pdf.py (_BLUE), the radius from app/pipeline/balloon_style.py
+# (_DEFAULTS, _CLAMP). app/feedback must not import app.pipeline; the tests draw
+# balloons with the real renderer and pin the radius range, so a drift there
+# fails here instead of finding nothing.
 OUR_BLUE = (0.0, 0.3, 0.8)
 BLUE_TOL = 0.12        # per channel; tight so cyan CAD layers are not 'our blue'
 BALLOON_RADIUS = 9.0
-RADIUS_TOL = 1.5       # only a circle of this size is one of our balloons
+RADIUS_TOL = 1.5       # a circle within BALLOON_RADIUS_RANGE +- this is one of our balloons
+# Balloons scale with the sheet since F2 (app/pipeline/balloon_style.py:
+# 9 pt at the reference format, factor clamped to [0.75, 2]). This package
+# must not import app.pipeline, so it accepts the whole range; the blue
+# colour test still keeps other circles out.
+BALLOON_RADIUS_RANGE = (BALLOON_RADIUS * 0.75, BALLOON_RADIUS * 2.0)
 RIM_TOL = 1.5          # a leader starts on the rim: |distance to centre - r| below this
 DRAWING_SPAN_TOL = 2.0  # a red span this close (centre to centre) to the same text on the original is drawing content
 LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < this x line height
@@ -29,7 +36,8 @@ LINE_GAP_FACTOR = 1.5  # spans stack into one remark when the vertical gap < thi
 # Recorded in every marks file (report.thresholds); a test fails when a new
 # numeric constant here is left out, so a knob cannot go unrecorded.
 EXTRACT_THRESHOLDS = {"OUR_BLUE": list(OUR_BLUE), "BLUE_TOL": BLUE_TOL,
-                      "BALLOON_RADIUS": BALLOON_RADIUS, "RADIUS_TOL": RADIUS_TOL,
+                      "BALLOON_RADIUS": BALLOON_RADIUS,
+                      "BALLOON_RADIUS_RANGE": BALLOON_RADIUS_RANGE, "RADIUS_TOL": RADIUS_TOL,
                       "RIM_TOL": RIM_TOL, "LINE_GAP_FACTOR": LINE_GAP_FACTOR,
                       "DRAWING_SPAN_TOL": DRAWING_SPAN_TOL}
 
@@ -172,7 +180,7 @@ def _blue_geometry(page):
 
 
 def _balloons(page, blue_spans):
-    """Our balloons: a blue number inside a blue circle of OUR radius. A number
+    """Our balloons: a blue number inside a blue circle in OUR radius range. A number
     with no such circle is counted, never guessed at (the span centre is 2-3 pt
     off the true centre, so a guess would also lose the leader)."""
     circles, segments = _blue_geometry(page)
@@ -182,7 +190,8 @@ def _balloons(page, blue_spans):
             continue
         mid = centre(bb)
         circ = next((c for c in circles
-                     if abs(c[2] - BALLOON_RADIUS) <= RADIUS_TOL
+                     if (BALLOON_RADIUS_RANGE[0] - RADIUS_TOL <= c[2]
+                         <= BALLOON_RADIUS_RANGE[1] + RADIUS_TOL)
                      and hypot(c[0] - mid[0], c[1] - mid[1]) <= c[2]), None)
         if circ is None:
             unmatched += 1

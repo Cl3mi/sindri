@@ -473,10 +473,16 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # converted to pixels, so a clamped render must use the resolution it was
     # actually drawn at or every balloon drifts away from its callout.
     ink = InkMap.from_image(image)
-    place_balloons(results, dpi=render.dpi, ink=ink)
+    # The page's TRUE short side in points (page_rect), not pixels / nominal
+    # scale: a clamped render has fewer pixels per point, and the balloon style
+    # scales with the real sheet.
+    short_side = min(render.page_rect[2] - render.page_rect[0],
+                     render.page_rect[3] - render.page_rect[1])
+    place_balloons(results, dpi=render.dpi, ink=ink, short_side_pt=short_side)
     # Suggestions are placed AFTER the real balloons, in their own pass, so
     # they can never push a real balloon away from its callout.
-    place_balloons(suggestions, dpi=render.dpi, ink=ink)
+    place_balloons(suggestions, dpi=render.dpi, ink=ink,
+                   short_side_pt=short_side)
     # Free text outside the structured blocks (e.g. margin notes). Exclude the
     # notes/marks/title regions AND every region the main detector already
     # captured, so loose_text only adds text nothing else picked up
