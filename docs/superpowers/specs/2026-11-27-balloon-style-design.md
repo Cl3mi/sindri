@@ -98,6 +98,16 @@ zoom-invariant by design).
   does not depend on it. Known, pre-existing and out of scope: on a page with
   /Rotate the renderer's point mapping draws in unrotated coordinates, so
   balloons land in the wrong place; tracked as a follow-up.
+* **Known limit, campaign drawings**: the review header's `balloon_style` is
+  recorded from the SERVING instance's environment, while `campaign_build`
+  placed the balloons on the operator's machine; if the two environments
+  differ, C2 sees the wrong style (same as crop knobs and conventions today).
+  Follow-up: record the style in `campaign.json` at build time.
+* **Known limit, fallback placement**: `place.py`'s fallback offsets (gap_pt 14)
+  and page-edge margin (10 px) do not scale with the factor, so on large sheets
+  a fallback-placed balloon can sit closer to its callout or be clipped at the
+  edge more often; the whitespace search (the usual path) already scales with
+  r. Follow-up: scale gap and margin by the factor.
 
 ## 5. Tests (TDD, one task one commit)
 
