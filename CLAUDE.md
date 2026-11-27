@@ -104,6 +104,29 @@ items, in order: `docs/plans/2026-11-26-session-handoff.md`. The workbooks in
 the git-ignored `feedback/` may be read by an agent (operator decision,
 `docs/eval/DATA-HANDLING.md` "Client feedback"); the marked-up PDFs may not.
 
+**VALUE CONVENTIONS SHIPPED (2026-11-27, feedback sub-project A,
+`docs/plans/2026-11-27-value-conventions-result.md`, DERIVED).**
+`app/pipeline/conventions.py` holds the client's column rules as named rules
+that `parse_value` runs last: `angle_type`, `edge_break`, `single_tolerance`
+(a lone tolerance goes in the column its sign names, the other is 0 — the O-TOL
+bug the client saw), `min_limit`, `max_limit`, `surface_profile` (GD&T path).
+`BASELINE` (`("radius_max",)`) is FROZEN and reproduces the old parse exactly;
+`ACTIVE` is recorded in `RunConfig.extra["conventions"]`, the review header and
+the `--reapply-policy` record. **Every dump predicted from now on therefore
+differs in config from the r5 controls**; `compare_runs` warns "value
+conventions differ". Re-parse old dumps with their own conventions
+(`reparse._dump_conventions`), never ACTIVE. Training targets stay on BASELINE
+(`targets._verified`). Gold's Winkel/Angle labels are WEAK synonyms (they never
+make a resolved label ambiguous). The export names the general-tolerance
+standard in Title Block row 2, never a computed value. Price: 0 breaks on any
+split; dev −0.20, test +1.91 (n.s.), and test precision 0.958 → 0.929 from ONE
+MIN-row misread that `no_tolerance` had been catching by accident. Follow-up
+flag `limit_filled` is registered, not built
+(`2026-11-27-limit-flag-registration.md`). **The Bash tool's processes cannot
+see the client-data root** (and have a private /tmp), so runner commands on
+real data are the operator's: give them ONE script in a git-ignored folder
+inside the worktree and read the counts-only outputs it leaves there.
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then

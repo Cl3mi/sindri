@@ -1,0 +1,60 @@
+{
+ "kind": "run-comparison-digest",
+ "schema_version": 1,
+ "run_a": "conv-r5control-samecode",
+ "run_b": "conv-reapply-dev",
+ "n_docs": 15,
+ "mean_delta": -0.2,
+ "ci95": [
+  -2.9333,
+  3.0667
+ ],
+ "significant": false,
+ "per_doc_deltas": {
+  "8e5fb4d8": -2.0,
+  "1a3064de": -2.0,
+  "514ec627": 0.0,
+  "53c2a083": -5.0,
+  "acb2b8bc": 0.0,
+  "1a007bc4": 2.0,
+  "caf2afd1": -12.0,
+  "3a75ba3d": 0.0,
+  "6095d6ec": -1.0,
+  "c9395a33": 0.0,
+  "f1639571": 18.0,
+  "28b2c522": 0.0,
+  "01806166": -1.0,
+  "c3aa6a9e": 0.0,
+  "aa3592aa": 0.0
+ },
+ "headline": {
+  "conv-r5control-samecode": {
+   "mean_review_cost": 117.86666666666666,
+   "recall": 0.6655948553054662,
+   "escaped_rate": 0.022508038585209004
+  },
+  "conv-reapply-dev": {
+   "mean_review_cost": 117.66666666666667,
+   "recall": 0.6591639871382636,
+   "escaped_rate": 0.022508038585209004
+  }
+ },
+ "weight_sensitivity": {
+  "n_weight_vectors": 6,
+  "b_better_fraction": 0.6666666666666666,
+  "mean_delta_per_weighting": [
+   -0.2,
+   1.1333,
+   -0.8667,
+   -1.7333,
+   0.1333,
+   -0.5333
+  ],
+  "robust": false
+ },
+ "warnings": [
+  "review-cost improved but recall dropped 0.666 -> 0.659 — likely a net review-time LOSS on missed callouts (handoff §6 regression guard)",
+  "value conventions differ: ['radius_max'] -> ['angle_type', 'edge_break', 'single_tolerance', 'min_limit', 'max_limit', 'surface_profile']. The nominal / O-TOL / U-TOL column rules changed between the two sides, so this delta includes the parser change, not only the treatment. State which conventions each side ran wherever this result is quoted.",
+  "reapplied_policy differs: conv-r5control-samecode=False, conv-reapply-dev=True — one side is DERIVED (score --reapply-policy re-parsed and re-flagged stored dumps offline) and the other was measured by a predict run. State which side is derived wherever this result is quoted."
+ ]
+}
