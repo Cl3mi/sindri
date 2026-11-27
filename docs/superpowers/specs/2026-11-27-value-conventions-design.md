@@ -1,6 +1,7 @@
 # Value-column conventions (feedback sub-project A) — design
 
-Date: 2026-11-27. Status: approved in brainstorm, awaiting spec review.
+Date: 2026-11-27. Status: approved in brainstorm; revised the same day while
+writing the plan (§7 lists what changed and why).
 Source: client feedback round 1 (`docs/plans/2026-11-26-session-handoff.md`
 §7; the git-ignored `feedback/BRIEF.md` §A holds the per-row sources). This doc
 carries no client values: every example below is synthetic.
@@ -40,93 +41,103 @@ client did not state is left for the review UI to teach us.
 
 ## 3. Components
 
-### 3.1 `app/pipeline/conventions.py` (new)
+### 3.1 `app/pipeline/conventions.py` (new, stdlib + models only)
 
-An ordered tuple of named rules, `RULES: Tuple[Tuple[str, Callable], ...]`.
-Each rule is `fn(c: Characteristic, text: str) -> None`, mutating the parsed
-row; `text` is the cleaned read. `apply(c, text, names=ACTIVE)` runs them in
-order. `parse_value` calls `apply` as its last step on the plain-dimension path
-only — the reference, material, note, theoretical and GD&T paths return before
-it, and the GD&T path already produces nominal 0 / O = zone / U = 0, which is
-the client's convention for flatness and perpendicularity.
+An ordered tuple of named rules, `RULES: Tuple[Tuple[str, Rule], ...]`, each
+`fn(c: Characteristic, body: str) -> None` mutating the parsed row. `body` is
+the cleaned read with its Ø/R prefix stripped (the variable of that name in
+`parse_value`). `apply(c, body, names)` runs the named rules in `RULES` order.
+`parse_value(raw, hint="", conventions=None)` calls it as its last step on the
+plain-dimension path; `None` means `ACTIVE`. The reference, material, note,
+theoretical and GD&T paths return before it, and the GD&T path already produces
+nominal 0 / O = zone / U = 0, the client's convention for flatness and
+perpendicularity.
 
 | Rule | Fires when | Result (nominal / O-TOL / U-TOL) |
 |---|---|---|
-| `single_tolerance` | exactly one signed tolerance, and not the "+x 0" MAX shape `parser.py` already handles | `5 +0,1` → 5 / 0,1 / 0; `5 -0,1` → 5 / 0 / -0,1 |
-| `min_limit` | "MIN" in the text, no tolerance read | O empty / U 0 |
-| `max_limit` | "MAX" in the text, no tolerance read | O 0 / U empty |
-| `edge_break` | only signed numbers, no unsigned one (ISO 13715 shape, `-0,3`) | nominal 0, each value placed by its sign |
-| `flatness_value` | moved unchanged from `parser.py:151-154` | nominal 0 / O = value |
-| `radius_max` | BASELINE only: today's `parser.py:156-158`, radius + "MAX" | O 0 (superseded by `max_limit` in `ACTIVE`) |
+| `angle_type` | "°" in `body` and the type is Distance | type `Angle`; values untouched |
+| `edge_break` | at least one signed number and NO unsigned one (ISO 13715 shape `-0,3`) | nominal 0; one value → placed by its sign, other side 0; two → "+" to O, "-" to U, same sign first-to-O |
+| `single_tolerance` | exactly one signed number AND at least one unsigned one | `5 +0,1` → 5 / 0,1 / 0; `5 -0,1` → 5 / 0 / -0,1 |
+| `min_limit` | word `MIN` in `body`, both tolerances empty | O empty / U 0 |
+| `max_limit` | word `MAX` in `body`, both tolerances empty | O 0 / U empty |
+| `radius_max` | BASELINE only: today's `parser.py:156-158`, Radius + "MAX" | O 0 |
 
-Rules decide from the TOKENS of `text` (the read with its Ø/R prefix stripped,
-`body` in `parse_value`), not from the fields the parser already filled,
-because today's parser has already destroyed the sign they need
-(`parser.py:136-138` strips it). `single_tolerance` requires an unsigned
-nominal and `edge_break` requires none, so the two shapes are disjoint and no
-input fires both; a test pins that. `single_tolerance` overrides the
-`parser.py:137-138` assignment (sign stripped, always upper); `max_limit`
-replaces `parser.py:156-158`.
+Rules decide from the TOKENS of `body`, not from the fields the parser filled:
+for a lone `-0,1` today's parser writes it into `upper_tol` (`parser.py:137-138`,
+`_strip_sign` strips only "+"), which is the O-TOL bug the client saw.
+`edge_break` and `single_tolerance` have disjoint conditions (unsigned count
+0 vs ≥ 1), so no input fires both; a test pins that. The existing "+x 0" MAX
+shape (`parser.py:145-149`) already yields x / 0 and `single_tolerance` gives
+the same answer for it.
 
-`ACTIVE` is every rule except `radius_max`. `BASELINE = ("flatness_value", "radius_max")` is the
-FROZEN pre-change behaviour (radius-only MAX kept as a baseline-only rule so the
-reparse gate can reproduce old dumps), mirroring `_BASELINE_CROP_KNOBS`.
+`BASELINE = ("radius_max",)` is the FROZEN pre-change behaviour, mirroring
+`_BASELINE_CROP_KNOBS`. `ACTIVE = ("angle_type", "edge_break",
+"single_tolerance", "min_limit", "max_limit")`; `max_limit` covers radii too.
+The parser's flatness block (`parser.py:151-154`) is unreachable — a
+`flatness` hint returns in the GD&T branch — so it is left where it is and is
+not a rule.
 
-### 3.2 Type detection (`app/pipeline/parser.py`)
+### 3.2 Surface profile symbol (`app/pipeline/parser.py`)
 
-* **Angle**: a "°" in a non-GD&T read sets `char_type = "Angle"` (new constant
-  `ANGLE`). The number regex already skips "°", so `30° ±3°` parses to
-  30 / 3 / -3 through the existing symmetric branch.
-* **Surface profile**: `"⌓": "Surface profile"` added to `_GDT_SYMBOLS`.
-* No edge-break type name: the client's label is unknown; the row keeps the
-  type the parser gives it today.
+`"⌓": "Surface profile"` is added to `_GDT_SYMBOLS`. This is GD&T-path type
+detection, not a rule; its effect shows only in the `--reapply-policy` totals.
 
 ### 3.3 Scoring vocabulary (`app/eval/normalize.py`)
 
-`CHAR_TYPE_SYNONYMS` gains `angle`/`winkel` → `Angle` and `surface profile` /
-`flächenprofil` / `flaechenprofil` → `Surface profile`, with each value also a
-key (`test_every_synonym_value_is_also_a_key`). The comment block that lists
-these as deliberately unmapped is updated: the reason (no parser constant) no
-longer holds. "angle", "winkel" and "profile" are already in
-`_DIMENSION_WORDS`, so `n_gold` must not move; a test pins the scored-row set
-on a fixture. "winkligkeit" stays unmapped (angularity, not angle).
+`CHAR_TYPE_SYNONYMS` gains `angle` → `Angle` and `winkel` → `Angle`. Both words
+are already in `_DIMENSION_WORDS`, so the pinned size (59) and `n_gold` do not
+move. Surface profile needs NO entry: an unmapped label compares as a
+casefolded string, so gold "Surface profile" already equals the new constant,
+and the German words (`flächenprofil`) are not in `_DIMENSION_WORDS` — adding
+them would change which gold rows are scored. "winkligkeit" stays unmapped
+(angularity, not angle). The "DELIBERATELY NOT MAPPED" comment is updated for
+`winkel`/`angle`.
 
 ### 3.4 Recording (`app/pipeline/review.py`)
 
 `active_review_policy()` adds `"conventions": list(conventions.ACTIVE)` whenever
 `ACTIVE != BASELINE`. Every dump predicted after this change then differs in
 `RunConfig` from every stored one, so `_reusable_dump` cannot reuse across the
-change (the trap §5 of CLAUDE.md records twice).
+change (the trap CLAUDE.md §5 records twice).
 
 ### 3.5 General tolerance in the export
 
-* `title_block.general_tolerance(fields) -> str` (new): the first title-block
-  cell whose value or label names a known general-tolerance standard — ISO 2768
-  (with or without DIN, any class suffix such as `-mK`), DIN 7168, ISO 22081 —
-  returned as printed. No match → `""`.
-* `app/excel.py`: the Title block sheet always starts with the row
-  `General tolerance | Allgemeintoleranz | <value>`; the value is empty when
-  none was found, never a guess. The sheet is written even when the title
-  block list is empty, so the macro can rely on the row.
-* Counts-only coverage figure from stored dumps: drawings with a standard found
-  / drawings with a non-empty `title_block`. Dumps that hold no title block are
-  counted as `not_measured`, never as "not found".
+* `app/pipeline/tolerance_standard.py` (new, stdlib only, so the eval package
+  can import it without cv2): `find_standard(fields) -> str` returns the first
+  title-block cell (value, then label) naming a general-tolerance standard —
+  ISO 2768 (with or without DIN, any class suffix such as `-mK`), DIN 7168,
+  ISO 22081 — as printed. No match → `""`. Named apart from
+  `app/eval/general_tolerance.py`, the killed fill experiment, which the
+  pipeline must never import.
+* `app/excel.py`: whenever `title_block is not None`, the "Title Block" sheet
+  is written and row 2 is `General tolerance | Allgemeintoleranz | <value>`,
+  empty when none was found, never a guess. With `title_block=None` (a caller
+  with no title-block data) the sheet is still omitted. The batch export always
+  passes a list, so every exported workbook carries the row.
+* Coverage, counts only, in the `--reparse-check` output: drawings with a
+  standard found / with a non-empty `title_block` but none found / with no
+  title block (`not_measured`, never counted as "not found").
 
 ### 3.6 Measurement (`app/eval/reparse.py`, `score --reparse-check`)
 
-* The existing gate stays first: with `names=BASELINE`, `identical == n_pairs`.
-* **Per-rule breakdown**: for each new rule, re-parse with `BASELINE + (rule,)`
-  and report `touched` (rows whose fields change), `would_fix`, `would_break`.
-* **`unflagged`** per rule: rows where `no_tolerance` held under the baseline
-  parse and not under the rule, split `unflagged_correct` / `unflagged_wrong`
-  against gold. `unflagged_wrong` is the damage counter (each is a new silent
-  error); `touched > 0` shows it can move.
-* Keys are namespaced (`conventions:<rule>:would_fix`) so the digest-key
-  pre-commit trap (§5) never fires.
+The existing output is unchanged except that its fresh parse now uses
+`conventions=BASELINE`, so the `identical == n_pairs` gate keeps its meaning.
+A new key `conventions` holds, per rule in `ACTIVE` plus `"all"`:
 
-Then one `score --reapply-policy` with `ACTIVE`, against `r5-control` (dev) and
-`r5-controltest` (test): escaped_error, auto-accept precision, delivered
-precision, cost. These are DERIVED and quoted as such.
+* `touched`: rows whose parse under `BASELINE + (rule,)` differs from the parse
+  under `BASELINE` (both FRESH, so older parser drift in a dump cannot leak in);
+* `would_fix` / `would_break`: correctness against gold flips between those two
+  parses;
+* `unflagged_correct` / `unflagged_wrong`: rows `no_tolerance` flags under the
+  baseline parse and not under the rule, split by correctness after the rule.
+  `unflagged_wrong` is the damage counter (each one is a new silent error).
+
+Keys are namespaced (`conventions:<rule>:would_fix`) so the digest-key
+pre-commit trap (CLAUDE.md §5) never fires.
+
+Then one `score --reapply-policy` with `ACTIVE`, compared against `r5-control`
+(dev) and `r5-controltest` (test): escaped_error, auto-accept precision,
+delivered precision, cost. DERIVED, and quoted as such.
 
 ## 4. Procedure
 
@@ -141,7 +152,7 @@ precision, cost. These are DERIVED and quoted as such.
    inspected by field signature (counts only); if that cannot tell gold
    inconsistency from a real fault, the operator inspects the rows with the
    operator-only review deck. A rule found faulty is removed from `ACTIVE`, not
-   patched in place after its price was seen (§4: not eligible on that split).
+   patched in place after its price was seen (CLAUDE.md §4).
 4. Log counts and the decision per rule in `EXPERIMENTS.md`.
 
 ## 5. Side effects, stated so nobody is surprised
@@ -157,15 +168,28 @@ precision, cost. These are DERIVED and quoted as such.
 ## 6. Tests (TDD, one task one commit)
 
 * `tests/test_conventions.py`: each rule fires on its shape and does NOT fire on
-  symmetric, two-sided, "+x 0" MAX, and GD&T reads; `edge_break` and
-  `single_tolerance` never both fire; `BASELINE` reproduces today's
-  outputs on the existing parser test strings.
-* `tests/test_parser.py`: Angle via "°" (with and without ±), ⌓ → Surface
-  profile, radius MAX still O 0 via `max_limit`.
-* `tests/eval/test_normalize.py`: new values are keys; scored-row set unchanged.
-* `tests/eval/test_reparse.py`: per-rule breakdown and the `unflagged` split on
-  synthetic dumps; baseline gate still `identical == n_pairs`.
-* `tests/test_excel.py`: general-tolerance row present, empty when not found,
-  present with an empty title block.
-* `tests/test_*review*` / config tests: `conventions` recorded iff
-  `ACTIVE != BASELINE`.
+  symmetric, two-sided and GD&T reads; `edge_break` and `single_tolerance`
+  never both fire; `parse_value(..., conventions=BASELINE)` reproduces today's
+  outputs.
+* `tests/test_parser.py`: existing tests pass unchanged (radius MAX via
+  `max_limit`), ⌓ → Surface profile.
+* `tests/eval/test_normalize.py`: `angle`/`winkel` map to `Angle`; the pinned
+  `_DIMENSION_WORDS` size stays 59.
+* `tests/eval/test_reparse.py`: per-rule breakdown, `unflagged` split and
+  standard coverage on synthetic dumps.
+* `tests/test_tolerance_standard.py`, `tests/test_excel.py`: standard found /
+  not found; general-tolerance row present, empty when not found, present with
+  an empty list, sheet omitted with `None`.
+* `tests/test_extract_policy.py`: `conventions` recorded.
+
+## 7. Revisions while planning (2026-11-27)
+
+* `flatness_value` dropped as a rule: the code it would move is unreachable.
+* Angle detection moved from the parser into the rule list (`angle_type`), so
+  it is measured per rule like the rest.
+* Scoring vocabulary: only `angle`/`winkel`; surface profile needs no entry and
+  new German words would move `n_gold`.
+* The reparse breakdown compares two FRESH parses, not a fresh parse against
+  stored fields, because older train dumps predate later parser fixes.
+* The general-tolerance helper lives in a new stdlib-only module, not in
+  `title_block.py` (which imports cv2), so the eval coverage count can use it.
