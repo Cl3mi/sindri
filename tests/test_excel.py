@@ -73,16 +73,35 @@ def test_workbook_has_title_block_sheet(tmp_path):
     assert "Title Block" in wb.sheetnames
     ws = wb["Title Block"]
     assert [c.value for c in ws[1]] == ["Label (EN)", "Label (DE)", "Value"]
-    assert ws.cell(2, 1).value == "Sheet" and ws.cell(2, 3).value == "1/1"
-    assert ws.cell(3, 2).value == "Maßstab"
+    assert ws.cell(3, 1).value == "Sheet" and ws.cell(3, 3).value == "1/1"
+    assert ws.cell(4, 2).value == "Maßstab"
 
 
-def test_workbook_omits_title_block_sheet_when_empty(tmp_path):
+def test_workbook_omits_title_block_sheet_when_none(tmp_path):
+    from app.excel import write_workbook
+    out = tmp_path / "wb.xlsx"
+    write_workbook([], out, title_block=None)
+    assert "Title Block" not in load_workbook(out).sheetnames
+
+
+def test_general_tolerance_row_names_the_standard(tmp_path):
+    """The client's macro reads the general tolerance from a fixed row."""
+    from app.excel import write_workbook
+    fields = [TitleField(label="Allgemeintoleranz", value="ISO 2768-mK")]
+    out = tmp_path / "wb.xlsx"
+    write_workbook([], out, title_block=fields)
+    ws = load_workbook(out)["Title Block"]
+    assert [ws.cell(2, c).value for c in (1, 2, 3)] == [
+        "General tolerance", "Allgemeintoleranz", "ISO 2768-mK"]
+
+
+def test_general_tolerance_row_is_empty_not_guessed(tmp_path):
     from app.excel import write_workbook
     out = tmp_path / "wb.xlsx"
     write_workbook([], out, title_block=[])
-    wb = load_workbook(out)
-    assert "Title Block" not in wb.sheetnames
+    ws = load_workbook(out)["Title Block"]
+    assert ws.cell(2, 1).value == "General tolerance"
+    assert ws.cell(2, 3).value is None
 
 
 def test_write_workbook_creates_marks_sheet(tmp_path):

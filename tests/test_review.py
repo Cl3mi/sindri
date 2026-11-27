@@ -156,10 +156,23 @@ def test_active_review_policy_reports_the_threshold_for_run_config_extra():
     # again here -- tests/test_policy_rules.py is the one authority for what
     # is currently kept, so a keep/revert decision there cannot desync this
     # assertion from it.
+    from app.pipeline import conventions as conv
     assert active_review_policy() == {
         "review_low_conf": LOW_CONF,
+        "conventions": list(conv.ACTIVE),
         "flag_rules": list(pr.ACTIVE_FLAG_RULES),
         "drop_rules": list(pr.active_drop_rules()),
         "detect_filters": ["plain_rect"],      # on by default since 2026-10-20
     }
     assert active_review_policy()["review_low_conf"] == 0.8
+
+def test_clipped_angle_read_keeps_the_missing_nominal_flag():
+    """"±1°" (nominal clipped away) was flagged as Distance under BASELINE; the
+    angle_type convention retypes it Angle, which must not drop that flag or a
+    garbled read ships silently."""
+    from app.pipeline.parser import parse_value
+    c = parse_value("±1°", hint="")
+    assert c.char_type == "Angle" and not c.nominal
+    c.confidence = 0.99
+    flagged, reasons = review_flags(c, rotation_ambiguous=False)
+    assert flagged and "missing nominal" in reasons

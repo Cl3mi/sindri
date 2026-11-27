@@ -16,7 +16,7 @@ def _pt_box(x, y):
     return (SCALE * (x - 15), SCALE * (y - 5), SCALE * (x + 15), SCALE * (y + 5))
 
 
-def _case(pred_kwargs, gold_kwargs):
+def _case(pred_kwargs, gold_kwargs, title_block=None, extra_preds=()):
     gold = GoldDoc(doc_id="D", pdf="d.pdf", excel="d.xlsx", page_rect=RECT,
                    characteristics=[GoldCharacteristic(
                        balloon=1, position_pt=(100, 100), **gold_kwargs)])
@@ -24,7 +24,11 @@ def _case(pred_kwargs, gold_kwargs):
         doc_id="D", config=RunConfig(model_id="stub", dpi=300), scale=SCALE,
         page_rect=RECT, result=ExtractionResult(characteristics=[
             Characteristic(pos=1, target_region=_pt_box(100, 100),
-                           **pred_kwargs)]))
+                           **pred_kwargs)] + [
+            # Far from the gold row, so each stays an unmatched prediction.
+            Characteristic(pos=2 + i, target_region=_pt_box(900, 700 - 20 * i),
+                           **kw) for i, kw in enumerate(extra_preds)],
+            title_block=title_block or []))
     score = score_doc(dump, gold, ReviewCostWeights(), MatchParams())
     return reparse_report({"D": dump}, {"D": gold}, [score])
 
@@ -190,3 +194,118 @@ def test_each_probe_row_says_what_the_reparse_does_to_it_and_what_it_costs():
     row = r["gdt_char_type_only"]["rows"]["g1"]
     assert row["outcome"] == "still_wrong"
     assert row["taxonomy"] in ("escaped_error", "flagged_error")
+
+
+def test_gate_reparses_an_old_dump_with_the_baseline_conventions():
+    """A dump without RunConfig.extra['conventions'] predates the client's
+    column rules; re-parsing it with ACTIVE would look like a parser change."""
+    r = _case(dict(char_type="Distance", nominal="5", upper_tol="-0,1",
+                   raw_text="5 -0,1", kind="dimension"),
+              dict(char_type="Distance", nominal="5", upper_tol="0",
+                   lower_tol="-0,1"))
+    assert r["identical"] == r["n_pairs"] == 1
+
+
+def test_per_rule_breakdown_prices_single_tolerance():
+    r = _case(dict(char_type="Distance", nominal="5", upper_tol="-0,1",
+                   raw_text="5 -0,1", kind="dimension"),
+              dict(char_type="Distance", nominal="5", upper_tol="0",
+                   lower_tol="-0,1"))
+    conv_out = r["conventions"]
+    assert conv_out["conventions:single_tolerance:touched"] == 1
+    assert conv_out["conventions:single_tolerance:would_fix"] == 1
+    assert conv_out["conventions:single_tolerance:would_break"] == 0
+    assert conv_out["conventions:min_limit:touched"] == 0
+    assert conv_out["conventions:all:would_fix"] == 1
+    assert "conventions:surface_profile:touched" in conv_out
+
+
+def test_unflagged_splits_by_whether_the_filled_row_is_right():
+    """min_limit fills U-TOL, so no_tolerance stops flagging the row. If the
+    row is then wrong, it is a NEW silent error: the damage counter."""
+    right = _case(dict(char_type="Distance", nominal="5", raw_text="5 MIN",
+                       kind="dimension", confidence=0.995),
+                  dict(char_type="Distance", nominal="5", lower_tol="0"))
+    wrong = _case(dict(char_type="Distance", nominal="5", raw_text="5 MIN",
+                       kind="dimension", confidence=0.995),
+                  dict(char_type="Distance", nominal="5", upper_tol="0,2",
+                       lower_tol="0"))
+    assert right["conventions"]["conventions:min_limit:unflagged_correct"] == 1
+    assert right["conventions"]["conventions:min_limit:unflagged_wrong"] == 0
+    assert wrong["conventions"]["conventions:min_limit:unflagged_wrong"] == 1
+
+
+def test_conventions_breakdown_is_values_blind():
+    import json
+    r = _case(dict(char_type="Distance", nominal="5", raw_text="5 -0,1",
+                   kind="dimension"),
+              dict(char_type="Distance", nominal="5"))
+    blob = json.dumps(r["conventions"], ensure_ascii=False)
+    for leak in ("-0,1", "upper_tol", "lower_tol", "raw_text"):
+        assert leak not in blob
+    for key in r["conventions"]:
+        assert key.startswith("conventions:") and key.count(":") == 2
+
+
+def test_standard_coverage_never_counts_a_missing_title_block_as_not_found():
+    r = _case(dict(char_type="Distance", nominal="5", raw_text="5",
+                   kind="dimension"),
+              dict(char_type="Distance", nominal="5"))
+    assert r["general_tolerance_standard"] == {
+        "found": 0, "not_found": 0, "not_measured": 1}
+
+
+def test_standard_coverage_splits_found_from_not_found():
+    from app.models import TitleField
+    pred = dict(char_type="Distance", nominal="5", raw_text="5",
+                kind="dimension")
+    gold = dict(char_type="Distance", nominal="5")
+    found = _case(pred, gold, [TitleField(label="Tol", value="ISO 2768-mK")])
+    missing = _case(pred, gold, [TitleField(label="Sheet", value="1/1")])
+    assert found["general_tolerance_standard"]["found"] == 1
+    assert missing["general_tolerance_standard"]["not_found"] == 1
+
+
+_MIN_ROW = dict(char_type="Distance", nominal="5", raw_text="5 MIN",
+                kind="dimension")
+_MIN_GOLD = dict(char_type="Distance", nominal="5", lower_tol="0")
+
+
+def test_a_confident_row_a_rule_unflags_ships_and_is_counted_unflagged():
+    r = _case(dict(_MIN_ROW, confidence=0.995), _MIN_GOLD)["conventions"]
+    assert r["conventions:min_limit:unflagged_correct"] == 1
+    assert r["conventions:min_limit:to_tray"] == 0
+
+
+def test_a_less_confident_unflagged_row_goes_to_the_tray_not_to_shipped():
+    """Stage-2 drops fire only on UNFLAGGED rows, so a row a rule unflags at
+    confidence 0.9 is moved to the tray: a matched flagged row (cost 1) becomes
+    a miss (cost 10). That is lost recall, never an `unflagged_*` row."""
+    r = _case(dict(_MIN_ROW, confidence=0.9), _MIN_GOLD)["conventions"]
+    assert r["conventions:min_limit:to_tray"] == 1
+    assert r["conventions:min_limit:unflagged_correct"] == 0
+    assert r["conventions:min_limit:unflagged_wrong"] == 0
+
+
+def test_angle_type_neither_unflags_nor_flags_a_clipped_angle_read():
+    # A clipped angle read: BASELINE flags it (Distance, empty nominal) and
+    # ACTIVE keeps that flag, so the row is not newly unflagged.
+    r = _case(dict(char_type="Distance", nominal="", raw_text="±1°",
+                   kind="dimension", confidence=0.995),
+              dict(char_type="Angle", nominal="1"))["conventions"]
+    assert r["conventions:angle_type:unflagged_wrong"] == 0
+    assert r["conventions:angle_type:unflagged_correct"] == 0
+
+
+def test_touched_all_counts_unmatched_predictions_that_a_rule_changes():
+    """edge_break sets nominal "0" on a false detection, which can re-pair
+    under matching's nominal bonus, so those rows must be countable even
+    though no stored pair holds them."""
+    r = _case(dict(char_type="Distance", nominal="5", raw_text="5",
+                   kind="dimension"),
+              dict(char_type="Distance", nominal="5"),
+              extra_preds=[dict(char_type="Distance", nominal="",
+                                upper_tol="-0,3", raw_text="-0,3",
+                                kind="dimension")])["conventions"]
+    assert r["conventions:edge_break:touched_all"] == 1
+    assert r["conventions:edge_break:touched"] == 0

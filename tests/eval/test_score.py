@@ -606,6 +606,9 @@ def test_the_parser_char_type_whitelist_matches_the_parser():
     emitted = {parser.DIAMETER, parser.RADIUS, parser.FLATNESS, parser.DISTANCE,
                parser.MATERIAL, parser.NOTE, parser.THEORETICAL,
                parser.REFERENCE} | set(parser._GDT_SYMBOLS.values())
+    # emitted by conventions rules, no longer parser constants
+    from app.pipeline.conventions import ANGLE, SURFACE_PROFILE
+    emitted |= {ANGLE, SURFACE_PROFILE}
     assert emitted == set(_PARSER_CHAR_TYPES)
 
 

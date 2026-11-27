@@ -51,7 +51,7 @@ def _known_note_positions(result):
 
 
 def reapply_current_code(dump: PredictionDump, fill: bool = False,
-                         drop_stages=None) -> PredictionDump:
+                         drop_stages=None, conventions=None) -> PredictionDump:
     """A copy of `dump` as today's post-read code would have emitted it.
 
     Never mutates `dump`. For each characteristic: re-parse `raw_text` with
@@ -59,7 +59,11 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
     `parse_value` never sets, re-derive `needs_review`/`review_reasons` with
     `review_flags` (since those depend on the parse -- a stale flag would
     silently misdescribe a row the parser now reads differently), and finally
-    apply today's ACTIVE flag/drop rules the same way `extract.py` does."""
+    apply today's ACTIVE flag/drop rules the same way `extract.py` does.
+
+    `conventions` names the value conventions to parse with; None keeps
+    parse_value's default (ACTIVE), so `--reapply-policy` is unchanged. It lets
+    `reparse-check` price one convention through the whole post-read pipeline."""
     dump = copy.deepcopy(dump)
     known_positions = _known_note_positions(dump.result)
     new_chars = []
@@ -72,7 +76,8 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
         # signal extract.py passes in directly -- so it is read back off the
         # stored reasons rather than recomputed.
         rotation_ambiguous = "rotation ambiguity" in c.review_reasons
-        fresh = parse_value(c.raw_text or "", hint=_HINTS.get(c.kind or "", ""))
+        fresh = parse_value(c.raw_text or "", hint=_HINTS.get(c.kind or "", ""),
+                            conventions=conventions)
         for field in _RESTORE_FIELDS:
             setattr(fresh, field, getattr(c, field))
         fresh.needs_review, fresh.review_reasons = review_flags(

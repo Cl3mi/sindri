@@ -57,15 +57,22 @@ CHAR_TYPE_SYNONYMS: Dict[str, str] = {
     "rundheit": "Circularity", "roundness": "Circularity",
     "parallelism": "Parallelism",
     "parallelität": "Parallelism", "parallelitaet": "Parallelism",
+    # parser emits Angle since the value conventions (2026-11-27). Both words
+    # were already in _DIMENSION_WORDS, so n_gold does not move.
+    "angle": "Angle", "winkel": "Angle",
     # DELIBERATELY NOT MAPPED, and each for a reason worth keeping:
-    #   symmetrie/symmetry, rundlauf/runout, profil/profile, oberfläche/surface
+    #   symmetrie/symmetry, rundlauf/runout, oberfläche/surface
     #     -- the parser has no such char_type constant, so mapping the gold label
     #        would point it at a value the pipeline can never emit. Fixing these
     #        means extending parser._GDT_SYMBOLS, not this map.
-    #   winkel/angle/winkligkeit
-    #     -- ambiguous (Winkligkeit is angularity, Rechtwinkligkeit is
-    #        perpendicularity) AND the parser has no Angle constant, so any
-    #        mapping here would be scoring policy inventing a win.
+    #   profil/profile
+    #     -- the parser does emit "Surface profile" now (conventions.
+    #        surface_profile), but gold's words cannot tell line profile from
+    #        surface profile, and flächenprofil is not a dimension word, so
+    #        mapping "profil" would guess.
+    #   winkligkeit
+    #     -- angularity, not angle; "Rechtwinkligkeit" is perpendicularity.
+    #        winkel/angle ARE mapped above since the parser emits Angle.
     #   gewinde/thread, fase/chamfer
     #     -- genuinely different characteristics, not distance synonyms.
     # Adding a key that is NOT already in _DIMENSION_WORDS below would change
@@ -143,6 +150,24 @@ def values_equal(a, b) -> bool:
     return canon_value(a) == canon_value(b)
 
 
+# Words that name a type only when no other mapped word does. Angle was mapped
+# after the other synonyms, so counting it as an equal would turn labels that
+# resolved to one type ("Abstand Winkel" -> Distance) into two reachable types,
+# i.e. unresolved -- breaking "monotone by construction" below. A weak word
+# beside a distance word cannot pick the angle.
+_WEAK_SYNONYMS = frozenset({"angle", "winkel"})
+
+
+def reachable_char_types(words) -> set:
+    """The characteristic names a label's WORDS reach; weak words only count
+    when no other mapped word is reachable."""
+    strong = {CHAR_TYPE_SYNONYMS[w] for w in words
+              if w in CHAR_TYPE_SYNONYMS and w not in _WEAK_SYNONYMS}
+    if strong:
+        return strong
+    return {CHAR_TYPE_SYNONYMS[w] for w in words if w in _WEAK_SYNONYMS}
+
+
 def canon_char_type(v) -> str:
     """Gold label or parser constant -> one canonical characteristic name.
 
@@ -171,7 +196,7 @@ def canon_char_type(v) -> str:
     if key in CHAR_TYPE_SYNONYMS:
         return CHAR_TYPE_SYNONYMS[key]
     words = {w.strip(".,;:()[]").casefold() for w in text.split()}
-    reachable = {CHAR_TYPE_SYNONYMS[w] for w in words if w in CHAR_TYPE_SYNONYMS}
+    reachable = reachable_char_types(words)
     return reachable.pop() if len(reachable) == 1 else key
 
 

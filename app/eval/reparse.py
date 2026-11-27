@@ -6,9 +6,15 @@ them offline and the result compared against gold. That turns "would this parser
 change help?" from a 9 h GPU arm into a CPU second, which is the whole reason
 the 52 misparse rows are worth looking at at all.
 
-This is the ONE place the eval package reaches into the pipeline on purpose, and
-it imports only `parser` — a stdlib-and-pydantic module — so the CPU-only score
-path stays free of the model stack. The hint mapping is duplicated rather than
+This is the ONE place the eval package reaches into the pipeline on purpose.
+At module level it imports only light modules, so the gate and the gdt probe
+stay free of the model stack (cv2, numpy, torch, render, detect, extract):
+`parser` (the thing under test), `conventions` (which column rules a dump was
+parsed with) and `tolerance_standard` (title-block coverage), all stdlib +
+pydantic models. The per-convention breakdown is the exception: it prices each
+rule through the real post-read pipeline (`app.eval.reapply`, which imports
+`extract`) and imports it lazily, so `--reparse-check` needs the same local
+install `--reapply-policy` already does. The hint mapping is duplicated rather than
 imported from `extract` for the same reason; the equality test in
 tests/eval/test_reparse.py fails if the two diverge, and the `identical` count
 below fails if the reconstruction is wrong for any other reason.
@@ -22,7 +28,9 @@ from typing import Dict, List
 from app.eval.normalize import char_type_equal, values_equal
 from app.eval import vocab_probe
 from app.eval.report import is_char_type_only, scorer_side
+from app.pipeline import conventions as conv
 from app.pipeline.parser import _GDT_SYMBOLS, parse_value
+from app.pipeline.tolerance_standard import find_standard
 
 # Copy of extract._HINTS: detector kind -> parser hint. Duplicated so this
 # module never imports extract (which pulls in render/detect/ocr); the equality
@@ -40,6 +48,19 @@ def gdt_symbol_recognised(raw_text: str) -> bool:
     app.eval.review so the worksheet and the count agree row for row."""
     text = (raw_text or "").replace("\n", " ")
     return any(sym in text for sym in _GDT_SYMBOLS)
+
+
+def _dump_conventions(dump) -> tuple:
+    """The conventions a dump was parsed with: recorded since 2026-11-27, and
+    BASELINE by definition for every dump before (conventions.BASELINE)."""
+    return tuple((dump.config.extra or {}).get("conventions", conv.BASELINE))
+
+
+def _fresh(p, names):
+    c = parse_value(p.raw_text or "", hint=_HINTS.get(p.kind or "", ""),
+                    conventions=names)
+    c.kind = p.kind      # policy_rules.no_tolerance reads the detector kind
+    return c
 
 
 def _matches_gold(c, gold) -> bool:
@@ -72,8 +93,104 @@ def _probe_row(probe: Dict, transcription: str, label: str, side: str) -> None:
         vocab_probe.has_unlisted_symbol(transcription))
 
 
+_STATS = ("touched", "touched_all", "would_fix", "would_break",
+          "unflagged_correct", "unflagged_wrong", "flagged_new",
+          "to_tray", "from_tray")
+
+
+def _states(dump) -> Dict:
+    """pos -> where the post-read pipeline left that row: flagged and shipped
+    are both in `characteristics` (the reviewer sees the first as a question),
+    `tray` is a suggestion (never exported unconfirmed); a row in neither
+    (stage-1 duplicate) is simply absent."""
+    st = {c.pos: ("flagged" if c.needs_review else "shipped")
+          for c in dump.result.characteristics}
+    st.update({c.pos: "tray" for c in dump.result.suggestions})
+    return st
+
+
+def _conventions_breakdown(dumps: Dict, golds: Dict, scores: List) -> Dict:
+    """Each ACTIVE rule priced ALONE on top of BASELINE, plus "all", through
+    the REAL post-read pipeline (`reapply_current_code`: parse, review flags,
+    flag rules, drop stages) run twice per document, under BASELINE and under
+    the arm. Flags other than no_tolerance (missing nominal) and the stage-2
+    drops both react to a re-parse: `conf_below_099` and `tight_cluster` fire
+    only on UNFLAGGED rows, so a row a rule unflags is often moved to the tray
+    and a matched flagged row (cost 1) becomes a miss (cost 10).
+
+    The stored pairs stay FIXED: matching is not re-run, so re-pairing (a
+    changed nominal gaining a value bonus) is invisible here, and `touched_all`
+    is the bound on it -- rows whose parse differs over ALL stored predictions,
+    matched or not. Per matched pair, with correctness = the arm's fresh parse
+    against gold:
+      touched / would_fix / would_break  the parse differs / flips right / wrong
+      unflagged_*   flagged under BASELINE, shipped under the arm, by the arm's
+                    correctness; unflagged_wrong is the damage counter (a NEW
+                    silent error, which the client ranks above everything)
+      flagged_new   shipped under BASELINE, flagged under the arm
+      to_tray       in characteristics under BASELINE, in the tray (or gone)
+                    under the arm: lost recall; from_tray is the reverse
+    Keys are namespaced so a committed digest never carries a bare field name
+    (CLAUDE.md §5, the digest-key trap).
+
+    Imports reapply lazily: it pulls in `app.pipeline.extract` (render, detect,
+    ocr), which the rest of this module deliberately avoids."""
+    from app.eval.reapply import reapply_current_code
+    arms = [(r, tuple(conv.BASELINE) + (r,)) for r in conv.ACTIVE]
+    arms.append(("all", tuple(conv.ACTIVE)))
+    out = {f"conventions:{name}:{s}": 0 for name, _ in arms for s in _STATS}
+    for score in scores:
+        dump = dumps[score.doc_id]
+        rows = {c.pos: c for c in [*dump.result.characteristics,
+                                   *dump.result.suggestions]}
+        base_state = _states(reapply_current_code(
+            dump, conventions=conv.BASELINE))
+        base_fresh = {pos: _fresh(p, conv.BASELINE) for pos, p in rows.items()}
+        gold_by_num = {g.balloon: g for g in golds[score.doc_id].characteristics}
+        for name, names in arms:
+            k = f"conventions:{name}:"
+            arm_state = _states(reapply_current_code(dump, conventions=names))
+            for pos, p in rows.items():
+                if not _same_parse(base_fresh[pos], _fresh(p, names)):
+                    out[k + "touched_all"] += 1
+            for pair in score.pairs:
+                pos = pair.pred_pos
+                p = rows.get(pos)
+                g = gold_by_num.get(pair.gold_balloon)
+                if p is None or g is None:
+                    continue
+                base, new = base_fresh[pos], _fresh(p, names)
+                before, after = base_state.get(pos), arm_state.get(pos)
+                if before in ("flagged", "shipped") \
+                        and after not in ("flagged", "shipped"):
+                    out[k + "to_tray"] += 1
+                elif before not in ("flagged", "shipped") \
+                        and after in ("flagged", "shipped"):
+                    out[k + "from_tray"] += 1
+                if before == "shipped" and after == "flagged":
+                    out[k + "flagged_new"] += 1
+                new_right = _matches_gold(new, g)
+                if before == "flagged" and after == "shipped":
+                    out[k + ("unflagged_correct" if new_right
+                             else "unflagged_wrong")] += 1
+                if _same_parse(base, new):
+                    continue
+                out[k + "touched"] += 1
+                base_right = _matches_gold(base, g)
+                if new_right and not base_right:
+                    out[k + "would_fix"] += 1
+                elif base_right and not new_right:
+                    out[k + "would_break"] += 1
+    return out
+
+
 def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     """Counts only — never a value — over every matched pair in `scores`.
+
+    The top-level would_fix / would_break price a CANDIDATE parser edit against
+    dumps parsed with their own recorded conventions, so on an unmodified
+    parser they are 0 by construction. The value conventions are priced only
+    under `conventions:*`, each rule alone through the post-read pipeline.
 
     would_fix / would_break are the two directions that matter: a parser change
     is worth shipping when it flips wrong rows to right without flipping right
@@ -101,6 +218,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     out["gdt_char_type_only"] = gdt
     for score in scores:
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
+        names = _dump_conventions(dump)
         preds = {c.pos: c for c in dump.result.characteristics}
         gold_by_num = {g.balloon: g for g in gold.characteristics}
         for pair in score.pairs:
@@ -124,8 +242,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
                     "label_words": vocab_probe.signature(vocab_probe.word_set(
                         g.char_type or "", vocab_probe.LABEL_WORDS)),
                     "scorer": scorer_side(pair)}, pair))
-            fresh = parse_value(p.raw_text or "",
-                               hint=_HINTS.get(p.kind or "", ""))
+            fresh = _fresh(p, names)
             if _same_parse(fresh, p):
                 out["identical"] += 1
             was_right = pair.fields_correct
@@ -145,4 +262,17 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
                 by_row[-1][2].update(outcome=outcome, taxonomy=pair.taxonomy)
     by_row.sort(key=lambda t: (t[0], t[1]))
     gdt["rows"] = {f"g{i}": sig for i, (_, _, sig, _) in enumerate(by_row, 1)}
+    out["conventions"] = _conventions_breakdown(dumps, golds, scores)
+    # Counts only. A dump with no title block says nothing about the drawing,
+    # so it is not_measured, never not_found (CLAUDE.md §4: defaults must not lie).
+    cov = {"found": 0, "not_found": 0, "not_measured": 0}
+    for score in scores:
+        tb = dumps[score.doc_id].result.title_block
+        if not tb:
+            cov["not_measured"] += 1
+        elif find_standard(tb):
+            cov["found"] += 1
+        else:
+            cov["not_found"] += 1
+    out["general_tolerance_standard"] = cov
     return out

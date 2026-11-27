@@ -1,5 +1,6 @@
 import re
 from app.models import Characteristic
+from app.pipeline import conventions as _conv
 
 DIAMETER = "Diameter"
 RADIUS = "Radius"
@@ -57,7 +58,10 @@ def _strip_sign(tok: str) -> str:
     return tok.lstrip("+")
 
 
-def parse_value(raw: str, hint: str = "") -> Characteristic:
+def parse_value(raw: str, hint: str = "", conventions=None) -> Characteristic:
+    """`conventions` names the value rules to run last on the plain-dimension
+    path (app/pipeline/conventions.py); None means today's ACTIVE set. The eval
+    harness passes BASELINE or a single rule to price each one alone."""
     text = _clean(raw)
     c = Characteristic(pos=0, raw_text=raw)
 
@@ -93,6 +97,8 @@ def parse_value(raw: str, hint: str = "") -> Characteristic:
         c.nominal = "0"
         c.upper_tol = _norm(_strip_sign(nums[0])) if nums else ""
         c.lower_tol = "0"
+        _conv.apply(c, text, _conv.ACTIVE if conventions is None else conventions,
+                    path="gdt")
         return c
 
     # --- classify by leading symbol ---
@@ -153,8 +159,6 @@ def parse_value(raw: str, hint: str = "") -> Characteristic:
         c.upper_tol = c.nominal
         c.nominal = "0"
 
-    # --- radius MAX convention: upper tol 0 when only nominal present ---
-    if c.char_type == RADIUS and c.upper_tol == "" and "MAX" in upper:
-        c.upper_tol = "0"
-
+    # --- the client's column conventions (conventions.py) ---
+    _conv.apply(c, body, _conv.ACTIVE if conventions is None else conventions)
     return c

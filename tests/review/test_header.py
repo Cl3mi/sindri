@@ -37,3 +37,11 @@ def test_sampling_is_none_not_a_rate_of_zero(sample_pdf):
 def test_app_version_defaults_to_unknown(sample_pdf, monkeypatch):
     monkeypatch.delenv("SINDRI_VERSION", raising=False)
     assert build_header(sample_pdf, consent=False)["app_version"] == "unknown"
+
+
+def test_header_records_the_value_conventions(sample_pdf):
+    """So grading can tell which nominal / O-TOL / U-TOL rules produced a
+    proposal: the parse differs, not just the flags."""
+    from app.pipeline import conventions as conv
+    h = build_header(sample_pdf, consent=True)
+    assert h["pipeline"]["conventions"] == list(conv.ACTIVE)

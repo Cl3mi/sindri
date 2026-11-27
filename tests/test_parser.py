@@ -200,3 +200,11 @@ def test_a_positive_lower_tolerance_now_renders_as_a_training_target():
     gold = GoldCharacteristic(balloon=1, char_type="Distance", nominal="20",
                               upper_tol="0,2", lower_tol="0,1")
     assert render_target(gold) == "20 +0,2 +0,1"
+
+
+def test_surface_profile_symbol_is_recognised():
+    """Client feedback round 1 names Surface profile as its own type; without
+    the symbol the frame fell back to Flatness."""
+    c = parse_value("⌓ 2 A B", hint="gdt")
+    assert c.char_type == "Surface profile"
+    assert (c.nominal, c.upper_tol, c.lower_tol) == ("0", "2", "0")

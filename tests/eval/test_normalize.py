@@ -146,3 +146,35 @@ def test_containment_can_only_ever_make_a_row_correct_never_break_one():
     assert char_type_equal("Distance", "Distance")
     assert not char_type_equal("Radius", "Diameter")
     assert not char_type_equal("Distance", "STANZGRATSEITE INNEN")
+
+
+def test_angle_labels_map_to_the_parsers_angle_type():
+    """parser now emits Angle (conventions.angle_type). Both words were already
+    in _DIMENSION_WORDS, so this cannot change which gold rows are scored --
+    test_the_synonym_map_never_widens_which_gold_rows_are_scored still pins
+    the size. 'Winkligkeit' is angularity and stays unmapped."""
+    from app.eval.normalize import char_type_equal, canon_char_type
+    assert char_type_equal("Winkel", "Angle")
+    assert char_type_equal("angle", "Angle")
+    assert canon_char_type("Winkligkeit") != "Angle"
+
+
+def test_an_angle_word_never_overrides_another_mapped_word():
+    """angle/winkel are WEAK synonyms: in word containment they count only when
+    no other mapped word is reachable. Otherwise 'Abstand Winkel' (Distance
+    before angle was mapped) would become ambiguous and a row that compared
+    equal would compare unequal, breaking canon_char_type's monotonicity."""
+    from app.eval.normalize import canon_char_type
+    assert canon_char_type("Abstand Winkel") == "Distance"
+    assert canon_char_type("Winkel") == "Angle"
+    assert canon_char_type("Winkel 30°") == "Angle"
+
+
+def test_weak_angle_words_are_monotone_against_every_mapped_word():
+    from app.eval.normalize import CHAR_TYPE_SYNONYMS, canon_char_type
+    weak = ("angle", "winkel")
+    for w in CHAR_TYPE_SYNONYMS:
+        if w in weak:
+            continue
+        for a in weak:
+            assert canon_char_type(f"{w} {a}") == canon_char_type(w), (w, a)

@@ -3,6 +3,7 @@ from typing import Iterable, Optional
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Side, Font
 from app.models import Characteristic, NoteBlock, MarkBlock, TitleField
+from app.pipeline.tolerance_standard import find_standard
 
 HEADERS = [
     ("Pos.", "Pos."),
@@ -81,7 +82,12 @@ def _write_title_block_sheet(ws, fields) -> None:
         cell.font = Font(bold=True)
         cell.alignment = _center
         cell.border = _border
-    for i, f in enumerate(fields, start=2):
+    # Fixed row 2 for the client's report macro: the general-tolerance standard
+    # as printed, empty when none was found -- never a computed value (spec §2.1).
+    ws.cell(2, 1, "General tolerance")
+    ws.cell(2, 2, "Allgemeintoleranz")
+    ws.cell(2, 3, find_standard(fields) or None)
+    for i, f in enumerate(fields, start=3):
         ws.cell(i, 1, f.label_en)
         ws.cell(i, 2, f.label_de)
         ws.cell(i, 3, f.value)
@@ -101,7 +107,7 @@ def write_workbook(rows: Iterable[Characteristic], path: Path,
         _write_marks_sheet(wb.create_sheet("Marks"), marks)
     if notes is not None and notes.notes:
         _write_notes_sheet(wb.create_sheet("Notes"), notes)
-    if title_block:
+    if title_block is not None:
         _write_title_block_sheet(wb.create_sheet("Title Block"), list(title_block))
     path = Path(path)
     wb.save(path)

@@ -211,3 +211,13 @@ def test_the_self_check_admits_every_shape_the_corpus_contains(name, fields,
     """The regression half: enforcing the property must not start rejecting the
     shapes that were already correct."""
     assert render_target(GoldCharacteristic(balloon=1, **fields), hint)
+
+
+def test_targets_verify_against_the_frozen_baseline_parse():
+    """Upper "0" with an empty lower renders as "5 +0". Under the ACTIVE value
+    conventions that parses to lower "0" and would stop round-tripping, which
+    silently changes the training-target set. The target path stays on the
+    frozen BASELINE parse until an adapter is re-trained."""
+    gold = GoldCharacteristic(balloon=1, char_type="Distance", nominal="5",
+                              upper_tol="0", lower_tol="")
+    render_target(gold, hint="")  # must not raise UnrenderableRow

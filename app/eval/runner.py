@@ -981,10 +981,12 @@ def _cmd_score(args):
         # exactly what today's code would have written -- not a re-read, and
         # not comparable as if it were one until a predict run confirms it.
         from app.eval.reapply import reapply_current_code
+        from app.pipeline import conventions as _conv
         from app.pipeline import policy_rules as pr
         dumps = {doc_id: reapply_current_code(d) for doc_id, d in dumps.items()}
         reapplied = {"flag_rules": list(pr.ACTIVE_FLAG_RULES),
                     "drop_rules": list(pr.active_drop_rules()),
+                    "conventions": list(_conv.ACTIVE),
                     "reparsed": True}
         print("NOTE: --reapply-policy is scoring dumps re-parsed and "
               "re-flagged under today's code, not as predicted -- the "

@@ -10,7 +10,8 @@ from app.eval.matching import Cand, match_candidates
 from app.eval.models import (DocScore, GoldDoc, MatchParams, MatchedPair,
                              PredictionDump, ReviewCostWeights)
 from app.eval.normalize import (CHAR_TYPE_SYNONYMS, canon_value,
-                                char_type_equal, values_equal)
+                                char_type_equal, reachable_char_types,
+                                values_equal)
 
 # Same numeric token shape as app/pipeline/parser.py's _NUM (kept local so the
 # eval package never imports pipeline internals that may move under tuning).
@@ -39,7 +40,8 @@ _CONF_EDGES = (0.2, 0.4, 0.6, 0.8)
 _PARSER_CHAR_TYPES = frozenset({
     "Diameter", "Radius", "Flatness", "Distance", "Material", "Note",
     "Theoretical", "Reference", "Position", "Circularity", "Concentricity",
-    "Cylindricity", "Parallelism", "Perpendicularity", "Angularity"})
+    "Cylindricity", "Parallelism", "Perpendicularity", "Angularity",
+    "Surface profile", "Angle"})
 
 
 def _ctype_label(v) -> str:
@@ -71,7 +73,7 @@ def _ctype_label(v) -> str:
     if canon in _PARSER_CHAR_TYPES:
         return canon
     words = {w.strip(".,;:()[]").casefold() for w in text.split()}
-    reachable = {CHAR_TYPE_SYNONYMS[w] for w in words if w in CHAR_TYPE_SYNONYMS}
+    reachable = reachable_char_types(words)
     if not reachable:
         return "unmapped(none)"
     if len(reachable) > 1:
