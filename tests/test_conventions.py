@@ -81,3 +81,23 @@ def test_edge_break_and_single_tolerance_never_both_fire():
         fires_single = "±" not in text and len(signed) == 1 and bool(unsigned)
         fires_edge = "±" not in text and bool(signed) and not unsigned
         assert not (fires_single and fires_edge), text
+
+
+# --- MIN / MAX limits (client rule 2; MAX mirrors it) -------------------------
+
+def test_a_min_dimension_has_lower_zero_and_open_upper():
+    assert _cols(parse_value("5 MIN")) == ("5", "", "0")
+    assert _cols(parse_value("Ø5 min.")) == ("5", "", "0")
+
+
+def test_a_max_dimension_has_upper_zero_and_open_lower():
+    assert _cols(parse_value("5 MAX")) == ("5", "0", "")
+    assert _cols(parse_value("R0,5 MAX")) == ("0,5", "0", "")
+
+
+def test_min_max_leave_a_printed_tolerance_alone():
+    assert _cols(parse_value("5 +0,1 MIN")) == ("5", "0,1", "0")
+
+
+def test_min_inside_a_word_does_not_fire():
+    assert _cols(parse_value("5 MINUTEN")) == ("5", "", "")

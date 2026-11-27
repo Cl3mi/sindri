@@ -80,9 +80,29 @@ def _edge_break(c: Characteristic, body: str) -> None:
     c.lower_tol = b if b.startswith("-") else b.lstrip("+")
 
 
+_MIN_RE = re.compile(r"(?<![A-Za-z])MIN(?![A-Za-z])", re.IGNORECASE)
+_MAX_RE = re.compile(r"(?<![A-Za-z])MAX(?![A-Za-z])", re.IGNORECASE)
+
+
+def _min_limit(c: Characteristic, body: str) -> None:
+    # A MIN dimension is bounded below by its nominal and open above: U-TOL 0,
+    # O-TOL empty (client rule 2, "leave the upper empty").
+    if not c.upper_tol and not c.lower_tol and _MIN_RE.search(body):
+        c.lower_tol = "0"
+
+
+def _max_limit(c: Characteristic, body: str) -> None:
+    # The mirror of MIN, for every characteristic type (radius_max did radii
+    # only). The client stated MIN; MAX is the same convention reflected.
+    if not c.upper_tol and not c.lower_tol and _MAX_RE.search(body):
+        c.upper_tol = "0"
+
+
 RULES: Tuple[Tuple[str, Rule], ...] = (
     ("edge_break", _edge_break),
     ("single_tolerance", _single_tolerance),
+    ("min_limit", _min_limit),
+    ("max_limit", _max_limit),
     ("radius_max", _radius_max),
 )
 _BY_NAME: Dict[str, Rule] = dict(RULES)
@@ -90,7 +110,8 @@ _BY_NAME: Dict[str, Rule] = dict(RULES)
 # FROZEN: what parse_value did before this module existed. Never edit it; a
 # dump without RunConfig.extra["conventions"] was produced by exactly this.
 BASELINE: Tuple[str, ...] = ("radius_max",)
-ACTIVE: Tuple[str, ...] = ("edge_break", "single_tolerance", "radius_max")
+ACTIVE: Tuple[str, ...] = ("edge_break", "single_tolerance", "min_limit",
+                           "max_limit")
 
 
 def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:
