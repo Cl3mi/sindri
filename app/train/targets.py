@@ -28,6 +28,7 @@ parse_value maps to the right fields, which is exactly what the metric rewards.
 # way scoring reads it. Two vocabularies would mean training toward something
 # the metric does not credit.
 from app.eval.normalize import canon_char_type, char_type_equal, values_equal
+from app.pipeline import conventions as conv
 from app.pipeline.parser import parse_value
 
 # char_type -> the prefix the parser needs to re-infer that char_type. The parser
@@ -81,8 +82,10 @@ def _verified(text: str, gold, hint: str) -> str:
         two positive tolerances  "5 +0,3 0,1"  -> parser drops the lower
         negative nominal         "-3"          -> parser copies it into upper
 
-    The first and third are not formatting problems -- there is no text
-    yielding an empty upper beside a set lower. The second was a parser bug
+    The first and third are not formatting problems -- under the frozen
+    BASELINE parse used here there is no text yielding an empty upper beside a
+    set lower (the active conventions can, via "5 -0,1", but targets do not
+    use them). The second was a parser bug
     ("5 +0,3 +0,1" parsed to lower='-+0,1'), fixed 2026-10-07, and now
     round-trips. Enforcing the property here covers every future shape too, at
     one parse per row.
@@ -90,7 +93,11 @@ def _verified(text: str, gold, hint: str) -> str:
     The predicate is exactly score._compare_fields': char_type only when gold
     has one, the three value fields always. Stricter would drop rows the metric
     would have credited; looser would admit targets it will mark wrong."""
-    back = parse_value(text, hint=hint)
+    # The training-target path stays on the frozen parse until an adapter is
+    # re-trained: the value-conventions change was priced on the prediction
+    # path only (spec section 5), and a target set that moves with it would be
+    # an unpriced change.
+    back = parse_value(text, hint=hint, conventions=conv.BASELINE)
     ok = (not gold.char_type
           or char_type_equal(back.char_type, gold.char_type))
     if ok:
