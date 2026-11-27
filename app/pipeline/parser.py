@@ -22,6 +22,7 @@ _GDT_SYMBOLS = {
     "∥": "Parallelism",
     "⊥": "Perpendicularity",
     "∠": "Angularity",
+    "⌓": "Surface profile",
     "⌖": "Position",
 }
 
