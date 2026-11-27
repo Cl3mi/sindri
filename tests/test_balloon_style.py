@@ -70,3 +70,12 @@ def test_module_stays_stdlib_only():
     """place.py is pure geometry and app.eval may import it; no fitz/cv2."""
     src = open(bs.__file__, encoding="utf-8").read()
     assert "fitz" not in src and "cv2" not in src and "numpy" not in src
+
+
+def test_runtime_refuses_to_boot_on_an_invalid_balloon_setting(monkeypatch):
+    """A typo in a deployment setting must fail loudly at boot, not ship odd
+    balloons on the first export (same rule as SINDRI_RETENTION_DAYS)."""
+    from app.batch.runtime import Runtime
+    monkeypatch.setenv("SINDRI_BALLOON_CIRCLE_PT", "thick")
+    with pytest.raises(bs.BalloonStyleError):
+        Runtime.from_env(lambda *a, **k: None, lambda *a, **k: None)

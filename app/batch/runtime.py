@@ -12,6 +12,7 @@ from app.batch.repo import Repo, UnknownDocument
 from app.batch.uploads import MIB, Uploads
 from app.batch.worker import Worker
 from app.review.store import ReviewStore
+from app.pipeline.balloon_style import settings as _balloon_settings
 
 log = logging.getLogger(__name__)
 
@@ -132,6 +133,9 @@ class Runtime:
 
     @classmethod
     def from_env(cls, extract_fn, header_fn) -> "Runtime":
+        # Balloon style is a deployment setting: validate it at boot so a typo
+        # fails here, not on the first export (app/pipeline/balloon_style.py).
+        _balloon_settings()
         data = Path(os.environ.get("SINDRI_DATA_DIR") or "/data")
         reviews = Path(os.environ.get("SINDRI_REVIEW_DIR") or data / "reviews")
         # A malformed or negative value fails the boot loudly rather than
