@@ -111,7 +111,7 @@ def test_a_large_sheet_reserves_the_scaled_radius():
     # spot is accepted and the drawn balloon would sit on the upper callout.
     upper = _char((500.0, 420.0, 560.0, 440.0), pos=1)
     lower = _char((500.0, 500.0, 560.0, 520.0), pos=2)
-    assert 37.5 < 44.7 < r_px
+    assert BASELINE_STYLE.radius_pt * 300 / 72.0 < math.hypot(40, 20) < r_px
     place_balloons([upper, lower], dpi=300, offset=40, short_side_pt=a1)
     for c in (upper, lower):
         for o in (upper, lower):
