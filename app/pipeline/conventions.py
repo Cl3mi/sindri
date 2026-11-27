@@ -124,7 +124,9 @@ def _angle_type(c: Characteristic, body: str) -> None:
 def _surface_profile(c: Characteristic, text: str) -> None:
     # Client feedback round 1 names Surface profile as its own type. A rule and
     # not a _GDT_SYMBOLS entry so BASELINE still reproduces the old parser, which
-    # typed the frame Flatness by default.
+    # typed the frame Flatness by default. Order: this runs after _gdt_type and
+    # overrides any symbol it already recognised (a stacked "⊕ … ⌓" becomes
+    # Surface profile). Rare; the per-rule pricing in reparse-check counts it.
     if "⌓" in text:
         c.char_type = SURFACE_PROFILE
 
