@@ -171,6 +171,7 @@ _BASELINE_CASES = [
     ('(12)', '', ('Reference', '12', '', '')),
     ('5 +0,1 MIN', '', ('Distance', '5', '0,1', '')),
     ('⏥ 0,05', 'gdt', ('Flatness', '0', '0,05', '0')),
+    ('⌓ 2 A B', 'gdt', ('Flatness', '0', '2', '0')),
     ('⌖ Ø0,1 A B', 'gdt', ('Position', '0', '0,1', '0')),
     ('Ø0,1 A', 'gdt', ('Position', '0', '0,1', '0')),
     ('Werkstoff 1.4301', 'material', ('Material', 'Werkstoff 1.4301', '', '')),
@@ -191,3 +192,13 @@ def test_baseline_reproduces_the_old_parser_on_representative_shapes(
     depend on BASELINE reproducing it exactly."""
     c = parse_value(text, hint, conventions=conv.BASELINE)
     assert (c.char_type, c.nominal, c.upper_tol, c.lower_tol) == expected
+
+
+def test_surface_profile_is_a_gdt_path_rule_only():
+    """BASELINE must reproduce the old parser, which did not know the symbol;
+    the rule runs only on the GD&T path and never on a plain dimension."""
+    assert parse_value("⌓ 2 A B", "gdt", conventions=()).char_type == "Flatness"
+    assert parse_value("⌓ 2 A B", "gdt").char_type == conv.SURFACE_PROFILE
+    # a dimension-path read must never run a GD&T rule
+    assert parse_value("5 ⌓", conventions=("surface_profile",)).char_type == "Distance"
+    assert parse_value("⏥ 0,05", "gdt", conventions=("max_limit",)).char_type == "Flatness"

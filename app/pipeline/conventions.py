@@ -22,6 +22,11 @@ _NUM_RE = re.compile(r"[+\-±]?\d+(?:[.,]\d+)?")
 
 Rule = Callable[[Characteristic, str], None]
 
+# Closed char_type names the rules emit; the scorer, the review UI and their
+# drift tests import these instead of repeating the strings.
+ANGLE = "Angle"
+SURFACE_PROFILE = "Surface profile"
+
 
 def _norm(tok: str) -> str:
     """Period decimal -> comma, as parser._norm."""
@@ -110,7 +115,15 @@ def _angle_type(c: Characteristic, body: str) -> None:
     if _CHAMFER_RE.search(body):
         return
     if "°" in body and c.char_type == "Distance":
-        c.char_type = "Angle"
+        c.char_type = ANGLE
+
+
+def _surface_profile(c: Characteristic, text: str) -> None:
+    # Client feedback round 1 names Surface profile as its own type. A rule and
+    # not a _GDT_SYMBOLS entry so BASELINE still reproduces the old parser, which
+    # typed the frame Flatness by default.
+    if "⌓" in text:
+        c.char_type = SURFACE_PROFILE
 
 
 RULES: Tuple[Tuple[str, Rule], ...] = (
@@ -121,22 +134,31 @@ RULES: Tuple[Tuple[str, Rule], ...] = (
     ("max_limit", _max_limit),
     ("radius_max", _radius_max),
 )
-_BY_NAME: Dict[str, Rule] = dict(RULES)
+# GD&T-path rules, a separate ordered tuple: a GD&T rule must never run on a
+# plain dimension and a dimension rule never on a GD&T frame.
+GDT_RULES: Tuple[Tuple[str, Rule], ...] = (
+    ("surface_profile", _surface_profile),
+)
+_ALL_NAMES = {n for n, _ in RULES} | {n for n, _ in GDT_RULES}
 
 # FROZEN: what parse_value did before this module existed. Never edit it; a
 # dump without RunConfig.extra["conventions"] was produced by exactly this.
 BASELINE: Tuple[str, ...] = ("radius_max",)
 ACTIVE: Tuple[str, ...] = ("angle_type", "edge_break", "single_tolerance",
-                           "min_limit", "max_limit")
+                           "min_limit", "max_limit", "surface_profile")
 
 
-def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:
-    """Run the named rules in RULES order (the order is the contract, not the
-    order of `names`)."""
+def apply(c: Characteristic, body: str, names: Sequence[str],
+          path: str = "dimension") -> None:
+    """Run the named rules of `path` ("dimension" or "gdt") in tuple order (the
+    order is the contract, not the order of `names`). Names are validated
+    against both paths together, so a typo is refused whichever path runs."""
     names = tuple(names)  # a generator would be spent by the check below
-    unknown = sorted(set(names) - set(_BY_NAME))
+    unknown = sorted(set(names) - _ALL_NAMES)
     if unknown:
         raise ValueError(f"unknown convention rule(s): {unknown}")
-    for name, fn in RULES:
+    if path not in ("dimension", "gdt"):
+        raise ValueError(f"unknown convention path: {path!r}")
+    for name, fn in (RULES if path == "dimension" else GDT_RULES):
         if name in names:
             fn(c, body)

@@ -22,7 +22,6 @@ _GDT_SYMBOLS = {
     "∥": "Parallelism",
     "⊥": "Perpendicularity",
     "∠": "Angularity",
-    "⌓": "Surface profile",
     "⌖": "Position",
 }
 
@@ -98,6 +97,8 @@ def parse_value(raw: str, hint: str = "", conventions=None) -> Characteristic:
         c.nominal = "0"
         c.upper_tol = _norm(_strip_sign(nums[0])) if nums else ""
         c.lower_tol = "0"
+        _conv.apply(c, text, _conv.ACTIVE if conventions is None else conventions,
+                    path="gdt")
         return c
 
     # --- classify by leading symbol ---
