@@ -43,6 +43,8 @@ def test_no_active_rules_leaves_run_config_as_it_was(monkeypatch):
     monkeypatch.setattr(pr, "ACTIVE_FLAG_RULES", ())
     monkeypatch.setattr(pr, "ACTIVE_DROP_STAGES", ())
     monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "0")   # the detect filter is on by default
+    from app.pipeline import conventions as conv
+    monkeypatch.setattr(conv, "ACTIVE", conv.BASELINE)
     assert active_review_policy() == {"review_low_conf": 0.8}
 
 
@@ -127,3 +129,13 @@ def test_stage_two_drops_become_suggestions_and_stage_one_drops_vanish():
 
 def test_apply_active_policy_still_returns_only_the_kept_rows():
     assert _apply_active_policy([_dim(confidence=0.9)]) == []
+
+
+def test_run_config_records_the_conventions(monkeypatch):
+    """A dump made with the new column rules must never be mistaken for one
+    made without them (_reusable_dump compares the whole RunConfig)."""
+    from app.pipeline import conventions as conv
+    pol = active_review_policy()
+    assert pol["conventions"] == list(conv.ACTIVE)
+    monkeypatch.setattr(conv, "ACTIVE", conv.BASELINE)
+    assert "conventions" not in active_review_policy()

@@ -55,6 +55,11 @@ def active_review_policy() -> dict:
     from app.pipeline.extract import drop_plain_rectangles_enabled
     if drop_plain_rectangles_enabled():
         out["detect_filters"] = ["plain_rect"]
+    # Value conventions (conventions.py), recorded against the FROZEN baseline
+    # like the crop knobs: every dump without this key was parsed by BASELINE.
+    from app.pipeline import conventions as conv
+    if tuple(conv.ACTIVE) != tuple(conv.BASELINE):
+        out["conventions"] = list(conv.ACTIVE)
     return out
 
 
