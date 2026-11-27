@@ -120,9 +120,13 @@ conventions differ". Re-parse old dumps with their own conventions
 make a resolved label ambiguous). The export names the general-tolerance
 standard in Title Block row 2, never a computed value. Price: 0 breaks on any
 split; dev −0.20, test +1.91 (n.s.), and test precision 0.958 → 0.929 from ONE
-MIN-row misread that `no_tolerance` had been catching by accident. Follow-up
-flag `limit_filled` is registered, not built
-(`2026-11-27-limit-flag-registration.md`). **The Bash tool's processes cannot
+MIN-row misread that `no_tolerance` had been catching by accident. **The
+follow-up flag `limit_filled` is ACTIVE** (it keeps MIN/MAX-filled rows in
+review). It undoes that damage: escaped 11→6 / 7→6 / 2→1, and test is back to
+precision 0.958. It was **kept by operator override**: it failed its registered
+"6 of 6 weightings" clause, which penalises any flag that returns correct rows to
+review, so do not register that clause for a flag arm again
+(`2026-11-27-limit-flag-registration.md`, Result). **The Bash tool's processes cannot
 see the client-data root** (and have a private /tmp), so runner commands on
 real data are the operator's: give them ONE script in a git-ignored folder
 inside the worktree and read the counts-only outputs it leaves there.

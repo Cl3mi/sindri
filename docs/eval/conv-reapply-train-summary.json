@@ -1,0 +1,760 @@
+{
+ "kind": "run-summary-digest",
+ "run": "conv-reapply-train",
+ "split": "train",
+ "splits_hash": "6d174d5e4f1b9228",
+ "n_docs": 49,
+ "n_gold": 1207,
+ "n_pred": 1229,
+ "mean_review_cost": 120.3061224489796,
+ "micro_recall": 0.6396023198011599,
+ "micro_precision": 0.628152969894223,
+ "escaped_rate": 0.009113504556752278,
+ "taxonomy": {
+  "correct": 185,
+  "flagged_correct": 176,
+  "flagged_error": 400,
+  "missed": 435,
+  "false_detection": 457,
+  "escaped_error": 11
+ },
+ "auto_accept": {
+  "n_auto": 196,
+  "correct": 185,
+  "escaped": 11,
+  "precision": 0.9439,
+  "rate": 0.1533,
+  "false_unflagged": 20,
+  "false_unflagged_not_measured": 0,
+  "n_delivered": 216,
+  "delivered_precision": 0.8565
+ },
+ "reapplied_policy": {
+  "flag_rules": [
+   "nondim_kind",
+   "no_tolerance"
+  ],
+  "drop_rules": [
+   "contained_duplicate",
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster"
+  ],
+  "conventions": [
+   "angle_type",
+   "edge_break",
+   "single_tolerance",
+   "min_limit",
+   "max_limit",
+   "surface_profile"
+  ],
+  "reparsed": true
+ },
+ "error_causes": {
+  "misread": 326,
+  "misparse": 85
+ },
+ "error_cause_crosstab": {
+  "misread": {
+   "total": 326,
+   "misplaced": 129,
+   "on_target": 197,
+   "escaped": 7,
+   "flagged": 319
+  },
+  "misparse": {
+   "total": 85,
+   "misplaced": 10,
+   "on_target": 75,
+   "escaped": 4,
+   "flagged": 81
+  }
+ },
+ "misplaced_matches": 151,
+ "field_failures": {
+  "field:nominal": 307,
+  "field:char_type": 233,
+  "field:upper_tol": 320,
+  "field:lower_tol": 326
+ },
+ "field_failure_signatures": {
+  "fields:nominal": 30,
+  "fields:char_type+nominal": 20,
+  "fields:char_type+nominal+upper_tol+lower_tol": 164,
+  "fields:char_type+nominal+upper_tol": 9,
+  "fields:upper_tol+lower_tol": 60,
+  "fields:nominal+upper_tol+lower_tol": 67,
+  "fields:char_type+upper_tol+lower_tol": 7,
+  "fields:lower_tol": 10,
+  "fields:nominal+lower_tol": 4,
+  "fields:char_type": 13,
+  "fields:upper_tol": 6,
+  "fields:char_type+nominal+lower_tol": 12,
+  "fields:char_type+lower_tol": 2,
+  "fields:char_type+upper_tol": 6,
+  "fields:nominal+upper_tol": 1
+ },
+ "field_failure_modes": {
+  "wrong:nominal": 275,
+  "wrong:char_type": 233,
+  "spurious:upper_tol": 19,
+  "spurious:lower_tol": 15,
+  "missing:upper_tol": 208,
+  "missing:lower_tol": 214,
+  "missing:nominal": 22,
+  "wrong:lower_tol": 97,
+  "wrong:upper_tol": 93,
+  "spurious:nominal": 10
+ },
+ "field_failure_modes_not_measured": 0,
+ "char_type_confusion": {
+  "chartype:unmapped(Radius)->Distance": 3,
+  "chartype:Angle->Distance": 7,
+  "chartype:Diameter->Distance": 7,
+  "chartype:Radius->Theoretical": 6,
+  "chartype:unmapped(Parallelism)->Theoretical": 2,
+  "chartype:unmapped(Flatness)->Note": 3,
+  "chartype:Flatness->Theoretical": 3,
+  "chartype:unmapped(Flatness)->Distance": 4,
+  "chartype:Distance->Note": 16,
+  "chartype:Flatness->Distance": 3,
+  "chartype:Distance->Theoretical": 12,
+  "chartype:Radius->Distance": 7,
+  "chartype:Diameter->Note": 8,
+  "chartype:Radius->Note": 3,
+  "chartype:unmapped(Parallelism)->Distance": 11,
+  "chartype:Diameter->Theoretical": 2,
+  "chartype:unmapped(Parallelism)->Flatness": 8,
+  "chartype:unmapped(Radius)->Diameter": 1,
+  "chartype:Distance->Radius": 17,
+  "chartype:unmapped(Parallelism)->Note": 2,
+  "chartype:unmapped(Distance)->Theoretical": 3,
+  "chartype:Angle->Theoretical": 4,
+  "chartype:Angle->Diameter": 3,
+  "chartype:unmapped(none)->Distance": 2,
+  "chartype:Distance->Position": 9,
+  "chartype:Angle->Note": 4,
+  "chartype:Angle->Position": 2,
+  "chartype:Radius->Diameter": 1,
+  "chartype:unmapped(Material)->Radius": 1,
+  "chartype:unmapped(Diameter)->Note": 1,
+  "chartype:Radius->Position": 1,
+  "chartype:unmapped(Diameter)->Flatness": 1,
+  "chartype:Distance->Flatness": 9,
+  "chartype:Distance->Diameter": 14,
+  "chartype:Angle->Flatness": 1,
+  "chartype:Angle->Radius": 1,
+  "chartype:unmapped(Distance)->Diameter": 2,
+  "chartype:unmapped(Distance)->Note": 4,
+  "chartype:Distance->Angle": 1,
+  "chartype:Diameter->Position": 2,
+  "chartype:unmapped(Radius)->Note": 2,
+  "chartype:unmapped(Distance)->Position": 1,
+  "chartype:unmapped(Radius)->Position": 1,
+  "chartype:unmapped(Radius)->Theoretical": 1,
+  "chartype:unmapped(Flatness)->Diameter": 5,
+  "chartype:unmapped(Parallelism)->Radius": 1,
+  "chartype:unmapped(Flatness)->Position": 1,
+  "chartype:Diameter->Perpendicularity": 1,
+  "chartype:Diameter->Angle": 2,
+  "chartype:unmapped(Flatness)->Angularity": 1,
+  "chartype:unmapped(Material)->Distance": 3,
+  "chartype:unmapped(none)->Angle": 1,
+  "chartype:Diameter->Flatness": 1,
+  "chartype:Distance->Angularity": 2,
+  "chartype:unmapped(Angle)->Diameter": 1,
+  "chartype:unmapped(Parallelism)->Position": 1,
+  "chartype:unmapped(none)->Position": 2,
+  "chartype:unmapped(Position)->Theoretical": 1,
+  "chartype:unmapped(none)->Theoretical": 1,
+  "chartype:unmapped(Diameter)->Distance": 1,
+  "chartype:unmapped(Angle)->Distance": 1,
+  "chartype:unmapped(Angle)->Note": 1,
+  "chartype:unmapped(none)->Radius": 1,
+  "chartype:unmapped(Material)->Theoretical": 1,
+  "chartype:Diameter->Material": 1,
+  "chartype:unmapped(Material)->Note": 1,
+  "chartype:unmapped(none)->Flatness": 2,
+  "chartype:unmapped(Position)->Flatness": 1,
+  "chartype:unmapped(Position)->Note": 2,
+  "chartype:Radius->Perpendicularity": 1
+ },
+ "char_type_confusion_not_measured": 0,
+ "confidence_by_taxonomy": {
+  ">=0.8": {
+   "correct": 185,
+   "flagged_correct": 173,
+   "flagged_error": 325,
+   "escaped_error": 11
+  },
+  "0.6-0.8": {
+   "flagged_error": 56,
+   "flagged_correct": 3
+  },
+  "<0.2": {
+   "flagged_error": 12
+  },
+  "0.4-0.6": {
+   "flagged_error": 5
+  },
+  "0.2-0.4": {
+   "flagged_error": 2
+  }
+ },
+ "confidence_not_measured": 0,
+ "dropped_tolerances": {
+  "rows": 227,
+  "not_measured": 0,
+  "docs": [
+   {
+    "doc": "af82ed91",
+    "rows": 18,
+    "distinct": 5
+   },
+   {
+    "doc": "e05e850a",
+    "rows": 17,
+    "distinct": 8
+   },
+   {
+    "doc": "8c9cd572",
+    "rows": 16,
+    "distinct": 6
+   },
+   {
+    "doc": "1ab7f938",
+    "rows": 13,
+    "distinct": 6
+   },
+   {
+    "doc": "dec10d4e",
+    "rows": 12,
+    "distinct": 6
+   },
+   {
+    "doc": "a1ef1967",
+    "rows": 12,
+    "distinct": 4
+   },
+   {
+    "doc": "c1014cf4",
+    "rows": 12,
+    "distinct": 6
+   },
+   {
+    "doc": "4b954d80",
+    "rows": 10,
+    "distinct": 6
+   },
+   {
+    "doc": "62f9a390",
+    "rows": 9,
+    "distinct": 5
+   },
+   {
+    "doc": "73ad9d23",
+    "rows": 9,
+    "distinct": 3
+   },
+   {
+    "doc": "7508ef41",
+    "rows": 7,
+    "distinct": 2
+   },
+   {
+    "doc": "8a285323",
+    "rows": 7,
+    "distinct": 4
+   },
+   {
+    "doc": "82c75bcf",
+    "rows": 7,
+    "distinct": 5
+   },
+   {
+    "doc": "b5a86e35",
+    "rows": 6,
+    "distinct": 4
+   },
+   {
+    "doc": "e0504ab7",
+    "rows": 6,
+    "distinct": 4
+   },
+   {
+    "doc": "a20d1e5a",
+    "rows": 5,
+    "distinct": 3
+   },
+   {
+    "doc": "5572722c",
+    "rows": 5,
+    "distinct": 4
+   },
+   {
+    "doc": "ea84b517",
+    "rows": 5,
+    "distinct": 2
+   },
+   {
+    "doc": "acc41867",
+    "rows": 4,
+    "distinct": 3
+   },
+   {
+    "doc": "58d8ac1f",
+    "rows": 4,
+    "distinct": 2
+   },
+   {
+    "doc": "6a95ec1a",
+    "rows": 4,
+    "distinct": 4
+   },
+   {
+    "doc": "fb1ff9fa",
+    "rows": 4,
+    "distinct": 4
+   },
+   {
+    "doc": "ff47f7d3",
+    "rows": 3,
+    "distinct": 2
+   },
+   {
+    "doc": "9a51ce73",
+    "rows": 3,
+    "distinct": 3
+   },
+   {
+    "doc": "2b639e1d",
+    "rows": 3,
+    "distinct": 3
+   },
+   {
+    "doc": "9a3e803e",
+    "rows": 3,
+    "distinct": 3
+   },
+   {
+    "doc": "d787db3c",
+    "rows": 3,
+    "distinct": 2
+   },
+   {
+    "doc": "6d490e85",
+    "rows": 3,
+    "distinct": 3
+   },
+   {
+    "doc": "a64c232b",
+    "rows": 3,
+    "distinct": 3
+   },
+   {
+    "doc": "6e4eb003",
+    "rows": 3,
+    "distinct": 2
+   },
+   {
+    "doc": "a36c43ba",
+    "rows": 2,
+    "distinct": 2
+   },
+   {
+    "doc": "e0a56d89",
+    "rows": 2,
+    "distinct": 2
+   },
+   {
+    "doc": "325f231b",
+    "rows": 2,
+    "distinct": 2
+   },
+   {
+    "doc": "7c68a681",
+    "rows": 2,
+    "distinct": 1
+   },
+   {
+    "doc": "36a740b7",
+    "rows": 1,
+    "distinct": 1
+   },
+   {
+    "doc": "86f81b65",
+    "rows": 1,
+    "distinct": 1
+   },
+   {
+    "doc": "21ad99e3",
+    "rows": 1,
+    "distinct": 1
+   }
+  ]
+ },
+ "clamped_docs": [],
+ "clamped_vs_unclamped": {
+  "clamped": {
+   "n": 0,
+   "macro_mean_recall": null,
+   "mean_review_cost": null,
+   "missed_isolated": 0
+  },
+  "unclamped": {
+   "n": 49,
+   "macro_mean_recall": 0.622,
+   "mean_review_cost": 120.31,
+   "missed_isolated": 204
+  },
+  "unknown_dpi": {
+   "n": 0,
+   "macro_mean_recall": null,
+   "mean_review_cost": null,
+   "missed_isolated": 0
+  }
+ },
+ "pred_kinds": {
+  "dimension": 835,
+  "surface": 38,
+  "note": 120,
+  "theoretical": 111,
+  "gdt": 120,
+  "material": 5
+ },
+ "false_detections_by_kind": {
+  "theoretical": 75,
+  "dimension": 230,
+  "surface": 20,
+  "note": 73,
+  "gdt": 55,
+  "material": 4
+ },
+ "matched_by_pred_kind": {
+  "dimension": 605,
+  "theoretical": 36,
+  "surface": 18,
+  "note": 47,
+  "gdt": 65,
+  "material": 1
+ },
+ "frame_mismatch": {
+  "n_docs_affected": 0,
+  "n_docs_frames_agree": 49,
+  "n_docs_not_measured": 0,
+  "max_frac": 0.0,
+  "micro_recall_frames_agree": 0.6396,
+  "micro_recall_frames_differ": null,
+  "docs": []
+ },
+ "missed_diagnosis": {
+  "contended": 189,
+  "isolated": 204,
+  "unlocated": 42
+ },
+ "false_diagnosis": {
+  "categories": {
+   "near_matched_gold": 250,
+   "same_value_as_matched": 25,
+   "inside_matched": 25,
+   "far_numeric": 144,
+   "empty_read": 8,
+   "far_other": 5
+  },
+  "by_kind": {
+   "theoretical": {
+    "near_matched_gold": 45,
+    "same_value_as_matched": 2,
+    "far_numeric": 25,
+    "inside_matched": 3
+   },
+   "dimension": {
+    "same_value_as_matched": 8,
+    "inside_matched": 16,
+    "far_numeric": 80,
+    "near_matched_gold": 118,
+    "empty_read": 4,
+    "far_other": 4
+   },
+   "surface": {
+    "near_matched_gold": 10,
+    "inside_matched": 2,
+    "far_numeric": 7,
+    "far_other": 1
+   },
+   "note": {
+    "empty_read": 2,
+    "far_numeric": 10,
+    "near_matched_gold": 56,
+    "same_value_as_matched": 3,
+    "inside_matched": 2
+   },
+   "gdt": {
+    "near_matched_gold": 18,
+    "inside_matched": 2,
+    "far_numeric": 22,
+    "same_value_as_matched": 12,
+    "empty_read": 1
+   },
+   "material": {
+    "near_matched_gold": 3,
+    "empty_read": 1
+   }
+  },
+  "total": 457,
+  "not_measured_docs": 0
+ },
+ "gold_coverage": {
+  "not_measured": 0,
+  "unlocated_gold": 50,
+  "carried_by_value": 8
+ },
+ "read_accuracy_by_crop_height": {
+  "buckets": [
+   {
+    "range": "<28",
+    "n": 6,
+    "field_acc": 0.0,
+    "kinds": {
+     "dimension": 5,
+     "theoretical": 1
+    }
+   },
+   {
+    "range": "28-40",
+    "n": 20,
+    "field_acc": 0.4,
+    "kinds": {
+     "dimension": 17,
+     "note": 1,
+     "surface": 2
+    }
+   },
+   {
+    "range": "40-80",
+    "n": 272,
+    "field_acc": 0.5625,
+    "kinds": {
+     "dimension": 235,
+     "gdt": 19,
+     "note": 9,
+     "surface": 7,
+     "theoretical": 2
+    }
+   },
+   {
+    "range": "80-120",
+    "n": 151,
+    "field_acc": 0.2119,
+    "kinds": {
+     "dimension": 67,
+     "gdt": 29,
+     "material": 1,
+     "note": 23,
+     "surface": 9,
+     "theoretical": 22
+    }
+   },
+   {
+    "range": "120-200",
+    "n": 189,
+    "field_acc": 0.455,
+    "kinds": {
+     "dimension": 162,
+     "gdt": 11,
+     "note": 10,
+     "theoretical": 6
+    }
+   },
+   {
+    "range": ">=200",
+    "n": 134,
+    "field_acc": 0.6119,
+    "kinds": {
+     "dimension": 119,
+     "gdt": 6,
+     "note": 4,
+     "theoretical": 5
+    }
+   }
+  ],
+  "not_measured": 0
+ },
+ "read_accuracy_by_kind": {
+  "kinds": [
+   {
+    "kind": "dimension",
+    "n": 605,
+    "field_acc": 0.5785,
+    "escaped_error": 11,
+    "wrong_fields": {
+     "fields:nominal": 30,
+     "fields:char_type+nominal": 10,
+     "fields:char_type+nominal+upper_tol+lower_tol": 62,
+     "fields:char_type+nominal+upper_tol": 3,
+     "fields:upper_tol+lower_tol": 59,
+     "fields:nominal+upper_tol+lower_tol": 65,
+     "fields:lower_tol": 10,
+     "fields:nominal+lower_tol": 4,
+     "fields:char_type+upper_tol+lower_tol": 6,
+     "fields:char_type+nominal+lower_tol": 1,
+     "fields:char_type+lower_tol": 1,
+     "fields:char_type": 3,
+     "fields:nominal+upper_tol": 1
+    },
+    "char_type_only_confusion": {
+     "chartype:unmapped(Distance)->Diameter": 1,
+     "chartype:Angle->Distance": 1,
+     "chartype:Distance->Diameter": 1
+    }
+   },
+   {
+    "kind": "gdt",
+    "n": 65,
+    "field_acc": 0.1692,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type": 10,
+     "fields:upper_tol": 6,
+     "fields:char_type+nominal+upper_tol+lower_tol": 27,
+     "fields:char_type+nominal+upper_tol": 3,
+     "fields:char_type+upper_tol": 6,
+     "fields:char_type+nominal+lower_tol": 2
+    },
+    "char_type_only_confusion": {
+     "chartype:unmapped(Parallelism)->Flatness": 7,
+     "chartype:unmapped(Parallelism)->Position": 1,
+     "chartype:unmapped(none)->Position": 1,
+     "chartype:unmapped(none)->Flatness": 1
+    }
+   },
+   {
+    "kind": "note",
+    "n": 47,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 32,
+     "fields:char_type+nominal": 5,
+     "fields:char_type+nominal+lower_tol": 8,
+     "fields:char_type+nominal+upper_tol": 2
+    },
+    "char_type_only_confusion": {}
+   },
+   {
+    "kind": "theoretical",
+    "n": 36,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 29,
+     "fields:char_type+upper_tol+lower_tol": 1,
+     "fields:char_type+nominal": 3,
+     "fields:char_type+lower_tol": 1,
+     "fields:char_type+nominal+lower_tol": 1,
+     "fields:char_type+nominal+upper_tol": 1
+    },
+    "char_type_only_confusion": {}
+   },
+   {
+    "kind": "surface",
+    "n": 18,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal": 2,
+     "fields:char_type+nominal+upper_tol+lower_tol": 13,
+     "fields:nominal+upper_tol+lower_tol": 2,
+     "fields:upper_tol+lower_tol": 1
+    },
+    "char_type_only_confusion": {}
+   },
+   {
+    "kind": "material",
+    "n": 1,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 1
+    },
+    "char_type_only_confusion": {}
+   }
+  ],
+  "not_measured": 0
+ },
+ "config": {
+  "model_id": "Qwen/Qwen2.5-VL-72B-Instruct-AWQ",
+  "dpi": 300,
+  "git_sha": "unknown",
+  "prompt_sha256": "aa7659f1929184ea",
+  "extra": {
+   "tile": 1024,
+   "tile_overlap": 0.15,
+   "merge_x_tol": 20,
+   "merge_y_gap": 20,
+   "merge_max_lines": 2,
+   "read_prompt": "base",
+   "detect_prompt": "base"
+  }
+ },
+ "weights": {
+  "miss": 10.0,
+  "escaped": 5.0,
+  "false": 2.0,
+  "flag": 1.0
+ },
+ "match_params": {
+  "max_geo_frac": 0.1,
+  "value_bonus": 0.35,
+  "misplaced_frac": 0.04,
+  "mode": "geometry",
+  "value_sim_min": 0.6,
+  "score_kinds": [
+   "dimension"
+  ],
+  "reconcile_frames": "none",
+  "assignment": "greedy"
+ },
+ "worst_docs": [
+  {
+   "doc": "1ab7f938",
+   "review_cost": 419.0
+  },
+  {
+   "doc": "acc41867",
+   "review_cost": 391.0
+  },
+  {
+   "doc": "fb1ff9fa",
+   "review_cost": 357.0
+  },
+  {
+   "doc": "af82ed91",
+   "review_cost": 291.0
+  },
+  {
+   "doc": "325f231b",
+   "review_cost": 264.0
+  },
+  {
+   "doc": "ff47f7d3",
+   "review_cost": 210.0
+  },
+  {
+   "doc": "62f9a390",
+   "review_cost": 210.0
+  },
+  {
+   "doc": "e05e850a",
+   "review_cost": 206.0
+  },
+  {
+   "doc": "c1014cf4",
+   "review_cost": 195.0
+  },
+  {
+   "doc": "a20d1e5a",
+   "review_cost": 182.0
+  }
+ ]
+}

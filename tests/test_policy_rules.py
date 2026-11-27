@@ -220,8 +220,10 @@ def test_active_sets_are_exactly_what_the_result_docs_kept():
     """docs/plans/2026-09-25-policy-arms-result.md kept the flags and the first
     drop stage; docs/plans/2026-10-06-phantom-drops-result.md kept the second.
     Each passed its registered rule on train, dev and test. Change a result doc
-    and this together, or not at all."""
-    assert pr.ACTIVE_FLAG_RULES == ("nondim_kind", "no_tolerance")
+    and this together, or not at all. limit_filled is decided by
+    docs/plans/2026-11-27-limit-flag-registration.md."""
+    assert pr.ACTIVE_FLAG_RULES == ("nondim_kind", "no_tolerance",
+                                    "limit_filled")
     assert pr.ACTIVE_DROP_STAGES == (
         ("contained_duplicate",),
         ("conf_below_099", "material_kind", "tight_cluster"),
@@ -347,3 +349,32 @@ def test_split_drop_stages_keeps_what_apply_keeps_and_names_each_stage():
     assert [[c.pos for c in s] for s in dropped] == [[2], [3]]
     assert [c.pos for c in pr.apply_drop_stages([outer, inner, low],
                                                 pr.ACTIVE_DROP_STAGES)] == [1]
+
+
+# --- limit_filled (2026-11-27, docs/plans/2026-11-27-limit-flag-registration.md)
+
+def test_limit_filled_flags_what_min_and_max_limit_write():
+    """min_limit/max_limit fill one column with 0, which defeats no_tolerance;
+    on a misread MIN row that flag was the only thing holding it in review
+    (value-conventions result, 3/1/1 new silent errors)."""
+    from app.pipeline.parser import parse_value
+    for text in ("5 MIN", "Ø5 min.", "5 MAX", "R0,5 MAX"):
+        c = parse_value(text)
+        c.kind = "dimension"
+        assert pr.FLAG_RULES["limit_filled"](c), text
+
+
+def test_limit_filled_leaves_toleranced_and_plain_rows_alone():
+    from app.pipeline.parser import parse_value
+    for text in ("5 +0,1 MIN", "5 ±0,1", "5", "5 -0,1", "5 MINUTEN"):
+        c = parse_value(text)
+        c.kind = "dimension"
+        assert not pr.FLAG_RULES["limit_filled"](c), text
+    c = parse_value("5 MIN")
+    c.kind = "gdt"
+    assert not pr.FLAG_RULES["limit_filled"](c)
+
+
+def test_limit_filled_is_active_and_explained():
+    assert "limit_filled" in pr.ACTIVE_FLAG_RULES
+    assert "limit_filled" in pr.FLAG_REASONS
