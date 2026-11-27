@@ -285,7 +285,8 @@ def test_export_carries_the_title_block(sample_pdf, monkeypatch, tmp_path):
     out = tmp_path / "got.xlsx"
     out.write_bytes(client.get(f"/api/documents/{sid}/export/xlsx").content)
     wb = load_workbook(out)
-    assert wb["Title Block"].cell(2, 3).value == "1/1"
+    # Row 2 is the fixed general-tolerance row; title fields start at row 3.
+    assert wb["Title Block"].cell(3, 3).value == "1/1"
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "pdf"])
