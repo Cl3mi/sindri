@@ -35,7 +35,36 @@ def _radius_max(c: Characteristic, body: str) -> None:
         c.upper_tol = "0"
 
 
+def _split(body: str) -> Tuple[List[str], List[str]]:
+    """Signed ("+x"/"-x") and unsigned numeric tokens. A "±x" token counts as
+    unsigned here; the rules below never fire on a symmetric read anyway."""
+    nums = _NUM_RE.findall(body)
+    signed = [n for n in nums if n[0] in "+-"]
+    unsigned = [n for n in nums if n[0] not in "+-"]
+    return signed, unsigned
+
+
+def _place_one(c: Characteristic, tok: str) -> None:
+    """One printed tolerance: it goes to the column its sign names and the
+    other column is 0 (client rule 1)."""
+    t = _norm(tok)
+    if t.startswith("-"):
+        c.upper_tol, c.lower_tol = "0", t
+    else:
+        c.upper_tol, c.lower_tol = t.lstrip("+"), "0"
+
+
+def _single_tolerance(c: Characteristic, body: str) -> None:
+    # Fires only WITH a printed nominal; the nominal-less shape is edge_break,
+    # so the two can never both fire.
+    signed, unsigned = _split(body)
+    if "±" in body or len(signed) != 1 or not unsigned:
+        return
+    _place_one(c, signed[0])
+
+
 RULES: Tuple[Tuple[str, Rule], ...] = (
+    ("single_tolerance", _single_tolerance),
     ("radius_max", _radius_max),
 )
 _BY_NAME: Dict[str, Rule] = dict(RULES)
@@ -43,7 +72,7 @@ _BY_NAME: Dict[str, Rule] = dict(RULES)
 # FROZEN: what parse_value did before this module existed. Never edit it; a
 # dump without RunConfig.extra["conventions"] was produced by exactly this.
 BASELINE: Tuple[str, ...] = ("radius_max",)
-ACTIVE: Tuple[str, ...] = ("radius_max",)
+ACTIVE: Tuple[str, ...] = ("single_tolerance", "radius_max")
 
 
 def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:

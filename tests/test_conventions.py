@@ -30,3 +30,32 @@ def test_number_pattern_matches_the_parsers():
     pattern is duplicated; this keeps the two from drifting."""
     from app.pipeline import parser
     assert conv._NUM_RE.pattern == parser._NUM_RE.pattern
+
+
+# --- one printed tolerance: the other one is 0 (client rule 1) ---------------
+
+def test_a_lone_negative_tolerance_goes_to_the_lower_column():
+    """The bug the client saw: '5 -0,1' landed in O-TOL."""
+    assert _cols(parse_value("5 -0,1")) == ("5", "0", "-0,1")
+
+
+def test_a_lone_positive_tolerance_gets_a_zero_lower():
+    assert _cols(parse_value("5 +0,1")) == ("5", "0,1", "0")
+    assert _cols(parse_value("Ø5.5 +0.1")) == ("5,5", "0,1", "0")
+
+
+def test_the_existing_plus_x_zero_shape_is_unchanged():
+    assert _cols(parse_value("Ø6,6 +0,2 0")) == ("6,6", "0,2", "0")
+
+
+def test_two_tolerances_and_symmetric_are_untouched():
+    for text, expected in [("20 +0,2 -0,1", ("20", "0,2", "-0,1")),
+                           ("20 -0,1 -0,2", ("20", "-0,1", "-0,2")),
+                           ("20 +0,2 +0,1", ("20", "0,2", "0,1")),
+                           ("20 ±0,1", ("20", "0,1", "-0,1"))]:
+        assert _cols(parse_value(text)) == expected, text
+
+
+def test_baseline_still_reproduces_the_old_upper_column():
+    assert _cols(parse_value("5 -0,1", conventions=conv.BASELINE)) == (
+        "5", "-0,1", "")
