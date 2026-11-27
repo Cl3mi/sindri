@@ -6,13 +6,15 @@ them offline and the result compared against gold. That turns "would this parser
 change help?" from a 9 h GPU arm into a CPU second, which is the whole reason
 the 52 misparse rows are worth looking at at all.
 
-This is the ONE place the eval package reaches into the pipeline on purpose, and
-it imports only light modules, so the CPU-only score path stays free of the model
-stack (cv2, numpy, torch, render, detect, extract): `parser` (the thing under
-test), `conventions` (which column rules a dump was parsed with),
-`policy_rules` (`no_tolerance`, to count rows a convention unflags; it imports
-only `models` and `parser`) and `tolerance_standard` (title-block coverage).
-All are stdlib + pydantic models. The hint mapping is duplicated rather than
+This is the ONE place the eval package reaches into the pipeline on purpose.
+At module level it imports only light modules, so the gate and the gdt probe
+stay free of the model stack (cv2, numpy, torch, render, detect, extract):
+`parser` (the thing under test), `conventions` (which column rules a dump was
+parsed with) and `tolerance_standard` (title-block coverage), all stdlib +
+pydantic models. The per-convention breakdown is the exception: it prices each
+rule through the real post-read pipeline (`app.eval.reapply`, which imports
+`extract`) and imports it lazily, so `--reparse-check` needs the same local
+install `--reapply-policy` already does. The hint mapping is duplicated rather than
 imported from `extract` for the same reason; the equality test in
 tests/eval/test_reparse.py fails if the two diverge, and the `identical` count
 below fails if the reconstruction is wrong for any other reason.
@@ -28,7 +30,6 @@ from app.eval import vocab_probe
 from app.eval.report import is_char_type_only, scorer_side
 from app.pipeline import conventions as conv
 from app.pipeline.parser import _GDT_SYMBOLS, parse_value
-from app.pipeline.policy_rules import FLAG_RULES
 from app.pipeline.tolerance_standard import find_standard
 
 # Copy of extract._HINTS: detector kind -> parser hint. Duplicated so this
