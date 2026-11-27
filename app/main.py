@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -989,7 +990,10 @@ def read_region(req: ReadRegionRequest):
         rs = meta.get("render_scale")
     except (OSError, ValueError, AttributeError):
         rs = None
-    rs = rs if isinstance(rs, (int, float)) and rs > 0 else 300 / 72.0
+    # bool is an int subclass and json accepts Infinity; neither is a scale.
+    ok = (not isinstance(rs, bool) and isinstance(rs, (int, float))
+          and math.isfinite(rs) and rs > 0)
+    rs = rs if ok else 300 / 72.0
     place_balloons([c], dpi=rs * 72.0, short_side_pt=min(w, h) / rs)
     # scan_rotation is NOT a Characteristic field: it rides beside the row so
     # the client can log it in the scan_read event, and is stripped before the
