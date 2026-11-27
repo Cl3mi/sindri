@@ -4,6 +4,7 @@ can be understood and tested in isolation."""
 from typing import List, Optional, Set, Tuple
 
 from app.models import Characteristic
+from app.pipeline.conventions import ANGLE
 
 # Measurement types that must carry a numeric nominal; a non-empty read that
 # parses to no nominal for one of these is a garbled-value read worth flagging.
@@ -12,7 +13,10 @@ from app.models import Characteristic
 # Material (nominal holds text; an empty one is caught by the "empty read" rule),
 # and Reference (parser only assigns it when a number was parsed, so it can never
 # reach an empty nominal here).
-DIMENSION_TYPES = {"Distance", "Diameter", "Radius", "Theoretical"}
+# Angle is in the set because the angle_type convention retypes a degree read
+# from Distance: a clipped "±1°" was flagged as Distance, and leaving Angle out
+# would turn that flag off and ship the garbled read silently.
+DIMENSION_TYPES = {"Distance", "Diameter", "Radius", "Theoretical", ANGLE}
 # 0.8, raised from the 0.6 inherited from the Tesseract-era UI. Measured on the
 # dev split, not chosen: the 0.6-0.8 band held 18 matched pairs at a 100% error
 # rate with ZERO correct rows, and all 24 pairs below 0.8 were wrong. Flagging
