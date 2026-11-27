@@ -1,0 +1,57 @@
+"""The client's conventions for the nominal / O-TOL / U-TOL columns.
+
+The client builds a report macro on our Excel export, so each column must mean
+exactly what their report expects (feedback round 1, 2026-11-26; design in
+docs/superpowers/specs/2026-11-27-value-conventions-design.md). Every rule is
+NAMED so `score --reparse-check` can price it alone and `RunConfig.extra`
+can record which ones produced a dump.
+
+Rules read the TOKENS of `body` (the read with its Ø/R prefix stripped), not
+the fields parse_value already filled: the parser has already put a lone
+negative tolerance into upper_tol by then, which is the very bug the client
+reported. Each rule is `fn(c, body) -> None` and mutates `c`.
+
+Stdlib + models only, and never imports parser: parser imports this."""
+import re
+from typing import Callable, Dict, List, Sequence, Tuple
+
+from app.models import Characteristic
+
+# Same pattern as parser._NUM_RE (test_number_pattern_matches_the_parsers).
+_NUM_RE = re.compile(r"[+\-±]?\d+(?:[.,]\d+)?")
+
+Rule = Callable[[Characteristic, str], None]
+
+
+def _norm(tok: str) -> str:
+    """Period decimal -> comma, as parser._norm."""
+    return tok.replace(".", ",")
+
+
+def _radius_max(c: Characteristic, body: str) -> None:
+    # Today's parser.py rule, moved unchanged: a radius printed "MAX" with no
+    # tolerance has upper tol 0. BASELINE only; max_limit generalises it.
+    if c.char_type == "Radius" and c.upper_tol == "" and "MAX" in body.upper():
+        c.upper_tol = "0"
+
+
+RULES: Tuple[Tuple[str, Rule], ...] = (
+    ("radius_max", _radius_max),
+)
+_BY_NAME: Dict[str, Rule] = dict(RULES)
+
+# FROZEN: what parse_value did before this module existed. Never edit it; a
+# dump without RunConfig.extra["conventions"] was produced by exactly this.
+BASELINE: Tuple[str, ...] = ("radius_max",)
+ACTIVE: Tuple[str, ...] = ("radius_max",)
+
+
+def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:
+    """Run the named rules in RULES order (the order is the contract, not the
+    order of `names`)."""
+    unknown = sorted(set(names) - set(_BY_NAME))
+    if unknown:
+        raise ValueError(f"unknown convention rule(s): {unknown}")
+    for name, fn in RULES:
+        if name in names:
+            fn(c, body)
