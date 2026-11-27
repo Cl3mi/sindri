@@ -133,8 +133,20 @@ def test_baseline_keeps_angles_as_distance():
 def test_a_chamfer_callout_is_not_an_angle():
     """'0,5x45°' is a leg length times an angle; its nominal is a length, so
     typing it Angle would label a length as an angle."""
-    for text in ("0,5x45°", "3x45°", "1 x 45° -0,1", "45°x0,5"):
-        assert parse_value(text).char_type == "Distance", text
+    # nominals pin today's output: "45°x0,5" yields 45 (the first number), a
+    # pre-existing gap that this rule does not address.
+    for text, nominal in (("0,5x45°", "0,5"), ("3x45°", "3"),
+                          ("1 x 45° -0,1", "1"), ("45°x0,5", "45")):
+        c = parse_value(text)
+        assert (c.char_type, c.nominal) == ("Distance", nominal), text
+
+
+def test_a_count_of_angles_reads_as_a_chamfer_leg():
+    """"2x 45°" -> Distance with nominal "2": a count of angles cannot be told
+    apart from a chamfer leg of 2 by text alone (pre-existing count-prefix
+    gap), so it is pinned as the chamfer reading rather than typed Angle."""
+    c = parse_value("2x 45°")
+    assert (c.char_type, c.nominal) == ("Distance", "2")
 
 
 def test_plain_angles_stay_angles():

@@ -84,8 +84,8 @@ def _verified(text: str, gold, hint: str) -> str:
 
     The first and third are not formatting problems -- under the frozen
     BASELINE parse used here there is no text yielding an empty upper beside a
-    set lower (the active conventions can, via "5 -0,1", but targets do not
-    use them). The second was a parser bug
+    set lower (the active conventions can, via "5 MIN", which min_limit reads
+    as upper '' and lower '0', but targets do not use them). The second was a parser bug
     ("5 +0,3 +0,1" parsed to lower='-+0,1'), fixed 2026-10-07, and now
     round-trips. Enforcing the property here covers every future shape too, at
     one parse per row.

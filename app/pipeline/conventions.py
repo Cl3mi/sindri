@@ -111,7 +111,10 @@ def _angle_type(c: Characteristic, body: str) -> None:
     # The parser has no angle class, so "30° ±3°" was a Distance. The client's
     # report has an "Angle" type; the number regex already skips the "°".
     # A chamfer is skipped: its nominal is the leg length, and typing it Angle
-    # would label a length as an angle.
+    # would label a length as an angle. Only the TYPE is protected: for the
+    # reversed "45°x0,5" the parser's nominal is already the 45 (the first
+    # unsigned number) before any convention runs -- a pre-existing nominal
+    # gap this rule does not touch; it only avoids labelling it Angle.
     if _CHAMFER_RE.search(body):
         return
     if "°" in body and c.char_type == "Distance":

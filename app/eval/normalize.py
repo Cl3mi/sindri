@@ -61,10 +61,15 @@ CHAR_TYPE_SYNONYMS: Dict[str, str] = {
     # were already in _DIMENSION_WORDS, so n_gold does not move.
     "angle": "Angle", "winkel": "Angle",
     # DELIBERATELY NOT MAPPED, and each for a reason worth keeping:
-    #   symmetrie/symmetry, rundlauf/runout, profil/profile, oberfläche/surface
+    #   symmetrie/symmetry, rundlauf/runout, oberfläche/surface
     #     -- the parser has no such char_type constant, so mapping the gold label
     #        would point it at a value the pipeline can never emit. Fixing these
     #        means extending parser._GDT_SYMBOLS, not this map.
+    #   profil/profile
+    #     -- the parser does emit "Surface profile" now (conventions.
+    #        surface_profile), but gold's words cannot tell line profile from
+    #        surface profile, and flächenprofil is not a dimension word, so
+    #        mapping "profil" would guess.
     #   winkligkeit
     #     -- angularity, not angle; "Rechtwinkligkeit" is perpendicularity.
     #        winkel/angle ARE mapped above since the parser emits Angle.
