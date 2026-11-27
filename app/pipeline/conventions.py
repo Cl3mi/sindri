@@ -98,9 +98,17 @@ def _max_limit(c: Characteristic, body: str) -> None:
         c.upper_tol = "0"
 
 
+# A number and a degree value joined by x, either order: a chamfer ("0,5x45°").
+_CHAMFER_RE = re.compile(r"\d\s*[x×X]\s*\d+(?:[.,]\d+)?\s*°|°\s*[x×X]\s*\d")
+
+
 def _angle_type(c: Characteristic, body: str) -> None:
     # The parser has no angle class, so "30° ±3°" was a Distance. The client's
     # report has an "Angle" type; the number regex already skips the "°".
+    # A chamfer is skipped: its nominal is the leg length, and typing it Angle
+    # would label a length as an angle.
+    if _CHAMFER_RE.search(body):
+        return
     if "°" in body and c.char_type == "Distance":
         c.char_type = "Angle"
 

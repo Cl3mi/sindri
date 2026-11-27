@@ -118,3 +118,15 @@ def test_a_diameter_with_a_degree_sign_stays_a_diameter():
 
 def test_baseline_keeps_angles_as_distance():
     assert parse_value("45°", conventions=conv.BASELINE).char_type == "Distance"
+
+
+def test_a_chamfer_callout_is_not_an_angle():
+    """'0,5x45°' is a leg length times an angle; its nominal is a length, so
+    typing it Angle would label a length as an angle."""
+    for text in ("0,5x45°", "3x45°", "1 x 45° -0,1", "45°x0,5"):
+        assert parse_value(text).char_type == "Distance", text
+
+
+def test_plain_angles_stay_angles():
+    assert parse_value("30° ±3°").char_type == "Angle"
+    assert parse_value("45°").char_type == "Angle"
