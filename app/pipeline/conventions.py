@@ -103,6 +103,17 @@ def _max_limit(c: Characteristic, body: str) -> None:
         c.upper_tol = "0"
 
 
+def is_limit_fill(c: Characteristic) -> bool:
+    """Whether `c`'s tolerance columns are exactly what min_limit / max_limit
+    write for its read. Lives here, beside the rules, so the flag that keeps
+    those rows in review (policy_rules.limit_filled) cannot drift from them."""
+    text = c.raw_text or ""
+    return ((c.upper_tol == "" and c.lower_tol == "0"
+             and bool(_MIN_RE.search(text)))
+            or (c.upper_tol == "0" and c.lower_tol == ""
+                and bool(_MAX_RE.search(text))))
+
+
 # A number and a degree value joined by x, either order: a chamfer ("0,5x45°").
 _CHAMFER_RE = re.compile(r"\d\s*[x×X]\s*\d+(?:[.,]\d+)?\s*°|°\s*[x×X]\s*\d")
 

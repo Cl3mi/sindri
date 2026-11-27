@@ -26,6 +26,7 @@ import re
 from typing import Callable, Dict, List, Sequence, Tuple
 
 from app.models import Characteristic
+from app.pipeline import conventions as _conv
 from app.pipeline.parser import _GDT_SYMBOLS
 
 # Kinds whose rows read at 0.00-0.18 on dev (read_accuracy_by_kind, 2026-09-17)
@@ -102,6 +103,15 @@ def _no_tolerance(c):
         and bool(c.nominal) and not c.upper_tol and not c.lower_tol
 
 
+def _limit_filled(c):
+    # min_limit / max_limit write a 0 into one column, which takes the row out
+    # of no_tolerance; on a MIN/MAX row whose NOMINAL was misread that flag was
+    # the only thing holding it in review (value-conventions result §4,
+    # 3/1/1 new silent errors). The columns keep the client's convention; the
+    # row is still checked, as before the conventions shipped.
+    return c.kind == "dimension" and _conv.is_limit_fill(c)
+
+
 def _asymmetric_tol(c):
     # GD&T rows are shaped upper_tol=<zone>, lower_tol="0" by parser
     # construction -- a zone width, not a +/- pair, so this rule means
@@ -126,6 +136,7 @@ FLAG_RULES: Dict[str, Callable[[Characteristic], bool]] = {
     "multiline": _multiline,
     "no_tolerance": _no_tolerance,
     "asymmetric_tol": _asymmetric_tol,
+    "limit_filled": _limit_filled,
 }
 
 # review_reasons reaches a reviewer as a hover tooltip (app/static/js/table.js,
@@ -142,6 +153,8 @@ FLAG_REASONS: Dict[str, str] = {
     "no_tolerance": "no tolerance read — apply the general tolerance from "
                     "the title block",
     "asymmetric_tol": "asymmetric tolerance — check both limits",
+    "limit_filled": "MIN/MAX limit — check the value; only one side is "
+                    "bounded",
 }
 
 
@@ -341,7 +354,10 @@ DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]
 # train, dev and test on every guard, individually and jointly. Joint, derived
 # exactly from stored dumps: dev 131.87 -> 118.73, test 165.18 -> 149.73,
 # auto-accept precision 0.53 -> 0.80 (dev). r4-control must reproduce it.
-ACTIVE_FLAG_RULES: Tuple[str, ...] = ("nondim_kind", "no_tolerance")
+# limit_filled (2026-11-27) is ACTIVE on this branch only to be priced:
+# docs/plans/2026-11-27-limit-flag-registration.md decides whether it stays.
+ACTIVE_FLAG_RULES: Tuple[str, ...] = ("nondim_kind", "no_tolerance",
+                                      "limit_filled")
 
 # Drops run in STAGES, each judged on what the previous stage left, because that
 # is how each stage was priced. Stage 2 (kept 2026-10-06,

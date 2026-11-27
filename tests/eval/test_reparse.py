@@ -2,6 +2,8 @@
 hint reconstruction drifts from extract.py, `identical` stops covering every
 pair and the numbers would silently attribute extract's behaviour to the
 parser."""
+import pytest
+
 from app.eval.models import (GoldCharacteristic, GoldDoc, MatchParams,
                              PredictionDump, ReviewCostWeights, RunConfig)
 from app.eval.reparse import _HINTS, reparse_report
@@ -220,7 +222,18 @@ def test_per_rule_breakdown_prices_single_tolerance():
     assert "conventions:surface_profile:touched" in conv_out
 
 
-def test_unflagged_splits_by_whether_the_filled_row_is_right():
+
+@pytest.fixture
+def conventions_era_flags(monkeypatch):
+    """The breakdown's unflagged/tray paths are exercised on a MIN row, which
+    the later limit_filled flag keeps in review on purpose. These tests price
+    the MECHANISM, so they pin the flag set the conventions were priced under
+    (2026-11-27-value-conventions-result.md)."""
+    from app.pipeline import policy_rules as pr
+    monkeypatch.setattr(pr, "ACTIVE_FLAG_RULES", ("nondim_kind", "no_tolerance"))
+
+
+def test_unflagged_splits_by_whether_the_filled_row_is_right(conventions_era_flags):
     """min_limit fills U-TOL, so no_tolerance stops flagging the row. If the
     row is then wrong, it is a NEW silent error: the damage counter."""
     right = _case(dict(char_type="Distance", nominal="5", raw_text="5 MIN",
@@ -271,13 +284,13 @@ _MIN_ROW = dict(char_type="Distance", nominal="5", raw_text="5 MIN",
 _MIN_GOLD = dict(char_type="Distance", nominal="5", lower_tol="0")
 
 
-def test_a_confident_row_a_rule_unflags_ships_and_is_counted_unflagged():
+def test_a_confident_row_a_rule_unflags_ships_and_is_counted_unflagged(conventions_era_flags):
     r = _case(dict(_MIN_ROW, confidence=0.995), _MIN_GOLD)["conventions"]
     assert r["conventions:min_limit:unflagged_correct"] == 1
     assert r["conventions:min_limit:to_tray"] == 0
 
 
-def test_a_less_confident_unflagged_row_goes_to_the_tray_not_to_shipped():
+def test_a_less_confident_unflagged_row_goes_to_the_tray_not_to_shipped(conventions_era_flags):
     """Stage-2 drops fire only on UNFLAGGED rows, so a row a rule unflags at
     confidence 0.9 is moved to the tray: a matched flagged row (cost 1) becomes
     a miss (cost 10). That is lost recall, never an `unflagged_*` row."""
