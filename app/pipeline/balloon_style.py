@@ -100,3 +100,14 @@ def style_for_page(short_side_pt: Optional[float]) -> BalloonStyle:
     base, f = settings().style, scale_factor(short_side_pt)
     return BalloonStyle(base.radius_pt * f, base.circle_pt * f,
                         base.leader_pt * f, base.font_pt * f)
+
+
+def recorded() -> Optional[dict]:
+    """The style for RunConfig.extra / the review header; None when it is
+    exactly BASELINE_STYLE with scaling off, i.e. what every older dump used."""
+    s = settings()
+    if s.style == BASELINE_STYLE and s.scaling == "off":
+        return None
+    return {"radius_pt": s.style.radius_pt, "circle_pt": s.style.circle_pt,
+            "leader_pt": s.style.leader_pt, "font_pt": s.style.font_pt,
+            "ref_format": s.ref_format, "scaling": s.scaling}

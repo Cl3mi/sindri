@@ -156,13 +156,14 @@ def test_active_review_policy_reports_the_threshold_for_run_config_extra():
     # again here -- tests/test_policy_rules.py is the one authority for what
     # is currently kept, so a keep/revert decision there cannot desync this
     # assertion from it.
-    from app.pipeline import conventions as conv
+    from app.pipeline import balloon_style, conventions as conv
     assert active_review_policy() == {
         "review_low_conf": LOW_CONF,
         "conventions": list(conv.ACTIVE),
         "flag_rules": list(pr.ACTIVE_FLAG_RULES),
         "drop_rules": list(pr.active_drop_rules()),
         "detect_filters": ["plain_rect"],      # on by default since 2026-10-20
+        "balloon_style": balloon_style.recorded(),   # F2 defaults differ from baseline
     }
     assert active_review_policy()["review_low_conf"] == 0.8
 

@@ -45,3 +45,16 @@ def test_header_records_the_value_conventions(sample_pdf):
     from app.pipeline import conventions as conv
     h = build_header(sample_pdf, consent=True)
     assert h["pipeline"]["conventions"] == list(conv.ACTIVE)
+
+
+def test_header_records_the_balloon_style(sample_pdf, monkeypatch):
+    """C2 grades placement in mm, so it must know which style placed it; None
+    means the pre-F2 baseline."""
+    h = build_header(sample_pdf, consent=True)
+    assert h["pipeline"]["balloon_style"] == {
+        "radius_pt": 9.0, "circle_pt": 1.75, "leader_pt": 1.25,
+        "font_pt": 10.0, "ref_format": "A3", "scaling": "sqrt"}
+    monkeypatch.setenv("SINDRI_BALLOON_CIRCLE_PT", "1.5")
+    monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")
+    monkeypatch.setenv("SINDRI_BALLOON_SCALING", "off")
+    assert build_header(sample_pdf, consent=True)["pipeline"]["balloon_style"] is None

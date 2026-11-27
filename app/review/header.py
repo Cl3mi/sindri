@@ -7,7 +7,7 @@ from typing import Union
 
 import fitz  # PyMuPDF
 
-from app.pipeline import conventions
+from app.pipeline import balloon_style, conventions
 from app.pipeline import policy_rules as pr
 from app.pipeline import review as pipeline_review
 from app.pipeline.extract import active_crop_knobs
@@ -38,5 +38,8 @@ def build_header(pdf_path: Union[str, Path], consent: bool) -> dict:
             "crop_knobs": active_crop_knobs(),
             "low_conf": pipeline_review.LOW_CONF,
             "conventions": list(conventions.ACTIVE),
+            # None = the pre-F2 baseline style; C2 grades placement in mm and
+            # needs to know which style placed the balloon.
+            "balloon_style": balloon_style.recorded(),
         },
     }
