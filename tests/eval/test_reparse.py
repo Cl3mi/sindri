@@ -190,3 +190,13 @@ def test_each_probe_row_says_what_the_reparse_does_to_it_and_what_it_costs():
     row = r["gdt_char_type_only"]["rows"]["g1"]
     assert row["outcome"] == "still_wrong"
     assert row["taxonomy"] in ("escaped_error", "flagged_error")
+
+
+def test_gate_reparses_an_old_dump_with_the_baseline_conventions():
+    """A dump without RunConfig.extra['conventions'] predates the client's
+    column rules; re-parsing it with ACTIVE would look like a parser change."""
+    r = _case(dict(char_type="Distance", nominal="5", upper_tol="-0,1",
+                   raw_text="5 -0,1", kind="dimension"),
+              dict(char_type="Distance", nominal="5", upper_tol="0",
+                   lower_tol="-0,1"))
+    assert r["identical"] == r["n_pairs"] == 1

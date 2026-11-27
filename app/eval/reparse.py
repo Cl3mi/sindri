@@ -7,8 +7,12 @@ change help?" from a 9 h GPU arm into a CPU second, which is the whole reason
 the 52 misparse rows are worth looking at at all.
 
 This is the ONE place the eval package reaches into the pipeline on purpose, and
-it imports only `parser` — a stdlib-and-pydantic module — so the CPU-only score
-path stays free of the model stack. The hint mapping is duplicated rather than
+it imports only light modules, so the CPU-only score path stays free of the model
+stack (cv2, numpy, torch, render, detect, extract): `parser` (the thing under
+test), `conventions` (which column rules a dump was parsed with),
+`policy_rules` (`no_tolerance`, to count rows a convention unflags; it imports
+only `models` and `parser`) and `tolerance_standard` (title-block coverage).
+All are stdlib + pydantic models. The hint mapping is duplicated rather than
 imported from `extract` for the same reason; the equality test in
 tests/eval/test_reparse.py fails if the two diverge, and the `identical` count
 below fails if the reconstruction is wrong for any other reason.
@@ -22,6 +26,7 @@ from typing import Dict, List
 from app.eval.normalize import char_type_equal, values_equal
 from app.eval import vocab_probe
 from app.eval.report import is_char_type_only, scorer_side
+from app.pipeline import conventions as conv
 from app.pipeline.parser import _GDT_SYMBOLS, parse_value
 
 # Copy of extract._HINTS: detector kind -> parser hint. Duplicated so this
@@ -40,6 +45,19 @@ def gdt_symbol_recognised(raw_text: str) -> bool:
     app.eval.review so the worksheet and the count agree row for row."""
     text = (raw_text or "").replace("\n", " ")
     return any(sym in text for sym in _GDT_SYMBOLS)
+
+
+def _dump_conventions(dump) -> tuple:
+    """The conventions a dump was parsed with: recorded since 2026-11-27, and
+    BASELINE by definition for every dump before (conventions.BASELINE)."""
+    return tuple((dump.config.extra or {}).get("conventions", conv.BASELINE))
+
+
+def _fresh(p, names):
+    c = parse_value(p.raw_text or "", hint=_HINTS.get(p.kind or "", ""),
+                    conventions=names)
+    c.kind = p.kind      # policy_rules.no_tolerance reads the detector kind
+    return c
 
 
 def _matches_gold(c, gold) -> bool:
@@ -101,6 +119,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     out["gdt_char_type_only"] = gdt
     for score in scores:
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
+        names = _dump_conventions(dump)
         preds = {c.pos: c for c in dump.result.characteristics}
         gold_by_num = {g.balloon: g for g in gold.characteristics}
         for pair in score.pairs:
@@ -124,8 +143,7 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
                     "label_words": vocab_probe.signature(vocab_probe.word_set(
                         g.char_type or "", vocab_probe.LABEL_WORDS)),
                     "scorer": scorer_side(pair)}, pair))
-            fresh = parse_value(p.raw_text or "",
-                               hint=_HINTS.get(p.kind or "", ""))
+            fresh = _fresh(p, names)
             if _same_parse(fresh, p):
                 out["identical"] += 1
             was_right = pair.fields_correct
