@@ -29,6 +29,7 @@ from app.eval.report import is_char_type_only, scorer_side
 from app.pipeline import conventions as conv
 from app.pipeline.parser import _GDT_SYMBOLS, parse_value
 from app.pipeline.policy_rules import FLAG_RULES
+from app.pipeline.tolerance_standard import find_standard
 
 # Copy of extract._HINTS: detector kind -> parser hint. Duplicated so this
 # module never imports extract (which pulls in render/detect/ocr); the equality
@@ -202,4 +203,16 @@ def reparse_report(dumps: Dict, golds: Dict, scores: List) -> Dict:
     by_row.sort(key=lambda t: (t[0], t[1]))
     gdt["rows"] = {f"g{i}": sig for i, (_, _, sig, _) in enumerate(by_row, 1)}
     out["conventions"] = _conventions_breakdown(matched)
+    # Counts only. A dump with no title block says nothing about the drawing,
+    # so it is not_measured, never not_found (CLAUDE.md §4: defaults must not lie).
+    cov = {"found": 0, "not_found": 0, "not_measured": 0}
+    for score in scores:
+        tb = dumps[score.doc_id].result.title_block
+        if not tb:
+            cov["not_measured"] += 1
+        elif find_standard(tb):
+            cov["found"] += 1
+        else:
+            cov["not_found"] += 1
+    out["general_tolerance_standard"] = cov
     return out

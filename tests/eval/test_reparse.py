@@ -16,7 +16,7 @@ def _pt_box(x, y):
     return (SCALE * (x - 15), SCALE * (y - 5), SCALE * (x + 15), SCALE * (y + 5))
 
 
-def _case(pred_kwargs, gold_kwargs):
+def _case(pred_kwargs, gold_kwargs, title_block=None):
     gold = GoldDoc(doc_id="D", pdf="d.pdf", excel="d.xlsx", page_rect=RECT,
                    characteristics=[GoldCharacteristic(
                        balloon=1, position_pt=(100, 100), **gold_kwargs)])
@@ -24,7 +24,7 @@ def _case(pred_kwargs, gold_kwargs):
         doc_id="D", config=RunConfig(model_id="stub", dpi=300), scale=SCALE,
         page_rect=RECT, result=ExtractionResult(characteristics=[
             Characteristic(pos=1, target_region=_pt_box(100, 100),
-                           **pred_kwargs)]))
+                           **pred_kwargs)], title_block=title_block or []))
     score = score_doc(dump, gold, ReviewCostWeights(), MatchParams())
     return reparse_report({"D": dump}, {"D": gold}, [score])
 
@@ -239,3 +239,22 @@ def test_conventions_breakdown_is_values_blind():
     blob = json.dumps(r["conventions"], ensure_ascii=False)
     for leak in ("-0,1", "upper_tol", "lower_tol", "raw_text"):
         assert leak not in blob
+
+
+def test_standard_coverage_never_counts_a_missing_title_block_as_not_found():
+    r = _case(dict(char_type="Distance", nominal="5", raw_text="5",
+                   kind="dimension"),
+              dict(char_type="Distance", nominal="5"))
+    assert r["general_tolerance_standard"] == {
+        "found": 0, "not_found": 0, "not_measured": 1}
+
+
+def test_standard_coverage_splits_found_from_not_found():
+    from app.models import TitleField
+    pred = dict(char_type="Distance", nominal="5", raw_text="5",
+                kind="dimension")
+    gold = dict(char_type="Distance", nominal="5")
+    found = _case(pred, gold, [TitleField(label="Tol", value="ISO 2768-mK")])
+    missing = _case(pred, gold, [TitleField(label="Sheet", value="1/1")])
+    assert found["general_tolerance_standard"]["found"] == 1
+    assert missing["general_tolerance_standard"]["not_found"] == 1
