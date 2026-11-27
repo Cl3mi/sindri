@@ -5,13 +5,9 @@ horizontal bands then left-to-right; placement offsets a balloon marker from the
 callout into nearby space (the human fixes overlaps by dragging in review).
 """
 import math
+from typing import Optional
 
-
-# Balloon radius in PDF points. Duplicated from ballooned_pdf._RADIUS rather
-# than imported, because app.pipeline.place is pure geometry and importing the
-# PDF writer here would drag fitz into every caller that only wants placement.
-# tests/test_place_overlap.py pins the two together.
-_RADIUS_PT = 9.0
+from app.pipeline.balloon_style import style_for_page
 
 # Where to try putting a marker, in units of `gap`, best first. Up-and-left is
 # the historical position and stays first, so an uncrowded drawing is placed
@@ -171,7 +167,8 @@ def number_characteristics(chars, band_tol: int = 60):
 
 def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
                    margin: int = 10, offset: int = None, ink: "InkMap" = None,
-                   reach_pt: float = 120.0, clearance_pt: float = 3.0):
+                   reach_pt: float = 120.0, clearance_pt: float = 3.0,
+                   short_side_pt: Optional[float] = None):
     """Set balloon_xy for each characteristic: a marker offset up-and-left from
     the callout's top-left corner, clamped so it stays on the page. The leader
     line to the callout is drawn later from balloon_xy to target_region.
@@ -188,12 +185,16 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     `reach_pt` away, so leaders may be long) whose circle, padded by
     `clearance_pt`, touches no part of the drawing and no other callout or
     balloon. Where no blank spot exists the fixed-offset search below is the
-    fallback, as before."""
+    fallback, as before.
+
+    `short_side_pt` is the page's short side in PDF points, which sizes the
+    marker (balloon_style scales it with the sheet); None = unknown = the
+    reference style."""
     gap = offset if offset is not None else int(round(gap_pt * dpi / 72.0))
-    # The marker is drawn as a circle of ballooned_pdf._RADIUS PDF points, so its
+    # The marker is drawn with balloon_style's radius for this page, so its
     # footprint in image space scales with the render dpi exactly as the gap
-    # does.
-    r = _RADIUS_PT * dpi / 72.0
+    # does, and with the sheet exactly as the drawn circle does.
+    r = style_for_page(short_side_pt).radius_pt * dpi / 72.0
     boxes = [c.target_region for c in chars if c.target_region]
     placed = []
     for c in chars:

@@ -981,7 +981,16 @@ def read_region(req: ReadRegionRequest):
     if extra:
         c.needs_review = True
         c.review_reasons = [*c.review_reasons, *extra]
-    place_balloons([c])
+    # The page image was rendered at the session's render_scale (possibly
+    # clamped for a large sheet), not at a fixed 300 dpi. A session without a
+    # readable result.json falls back to the nominal 300 dpi, as before.
+    try:
+        meta = json.loads((work / "result.json").read_text(encoding="utf-8"))
+        rs = meta.get("render_scale")
+    except (OSError, ValueError, AttributeError):
+        rs = None
+    rs = rs if isinstance(rs, (int, float)) and rs > 0 else 300 / 72.0
+    place_balloons([c], dpi=rs * 72.0, short_side_pt=min(w, h) / rs)
     # scan_rotation is NOT a Characteristic field: it rides beside the row so
     # the client can log it in the scan_read event, and is stripped before the
     # row is added (viewer.js runReadRegion).
