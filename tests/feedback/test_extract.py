@@ -1,3 +1,5 @@
+import pytest
+
 from app.feedback.extract import extract_page
 
 
@@ -31,10 +33,12 @@ def test_drawing_text_in_other_colours_is_never_a_remark(page_builder):
 
 def test_balloon_number_centre_and_leader_end_come_back(page_builder):
     """Linking by leader needs the exporter's own geometry recovered from the returned file."""
-    # Exporter: circle r=9 around (100,100), leader to 2.5pt short of box x0=150.
+    # Exporter: circle (radius scaled by sheet size) around (100,100), leader to 2.5pt short of box x0=150.
     page = page_builder.balloon(7, (100, 100), (150, 90, 200, 110)).build()
     (b,) = extract_page(page).balloons
-    assert b.pos == 7 and abs(b.radius - 9) < 0.5
+    # The sheet is 800x600, so the real renderer scales the balloon (F2).
+    from app.pipeline.balloon_style import style_for_page
+    assert b.pos == 7 and abs(b.radius - style_for_page(600).radius_pt) < 0.5
     assert abs(b.centre[0] - 100) < 0.5 and abs(b.centre[1] - 100) < 0.5
     assert abs(b.leader_end[0] - 147.5) < 0.6 and abs(b.leader_end[1] - 100) < 0.6
 
@@ -107,8 +111,16 @@ def test_cyan_digits_are_not_balloons(page_builder):
     assert extract_page(page).balloons == []
 
 
+@pytest.mark.parametrize("r", [7, 9, 13.5])
+def test_balloons_are_found_across_the_scaled_radius_range(page_builder, r):
+    """Since F2 our balloons are 9 pt x a factor in [0.75, 2]; the reader cannot
+    import app.pipeline, so it accepts the range. 9 pt is the pre-F2 style."""
+    pm = extract_page(page_builder.blue_circle((300, 300), r, "5").build())
+    assert len(pm.balloons) == 1 and abs(pm.balloons[0].radius - r) < 0.5
+
+
 def test_blue_digit_in_a_circle_of_the_wrong_size_is_unmatched(page_builder):
-    """Only a radius-9 circle is our balloon; a lookalike must be counted, not guessed at."""
+    """Only a circle inside the scaled radius range is our balloon; a lookalike must be counted, not guessed at."""
     page = page_builder.blue_circle((300, 300), 30, "5").build()
     pm = extract_page(page)
     assert pm.balloons == [] and pm.unmatched_blue_digits == 1
