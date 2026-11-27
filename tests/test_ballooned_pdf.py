@@ -1,5 +1,8 @@
 import fitz
+import pytest
+
 from app.models import Characteristic
+from app.pipeline import balloon_style as bs
 from app.pipeline.ballooned_pdf import render_ballooned_pdf
 
 
@@ -36,3 +39,47 @@ def test_render_ballooned_pdf_skips_rows_without_geometry(sample_pdf, tmp_path):
     out = tmp_path / "b.pdf"
     render_ballooned_pdf(sample_pdf, rows, dpi=300, out_path=out)
     assert out.exists()
+
+
+def _blank(tmp_path, w_pt, h_pt, name):
+    doc = fitz.open()
+    doc.new_page(width=w_pt, height=h_pt)
+    p = tmp_path / name
+    doc.save(p)
+    doc.close()
+    return p
+
+
+def _drawn(out):
+    doc = fitz.open(out)
+    drawings, words = doc[0].get_drawings(), doc[0].get_text("words")
+    doc.close()
+    return drawings, words
+
+
+@pytest.mark.parametrize("w,h", [(595.28, 841.89), (1683.78, 2383.94)])
+def test_strokes_and_radius_follow_the_page_style(tmp_path, w, h):
+    """Feedback round 1 (F2): thicker strokes, proportional on every format."""
+    src = _blank(tmp_path, w, h, "blank.pdf")
+    s = 300 / 72.0
+    row = _row(12, (400 * s, 400 * s, 460 * s, 420 * s), (300 * s, 300 * s))
+    out = tmp_path / "out.pdf"
+    render_ballooned_pdf(src, [row], dpi=300, out_path=out)
+    style = bs.style_for_page(min(w, h))
+    drawings, _ = _drawn(out)
+    widths = sorted(round(d["width"], 3) for d in drawings)
+    assert widths == sorted([round(style.leader_pt, 3), round(style.circle_pt, 3)])
+    circle = max(drawings, key=lambda d: d["width"])
+    assert circle["rect"].width == pytest.approx(2 * style.radius_pt, abs=0.5)
+
+
+def test_a_two_digit_number_is_centred_in_its_circle(tmp_path):
+    src = _blank(tmp_path, 841.89, 1190.55, "blank.pdf")
+    s = 300 / 72.0
+    row = _row(47, (400 * s, 400 * s, 460 * s, 420 * s), (300 * s, 300 * s))
+    out = tmp_path / "out.pdf"
+    render_ballooned_pdf(src, [row], dpi=300, out_path=out)
+    _, words = _drawn(out)
+    (x0, y0, x1, y1, text, *_), = [w for w in words if w[4] == "47"]
+    assert (x0 + x1) / 2 == pytest.approx(300, abs=1.0)
+    assert (y0 + y1) / 2 == pytest.approx(300, abs=2.0)

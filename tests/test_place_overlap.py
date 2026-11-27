@@ -13,12 +13,12 @@ score._center_pt. So none of the committed numbers (170.05, 176.40, 172.00,
 174.05) can move, and improving the drawing cannot flatter the metric.
 """
 from app.models import Characteristic
-from app.pipeline.ballooned_pdf import _RADIUS
+from app.pipeline.balloon_style import BASELINE_STYLE
 from app.pipeline.place import place_balloons
 
-# The marker is drawn as a circle of _RADIUS PDF points; at 300 dpi that is
-# _RADIUS * 300/72 pixels, and balloon_xy is its centre in image space.
-_R_PX = _RADIUS * 300.0 / 72.0
+# The marker is drawn as a circle of the style radius in PDF points; at 300 dpi that is
+# radius * 300/72 pixels, and balloon_xy is its centre in image space.
+_R_PX = BASELINE_STYLE.radius_pt * 300.0 / 72.0
 
 
 def _char(box, pos=1):
@@ -97,4 +97,4 @@ def test_the_placement_radius_matches_the_radius_actually_drawn():
     placement reserves, every avoidance decision is computed against the wrong
     footprint and balloons overlap again with no test failing."""
     from app.pipeline.place import _RADIUS_PT
-    assert _RADIUS_PT == _RADIUS
+    assert _RADIUS_PT == BASELINE_STYLE.radius_pt

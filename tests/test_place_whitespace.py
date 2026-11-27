@@ -2,11 +2,11 @@
 import numpy as np
 
 from app.models import Characteristic
-from app.pipeline.ballooned_pdf import _RADIUS
+from app.pipeline.balloon_style import BASELINE_STYLE
 from app.pipeline.place import InkMap, place_balloons
 
 DPI = 300
-R = _RADIUS * DPI / 72.0
+R = BASELINE_STYLE.radius_pt * DPI / 72.0
 
 
 def _char(box, pos=1):

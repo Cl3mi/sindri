@@ -7,8 +7,9 @@ mutated — a new file is written to out_path.
 from pathlib import Path
 import fitz
 
+from app.pipeline.balloon_style import style_for_page
+
 _BLUE = (0.0, 0.3, 0.8)
-_RADIUS = 9.0      # balloon radius in PDF points
 
 
 _MARGIN = 2.5      # clear space between a leader line and the callout it points at (pt)
@@ -60,18 +61,26 @@ def render_ballooned_pdf(src_pdf, rows, dpi: int = 300, out_path=None, page_inde
         py = min(max(y / scale, rect.y0), rect.y1)
         return fitz.Point(px, py)
 
+    # One style for the whole page: placement reserved space for exactly this
+    # balloon (place.py asks balloon_style for the same page). page.rect is the
+    # true size in points, not a clamped render size.
+    style = style_for_page(min(rect.width, rect.height))
     for c in rows:
         if not c.balloon_xy or not c.target_region:
             continue
         bx, by = c.balloon_xy
         b_pt = to_pt(bx, by)
         box_pt = [v / scale for v in c.target_region]
-        seg = _leader_segment(b_pt, box_pt, _RADIUS, _MARGIN)
+        seg = _leader_segment(b_pt, box_pt, style.radius_pt, _MARGIN)
         if seg:
-            page.draw_line(seg[0], seg[1], color=_BLUE, width=1.0)
-        page.draw_circle(b_pt, _RADIUS, color=_BLUE, width=1.5)
-        page.insert_text(fitz.Point(b_pt.x - 5, b_pt.y + 4), str(c.pos),
-                         fontsize=10, color=_BLUE)
+            page.draw_line(seg[0], seg[1], color=_BLUE, width=style.leader_pt)
+        page.draw_circle(b_pt, style.radius_pt, color=_BLUE, width=style.circle_pt)
+        # Centred by measured width: the old fixed -5/+4 offset sat off-centre
+        # for two-digit numbers and would drift further as the font scales.
+        label = str(c.pos)
+        tw = fitz.get_text_length(label, fontsize=style.font_pt)
+        page.insert_text(fitz.Point(b_pt.x - tw / 2, b_pt.y + style.font_pt * 0.35),
+                         label, fontsize=style.font_pt, color=_BLUE)
 
     doc.save(out_path)
     doc.close()
