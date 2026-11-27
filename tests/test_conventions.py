@@ -101,3 +101,20 @@ def test_min_max_leave_a_printed_tolerance_alone():
 
 def test_min_inside_a_word_does_not_fire():
     assert _cols(parse_value("5 MINUTEN")) == ("5", "", "")
+
+
+# --- Angle is its own characteristic type (client rule 6) ---------------------
+
+def test_a_degree_sign_makes_an_angle():
+    c = parse_value("30° ±3°")
+    assert c.char_type == "Angle"
+    assert _cols(c) == ("30", "3", "-3")
+    assert parse_value("45°").char_type == "Angle"
+
+
+def test_a_diameter_with_a_degree_sign_stays_a_diameter():
+    assert parse_value("Ø5 90°").char_type == "Diameter"
+
+
+def test_baseline_keeps_angles_as_distance():
+    assert parse_value("45°", conventions=conv.BASELINE).char_type == "Distance"

@@ -98,7 +98,15 @@ def _max_limit(c: Characteristic, body: str) -> None:
         c.upper_tol = "0"
 
 
+def _angle_type(c: Characteristic, body: str) -> None:
+    # The parser has no angle class, so "30° ±3°" was a Distance. The client's
+    # report has an "Angle" type; the number regex already skips the "°".
+    if "°" in body and c.char_type == "Distance":
+        c.char_type = "Angle"
+
+
 RULES: Tuple[Tuple[str, Rule], ...] = (
+    ("angle_type", _angle_type),
     ("edge_break", _edge_break),
     ("single_tolerance", _single_tolerance),
     ("min_limit", _min_limit),
@@ -110,8 +118,8 @@ _BY_NAME: Dict[str, Rule] = dict(RULES)
 # FROZEN: what parse_value did before this module existed. Never edit it; a
 # dump without RunConfig.extra["conventions"] was produced by exactly this.
 BASELINE: Tuple[str, ...] = ("radius_max",)
-ACTIVE: Tuple[str, ...] = ("edge_break", "single_tolerance", "min_limit",
-                           "max_limit")
+ACTIVE: Tuple[str, ...] = ("angle_type", "edge_break", "single_tolerance",
+                           "min_limit", "max_limit")
 
 
 def apply(c: Characteristic, body: str, names: Sequence[str]) -> None:
