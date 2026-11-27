@@ -41,7 +41,9 @@ zoom-invariant by design).
   `font_pt`.
 * `BASELINE_STYLE` = 9 / 1.5 / 1.0 / 10, no scaling: FROZEN, what every balloon
   before this change was drawn and placed with (mirrors `_BASELINE_CROP_KNOBS`).
-* `settings()` reads, once, the deployment settings:
+* `settings()` reads the deployment settings on every call (cheap, so a test's
+  monkeypatched environment applies) and is validated at boot; a blank value
+  means the default:
 
   | variable | default | meaning |
   |---|---|---|
@@ -56,7 +58,8 @@ zoom-invariant by design).
   mode raises one fixed sentence naming the variable (never its value), and the
   app refuses to boot, as `SINDRI_RETENTION_DAYS` does.
 * `scale_factor(short_side_pt)` and `style_for_page(short_side_pt)`; a `None`
-  short side means "unknown" and gives factor 1.
+  short side means "unknown" and gives factor 1, as does a NaN, infinite or
+  non-positive page size.
 
 ### 3.2 Users
 
@@ -74,6 +77,11 @@ zoom-invariant by design).
   differ from `BASELINE_STYLE`, so a dump placed with the new style is never
   config-identical to an old one (`_reusable_dump`). The review header
   (`app/review/header.py`) records it too: C2 grades balloon placement in mm.
+* `app/feedback/extract.py` accepts balloon radii across the scaled range
+  [0.75 x 9, 2 x 9] pt (it must not import app.pipeline), so later feedback
+  rounds still find our balloons.
+* `read_region` (scan-add) now places at the session's `render_scale` instead
+  of an assumed 300 dpi.
 
 ## 4. Data flow and edge cases
 
@@ -87,7 +95,9 @@ zoom-invariant by design).
 * **Render-clamped (oversized) sheets**: the factor uses the page's true size
   in points, not the clamped pixel size.
 * **Rotated pages**: `page.rect` is the displayed orientation; the short side
-  does not depend on it.
+  does not depend on it. Known, pre-existing and out of scope: on a page with
+  /Rotate the renderer's point mapping draws in unrotated coordinates, so
+  balloons land in the wrong place; tracked as a follow-up.
 
 ## 5. Tests (TDD, one task one commit)
 
