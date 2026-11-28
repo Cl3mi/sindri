@@ -68,3 +68,11 @@ def is_material_core(raw: str) -> bool:
     material table or title block "99% of the time"; nothing else there."""
     t = raw or ""
     return bool(_MATERIAL.search(t) or _COATING.search(t) or _WEIGHT.search(t))
+
+
+def is_coating_or_weight(raw: str) -> bool:
+    """The coating and weight halves of `is_material_core`. Gold scores only
+    Material, so a coating or weight row can never pair; the eval reports
+    those apart from real material designations."""
+    t = raw or ""
+    return bool(_COATING.search(t) or _WEIGHT.search(t))

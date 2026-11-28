@@ -67,3 +67,12 @@ def test_material_coating_and_weight_are_material_core(raw):
                                  "M8-6g", "Masse ohne Toleranz"])
 def test_other_material_table_cells_are_not(raw):
     assert not pc.is_material_core(raw)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("verzinkt", True), ("RAL 9005", True), ("2,5 kg", True),
+    ("Gewicht", True), ("S235JR", False), ("1.4301", False), ("", False)])
+def test_coating_or_weight_is_told_apart_from_a_material_designation(raw, expected):
+    # Gold scores only Material, so a returned coating or weight row prices as
+    # a false detection; class_check reports those apart from real materials.
+    assert pc.is_coating_or_weight(raw) is expected
