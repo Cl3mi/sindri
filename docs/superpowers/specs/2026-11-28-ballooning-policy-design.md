@@ -48,17 +48,19 @@ is dropped before registration.
 Pure text predicates over a raw read, no `Characteristic` dependency, so the
 pipeline rules and the eval diagnostic share them:
 
-* `is_bracketed(raw)`: the whole read, or its numeric part, is inside `(…)`.
-* `is_count_multiplier(raw)`: a bare count, `^\d+\s*[xX×]$`. A dimension that
+* `is_bracketed(raw)`: the whole read is ONE parenthesised group holding a
+  number (so "(1) (2)" and "R5 (2x)" are not).
+* `is_count_multiplier(raw)`: a bare count, `4x` or `x4` (1-3 digits). A dimension that
   merely CARRIES a count ("4x R2,5") is not a multiplier.
-* `is_single_letter(raw)`: one letter, optionally with a revision-style
-  digit or punctuation around it, and no number that parses as a value.
+* `is_single_letter(raw)`: one letter or a section label "A-A", optionally in
+  parentheses or a triangle. Any digit disqualifies (M6 is a thread, R1 a
+  radius), so a letter+digit revision index is deliberately not matched.
 * `is_number_list(raw)`: two or more integers separated by commas/spaces and
   nothing else; a decimal written with a comma ("10,2") is NOT a list.
 * `is_material_core(raw)`: material designation (Werkstoff numbers `1.xxxx`,
   steel/aluminium designations), coating words (verzinkt, beschichtet,
   eloxiert, lackiert, pulverbeschichtet, RAL nnnn, …) or a weight (number +
-  `kg`/`g`, Gewicht/Masse). The lexicon is a module constant with a comment per
+  `kg`/`g` not glued to a preceding token, Gewicht). The lexicon is a module constant with a comment per
   group.
 
 ### 3.2 `app/pipeline/policy_rules.py`
@@ -72,11 +74,11 @@ covers.
 
 | rule | fires on |
 |---|---|
-| `reference_dim` | `char_type == "Reference"` or `is_bracketed(raw_text)` |
+| `reference_dim` | `dimension` row with `is_bracketed(raw_text)` — narrower than the parser's `Reference` path, which also takes "(1) (2)" |
 | `count_multiplier` | `dimension` row with `is_count_multiplier(raw_text)` |
 | `gdt_no_zone` | `gdt` row with no number read (empty `upper_tol`) |
 | `theoretical_no_nominal` | existing rule; re-priced under §5's keep rule |
-| `single_letter` | `theoretical` / `note` row with `is_single_letter` |
+| `single_letter` | `theoretical` / `note` / `material` row with `is_single_letter` (material: reaches a FLAGGED one-letter marker, which `material_kind` cannot) |
 | `note_number_list` | `note` row with `is_number_list` |
 | `dimension_no_value` | `dimension` row with an empty `nominal` |
 
