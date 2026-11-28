@@ -12,7 +12,7 @@ is the reviewer's act, and an edit undone by a later edit nets to unchanged."""
 import math
 from typing import Dict, List, Optional
 
-from app.review.journal import JournalError, VALUE_FIELDS
+from app.review.journal import JournalError, REGION_REASONS, VALUE_FIELDS
 from app.review.replay import mismatches, replay
 
 GRADES = ("confirmed", "edited", "phantom", "suggestion_confirmed",
@@ -33,6 +33,11 @@ def _last_reasons(events: List[dict]) -> Dict[str, dict]:
     for e in events:
         if e["type"] == "delete_row" and e.get("reason"):
             out.setdefault(e["id"], {})["delete"] = e["reason"]
+        elif e["type"] == "delete_region":
+            # B2: every row the region caught carries its reason, marked so
+            # the digest can count region removals apart from single deletes.
+            for i in e["ids"]:
+                out.setdefault(i, {}).update(delete=e.get("reason"), region=True)
         elif e["type"] == "edit_cell":
             edits = out.setdefault(e["id"], {}).setdefault("edit", {})
             if e.get("reason"):
@@ -123,6 +128,7 @@ def _grade_scans(events: List[dict], final: Dict[str, dict], reasons: Dict[str, 
     then typed over is an edit."""
     added = {e["row"]["id"]: e["row"] for e in events if e["type"] == "add_row"}
     deleted = {e["id"] for e in events if e["type"] == "delete_row"}
+    deleted |= {i for e in events if e["type"] == "delete_region" for i in e["ids"]}
     out = []
     for e in events:
         if e["type"] != "scan_read":
@@ -179,6 +185,13 @@ def grade_session(proposal_rows: List[dict], sealed: dict) -> dict:
                   for i in e["ids"]}
     except (KeyError, TypeError):
         manual, ungradable = set(), ungradable or "replay_error"
+    # One closed word per region event, for the digest's `regions` count; a
+    # word outside REGION_REASONS (replay does not check reasons) is "other".
+    try:
+        regions = [e.get("reason") if e.get("reason") in REGION_REASONS else "other"
+                   for e in sealed.get("net_events", []) if e["type"] == "delete_region"]
+    except (KeyError, TypeError, AttributeError):
+        regions, ungradable = [], ungradable or "replay_error"
     graded = []
     for p in proposal_rows:
         f = final.get(p["id"])
@@ -187,6 +200,7 @@ def grade_session(proposal_rows: List[dict], sealed: dict) -> dict:
                "suggested": bool(p.get("suggested")),
                "reviewed": p["id"] in reviewed, "kind": p.get("kind") or "",
                "manual_flag": p["id"] in manual and not p.get("suggested"),
+               "region": bool(r.get("region")),
                "fields": [], "reason": None}
         if p.get("suggested"):
             if f is None:
@@ -218,4 +232,5 @@ def grade_session(proposal_rows: List[dict], sealed: dict) -> dict:
     scanned = {s["row_id"] for s in scans if s["outcome"] in ("untouched", "edited")}
     missed = [{**r, "via": "scan" if i in scanned else "typed"}
               for i, r in final.items() if i not in proposed]
-    return {"rows": graded, "missed": missed, "scans": scans, "ungradable": ungradable}
+    return {"rows": graded, "missed": missed, "scans": scans, "regions": regions,
+            "ungradable": ungradable}
