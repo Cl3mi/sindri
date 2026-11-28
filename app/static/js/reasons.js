@@ -13,6 +13,14 @@ export const DELETE_REASONS = new Set([
   'duplicate', 'not_a_characteristic', 'unballooned_real_dimension', 'wrong_region',
   'empty_extraction', 'other',
 ]);
+// Why a whole drawn region lost its balloons (B2 design §3). Mirrors
+// journal.py's REGION_REASONS; never offered on the single-balloon card, and
+// read by regioncard.js only.
+export const REGION_REASONS = new Set(['other_article', 'excluded_table']);
+export const REGION_LABELS = [
+  ['other_article', 'Second article'],
+  ['excluded_table', 'Table · not inspected'],
+];
 
 export const REASON_LABELS = {
   edit: [

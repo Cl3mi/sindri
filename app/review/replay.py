@@ -23,6 +23,12 @@ def replay(proposal_rows: Iterable[dict], events: Iterable[dict]) -> Dict[str, d
             rows[r["id"]] = {**r, "reviewed": bool(r.get("reviewed", False))}
         elif t == "delete_row":
             rows.pop(e["id"], None)
+        elif t == "delete_region":
+            # B2: the ids were decided in the browser at preview time and are
+            # never recomputed from the box, so replay cannot drift from what
+            # the reviewer saw. Mirrors opDeleteRegion in state.js.
+            for i in e["ids"]:
+                rows.pop(i, None)
         elif t == "move_row":
             if e["id"] in rows:
                 rows[e["id"]]["balloon_xy"] = list(e["xy"])

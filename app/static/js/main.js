@@ -16,7 +16,7 @@ import { createJournal } from './journal.js';
 import { createFinisher, createExporter } from './finish.js';
 import { restoreReview, flushBeforeLeaving, afterFlush, shouldReopen, openFailureCopy, unopenableDocCopy } from './reopen.js';
 import { nextStopStep } from './stop.js';
-import { initViewer } from './viewer.js';
+import { initViewer, cancelRegionPreview } from './viewer.js';
 import { initTable } from './table.js';
 import { initWorkList } from './worklist.js';
 import { parseRoute, docUrl, stagingUrl, worklistUrl, navigate } from './router.js';
@@ -259,6 +259,7 @@ async function routeOnce() {
   // is about to be resumed or sealed. go() writes the hash with replaceState,
   // which fires no hashchange (decision 10), so the card's own listener would
   // never hear about it.
+  cancelRegionPreview();
   await settleReasonPrompt();
   // Same reason for an un-blurred note: state.sessionId is still the drawing
   // being left, which is the one its text belongs to.
@@ -514,6 +515,7 @@ function wireHeader() {
     // The beacon below sends journal.pending and clearSession() then ends
     // the drawing: the reason card must not outlive it (ops are applied at
     // commit now, so nothing is held back by it).
+    cancelRegionPreview();
     await settleReasonPrompt();
     commitNote();   // likewise an un-blurred note, before the beacon below
     if (!confirm('Close this drawing? Your review is saved and reopens from its link.')) return;
@@ -999,6 +1001,7 @@ async function openForReview(id, { skipFlush = false } = {}) {
   // an op in that journal, is closed before anything decides to leave.
   // Below the no-op return above: re-asserting the drawing already open
   // must not dismiss a card the reviewer is still reading.
+  cancelRegionPreview();
   await settleReasonPrompt();
   // Taken before any await that yields to a TASK (settleReasonPrompt above
   // is microtask-only, so no flush tick can run in between), so a second
@@ -1190,6 +1193,7 @@ function wireJournal() {
     // card, and the `.then` re-beacons if anything was journaled meanwhile.
     // Append is by seq server-side, so the overlap double-sends at worst,
     // never drops.
+    cancelRegionPreview();
     settleReasonPrompt().then(() => {
       if (journal.pending.length > sent) beaconEvents(sessionId, writer, journal.pending);
     });
@@ -1213,10 +1217,15 @@ function showStaleBanner(unsavedCount) {
   // already refuses the mutation itself; this adds the visible cue the
   // design asks for on top of that guard.
   document.getElementById('finish-btn').disabled = true;
+  cancelRegionPreview();
+  const regionBtn = document.getElementById('region-btn');
+  if (regionBtn) regionBtn.disabled = true;
 }
 
 function hideStaleBanner() {
   state.readOnly = false;
+  const regionBtn = document.getElementById('region-btn');
+  if (regionBtn) regionBtn.disabled = false;
   const el = document.getElementById('banner-stale');
   if (el) el.hidden = true;
 }
@@ -1312,6 +1321,7 @@ async function finish() {
   // op after the revision was copied. Only microtasks pass here, so a second
   // click (its own task) cannot slip in before `finishing` and btn.disabled
   // are set below.
+  cancelRegionPreview();
   await settleReasonPrompt();
   commitNote();   // a note still being typed is part of what is sealed
   const btn = document.getElementById('finish-btn');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EDIT_REASONS, DELETE_REASONS, createReasonSession, classifyKey,
-         openReason, settleReasonPrompt } from '../../app/static/js/reasons.js';
+import { EDIT_REASONS, DELETE_REASONS, REGION_REASONS, REGION_LABELS, REASON_LABELS,
+         createReasonSession, classifyKey, openReason, settleReasonPrompt } from '../../app/static/js/reasons.js';
 
 test('vocabularies mirror journal.py exactly', () => {
   assert.deepEqual([...EDIT_REASONS].sort(),
@@ -210,4 +210,11 @@ test('a second card replaces the first; settleReasonPrompt closes whatever is op
 
 test('settleReasonPrompt with nothing open resolves at once', async () => {
   await settleReasonPrompt();
+});
+
+test('region reasons mirror journal.py and never mix with delete reasons', () => {
+  assert.deepEqual([...REGION_REASONS].sort(), ['excluded_table', 'other_article']);
+  assert.deepEqual(REGION_LABELS.map(([k]) => k).sort(), [...REGION_REASONS].sort());
+  assert.ok([...REGION_REASONS].every((k) => !DELETE_REASONS.has(k)));
+  assert.ok(REASON_LABELS.delete.every(([k]) => !REGION_REASONS.has(k)));
 });

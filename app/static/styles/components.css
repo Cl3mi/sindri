@@ -1060,3 +1060,15 @@ body.health-pending [data-campaign-hide] { display: none !important; }
 .reason-popover .reason-close:hover, .reason-popover .reason-close:focus-visible { color: var(--fg);
   background: var(--bg-hover); outline: none; }
 .reason-popover .chip.picked { border-color: var(--accent); background: var(--bg-hover); font-weight: 600; }
+
+/* Remove region (B2): red where add is amber, so the two modes never look alike. */
+#plan-viewport.removing { cursor: crosshair; }
+#rubber-band.region { border-color: var(--err); background: var(--err-bg); }
+#marker-layer .region-box { position: absolute; border: 1.5px dashed var(--err);
+  background: var(--err-bg); pointer-events: none; }
+#marker-layer .marker.region-doomed { box-shadow: 0 0 0 3px var(--err); }
+/* The reason card lets the pointer through (H8); this one must not, or a click
+   on its body would read as "outside" and cancel it. */
+.reason-popover.region-card { pointer-events: auto; }
+#plan-viewport.removing .marker { cursor: crosshair; }
+#plan-viewport.removing .marker .del { display: none; }

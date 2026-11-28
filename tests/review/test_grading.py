@@ -336,3 +336,63 @@ def test_a_flagged_suggestion_is_graded_as_a_suggestion():
     by = {r["id"]: r for r in g["rows"]}
     assert by["s1"]["grade"] == "suggestion_confirmed" and by["s1"]["flagged"]
     assert by["s2"]["grade"] == "suggestion_left" and by["s2"]["suggested"]
+
+
+REGION = {"seq": 1, "type": "delete_region", "box": [0.0, 0.0, 60.0, 40.0],
+          "ids": ["a", "b", "s"], "reason": "other_article"}
+
+
+def test_a_region_delete_grades_each_row_with_the_region_reason():
+    """B2: a region-removed balloon is still a phantom (it was delivered and
+    the client had to remove it), a region-removed suggestion still a
+    suggestion_deleted; `region` lets the digest count them apart."""
+    prop = [row("a"), row("b", needs_review=True), row("s", suggested=True, pos=0),
+            row("k"), row("c")]
+    ev = [REGION, {"seq": 2, "type": "delete_row", "id": "c", "reason": "duplicate"}]
+    g = grade_session(prop, sealed([row("k")], ev))
+    by = {r["id"]: r for r in g["rows"]}
+    assert g["ungradable"] is None
+    assert [by[i]["grade"] for i in "absk" + "c"] == [
+        "phantom", "phantom", "suggestion_deleted", "confirmed", "phantom"]
+    assert {by[i]["reason"] for i in "abs"} == {"other_article"}
+    assert by["c"]["reason"] == "duplicate"
+    assert [by[i]["region"] for i in "absk" + "c"] == [True, True, True, False, False]
+    assert g["regions"] == ["other_article"]
+
+
+def test_a_session_without_regions_lists_none():
+    g = grade_session([row("a")], sealed([row("a")], []))
+    assert g["regions"] == []
+    assert g["rows"][0]["region"] is False
+
+
+def test_a_scanned_row_removed_by_a_region_is_a_deleted_scan():
+    added = row("m1", source="manual")
+    ev = [{"seq": 1, "type": "scan_read", "row_id": "m1", "box": [1.0, 2.0, 3.0, 4.0],
+           "text": "", "conf": None, "ms": 10, "empty": True},
+          {"seq": 2, "type": "add_row", "row": added},
+          {"seq": 3, "type": "delete_region", "box": [0.0, 0.0, 9.0, 9.0],
+           "ids": ["m1"], "reason": "excluded_table"}]
+    g = grade_session([row("a")], sealed([row("a")], ev))
+    [s] = g["scans"]
+    assert s["outcome"] == "deleted" and s["reason"] == "excluded_table"
+
+
+def test_a_region_reason_outside_the_vocabulary_lists_as_other():
+    """replay does not check reasons and the seal is read raw: a free-text
+    word must never reach the digest, so it is named `other`."""
+    ev = [{**REGION, "reason": "Ø12 H7"}]
+    g = grade_session([row("a")], sealed([row("k")], ev))
+    assert g["regions"] == ["other"]
+
+
+def test_a_reasonless_region_event_is_other_not_a_replay_error():
+    ev = [{k: v for k, v in REGION.items() if k != "reason"}]
+    g = grade_session([row("a")], sealed([], ev))
+    assert g["regions"] == ["other"] and g["ungradable"] is None
+
+
+def test_a_region_event_with_malformed_ids_is_ungradable_not_a_crash():
+    ev = [{**REGION, "ids": 7}]
+    g = grade_session([row("a")], sealed([row("a")], ev))
+    assert g["ungradable"] == "replay_error"

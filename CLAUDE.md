@@ -154,6 +154,21 @@ no flag total, blocks no Finish, and is graded `suggestion_*`; its tooltip is
 "Not ballooned" plus its own reasons, and the filter is labelled
 "Suggestions", not "Low confidence".
 
+**REGION REMOVAL B2 SHIPPED (2026-11-28, feedback sub-project B2,
+`docs/plans/2026-11-28-b2-region-removal-design.md`).** The reviewer UI's
+X tool removes every balloon AND suggestion whose anchor-box centre (bubble if
+no anchor) lies in a drawn region — for a second, uninspected article or the
+material table. The preview journals nothing until a reason is picked from
+`REGION_REASONS` (`other_article`, `excluded_table`; disjoint from
+`DELETE_REASONS`, mirrored in `reasons.js`); one journal event
+`delete_region {box, ids, reason}` carries the ids decided at preview time and
+replay never recomputes them from the box. Grading keeps `phantom` /
+`suggestion_deleted` with `region: True`; the C2 digest counts them apart
+(`regions`, `region_phantom`, ...) and quotes `precision_excl_region` /
+`unflagged_precision_excl_region` BESIDE the unchanged precision figures. No
+pipeline output changed; not priced. Suggesting the region automatically
+(`boxes.find_plain_rectangles`) is a separate, priceable arm.
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then

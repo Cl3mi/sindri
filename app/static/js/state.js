@@ -225,6 +225,34 @@ export function opDeleteRow(id, reason) {
   };
 }
 
+// Remove every row a drawn region caught (B2 design §3): balloons and
+// suggestions alike, one op so one undo restores the whole region. The ids
+// were decided at preview time (region.js) and are never recomputed from the
+// box; replay.py pops exactly these ids, so the two cannot drift.
+export function opDeleteRegion(box, ids, reason) {
+  ids = [...new Set(ids)];   // a dup made replay diverge from export; see opBulkReview
+  const drop = new Set(ids);
+  let removed = [];
+  return {
+    label: 'remove region',
+    describe: () => `remove ${plural(removed.length, 'balloon')} (region)`,
+    do() {
+      removed = state.rows.filter((r) => drop.has(r.id));
+      state.rows = state.rows.filter((r) => !drop.has(r.id));
+      renumber();
+      // independently: the anchor can sit on a removed row while the selection
+      // is a kept one, and clearing both would drop a live selection
+      if (drop.has(state.selectedId)) state.selectedId = null;
+      if (drop.has(state.anchorId)) state.anchorId = null;
+    },
+    undo() {
+      state.rows.push(...removed);
+      renumber();
+    },
+    event: () => ({ type: 'delete_region', box: [...box], ids: [...ids], reason }),
+  };
+}
+
 export function opMoveRow(id, newXY) {
   let oldXY = null, pos = null;
   return {
@@ -408,6 +436,7 @@ export function opFromEvent(e) {
   switch (e.type) {
     case 'add_row': return opAddRow(JSON.parse(JSON.stringify(e.row)));
     case 'delete_row': return opDeleteRow(e.id, e.reason);
+    case 'delete_region': return opDeleteRegion(e.box, e.ids, e.reason);
     case 'move_row': return opMoveRow(e.id, e.xy);
     case 'move_target': return opMoveTarget(e.id, e.box);
     case 'edit_cell': return opEditCell(e.id, e.field, e.new, e.reason);
