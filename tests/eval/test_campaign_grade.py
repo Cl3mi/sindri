@@ -3,8 +3,10 @@ import math
 
 import pytest
 
-from app.eval.campaign_grade import (IDLE_MS, group_metrics, px_to_mm,
-                                     reweight, review_time_ms, sealed_review_time_ms)
+from app.eval.campaign_grade import (DIGEST_KIND, IDLE_MS, group_metrics, px_to_mm,
+                                     ranked_findings, reweight, review_time_ms,
+                                     sealed_review_time_ms)
+from app.eval.digest_scan import scan_grade_digest
 
 
 def test_px_to_mm_uses_render_scale():
@@ -455,6 +457,8 @@ def test_grade_campaign_end_to_end_and_reconciles(tmp_path):
     assert digest["reconciles"] is True and digest["reconcile_problems"] == []
     assert digest["pooled"]["precision"] is not None
     assert set(digest["pooled"]) == {"precision", "unflagged_precision", "flag_precision",
+                                     "precision_excl_region",
+                                     "unflagged_precision_excl_region",
                                      "recall_shipped_vs_client_known",
                                      "recall_with_tray_vs_client_known"}
     assert digest["findings"]["value"][0]["bucket"] == "phantom:duplicate"
@@ -1019,3 +1023,66 @@ def test_an_unusable_approve_stamp_adds_nothing_and_an_idle_tail_is_not_counted(
     assert sealed_review_time_ms(
         {"raw_timing": raw, "approve_t_ms": 1000 + IDLE_MS + 1}, []) == 1000
     assert sealed_review_time_ms({"raw_timing": raw, "approve_t_ms": True}, []) == 1000
+
+
+def _region(grade, reason="other_article", **kw):
+    return {**graded(grade, **kw), "region": True, "reason": reason}
+
+
+def test_region_removed_rows_are_counted_apart_and_excluded_beside_precision():
+    """B2 design §5: precision keeps its definition (a region-removed balloon
+    was delivered and removed), and *_excl_region drops those balloons from
+    the denominator, so both can be quoted from counts in the digest."""
+    rows = [graded("confirmed"), graded("confirmed"), graded("phantom"),
+            _region("phantom"), _region("phantom", flagged=True), _region("suggestion_deleted")]
+    m = group_metrics([{"rows": rows, "missed": [], "scale": 300 / 72.0, "time_ms": 0,
+                        "regions": ["other_article"]}])
+    c = m["counts"]
+    assert (c["region_phantom"], c["unflagged_region_phantom"],
+            c["region_suggestion_deleted"]) == (2, 1, 1)
+    assert math.isclose(m["precision"], 2 / 5)
+    assert math.isclose(m["precision_excl_region"], 2 / 3)
+    assert math.isclose(m["unflagged_precision"], 2 / 4)
+    assert math.isclose(m["unflagged_precision_excl_region"], 2 / 3)
+    assert m["regions"] == {"n": 1, "by_reason": {"other_article": 1},
+                            "balloons": 2, "suggestions": 1}
+    assert scan_grade_digest({"kind": DIGEST_KIND, "groups": {"great": m}}) == []
+
+
+def test_a_group_without_regions_reports_zeros_and_equal_precisions():
+    m = group_metrics([{"rows": [graded("confirmed"), graded("phantom")], "missed": [],
+                        "scale": 300 / 72.0, "time_ms": 0}])
+    assert m["regions"] == {"n": 0, "by_reason": {}, "balloons": 0, "suggestions": 0}
+    assert m["precision_excl_region"] == m["precision"]
+
+
+def test_region_reasons_are_their_own_phantom_buckets_with_levers():
+    f = ranked_findings([{"rows": [_region("phantom"), _region("phantom", "excluded_table")],
+                          "missed": [], "scale": 300 / 72.0}])
+    by = {b["bucket"]: b for b in f["value"]}
+    assert set(by) == {"phantom:other_article", "phantom:excluded_table"}
+    assert by["phantom:other_article"]["lever"].startswith("article boundary")
+    assert by["phantom:excluded_table"]["lever"].startswith("ballooning policy: table")
+
+
+def test_a_free_text_region_reason_buckets_as_other():
+    f = ranked_findings([{"rows": [_region("phantom", "\u00d812 H7")],
+                          "missed": [], "scale": 300 / 72.0}])
+    assert [b["bucket"] for b in f["value"]] == ["phantom:other"]
+
+
+def test_a_region_removed_suggestion_is_not_a_right_drop():
+    """A region says the area is not inspected, not that the drop rule that
+    sent the row to the tray was right."""
+    f = ranked_findings([{"rows": [graded("suggestion_deleted"),
+                                   _region("suggestion_deleted")],
+                          "missed": [], "scale": 300 / 72.0}])
+    assert f["tray_drop_right"] == 1
+
+
+def test_reconcile_flags_region_removals_without_a_region_event():
+    """Removed rows need a region event behind them; the reverse need not hold."""
+    from app.eval import campaign_grade as cg
+    ok = {"regions": {"n": 1, "balloons": 2, "suggestions": 0}}
+    bad = {"regions": {"n": 0, "balloons": 1, "suggestions": 0}}
+    assert cg.region_problem(ok) is False and cg.region_problem(bad) is True

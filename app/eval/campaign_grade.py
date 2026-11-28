@@ -16,7 +16,7 @@ from app.eval.models import GoldDoc, MatchParams
 from app.eval.score import _compare_fields
 from app.models import Characteristic
 from app.review.grading import grade_session
-from app.review.journal import DELETE_REASONS
+from app.review.journal import DELETE_REASONS, REGION_REASONS
 from app.review.replay import note_of
 
 # The first key of each output, and what makes an existing file replaceable.
@@ -144,6 +144,9 @@ def group_metrics(drawings: List[dict]) -> dict:
     counts["missed"] = 0
     counts["missed_scan"] = counts["missed_typed"] = counts["missed_via_unknown"] = 0
     counts["confirmed_explicit"] = counts["unflagged_confirmed_explicit"] = 0
+    counts["region_phantom"] = counts["unflagged_region_phantom"] = 0
+    counts["region_suggestion_deleted"] = 0
+    region_events: Dict[str, int] = {}
     flagged = flagged_wrong = 0
     manual = {g: 0 for g in VALUE_GRADES}
     unflagged = {g: 0 for g in VALUE_GRADES}
@@ -153,12 +156,21 @@ def group_metrics(drawings: List[dict]) -> dict:
     for d in drawings:
         counts["missed"] += len(d["missed"])
         scans += d.get("scans") or []
+        for word in d.get("regions") or []:
+            region_events[word] = region_events.get(word, 0) + 1
         for m in d["missed"]:
             # A row graded before `via` existed is unknown, never 'typed'.
             counts[f"missed_{m.get('via') if m.get('via') in ('scan', 'typed') else 'via_unknown'}"] += 1
         for r in d["rows"]:
             g = r["grade"]
             counts[g] += 1
+            # .get: a row graded before B2 was never removed by a region.
+            if r.get("region"):
+                if g == "phantom":
+                    counts["region_phantom"] += 1
+                    counts["unflagged_region_phantom"] += not r["flagged"]
+                elif g == "suggestion_deleted":
+                    counts["region_suggestion_deleted"] += 1
             # Value grades only: a suggestion was never shipped, so a flag on
             # it says nothing about whether the flag was right.
             if g in VALUE_GRADES:
@@ -236,6 +248,17 @@ def group_metrics(drawings: List[dict]) -> dict:
         "unflagged_precision": _ratio(unflagged["confirmed"], sum(unflagged.values())),
         "unflagged_precision_explicit_only": _ratio(
             counts["unflagged_confirmed_explicit"], sum(unflagged.values())),
+        # B2: the same ratios with region-removed balloons out of the
+        # denominator -- a second article read perfectly but not inspected
+        # would otherwise sink precision. Quote beside, never instead of.
+        "precision_excl_region": _ratio(counts["confirmed"],
+                                        graded_balloons - counts["region_phantom"]),
+        "unflagged_precision_excl_region": _ratio(
+            unflagged["confirmed"], sum(unflagged.values()) - counts["unflagged_region_phantom"]),
+        "regions": {"n": sum(region_events.values()),
+                    "by_reason": dict(sorted(region_events.items())),
+                    "balloons": counts["region_phantom"],
+                    "suggestions": counts["region_suggestion_deleted"]},
         "flag_precision": _ratio(flagged_wrong, flagged),
         "recall_shipped_vs_client_known": _ratio(surviving, known),
         "recall_with_tray_vs_client_known": _ratio(surviving + tray_found, known),
@@ -473,7 +496,8 @@ def _phantom_reason(reason) -> str:
     # journal's own closed vocabulary may name a bucket.
     if reason is None:
         return "none"
-    return reason if isinstance(reason, str) and reason in DELETE_REASONS else "other"
+    return (reason if isinstance(reason, str)
+            and (reason in DELETE_REASONS or reason in REGION_REASONS) else "other")
 
 
 # Correction bucket -> the lever that could move it and that lever's status
@@ -493,6 +517,11 @@ EXACT_LEVERS = {
     # The reader returned nothing: a non-text region was ballooned, which is a
     # detection fault, not a read one.
     "phantom:empty_extraction": ("non-text region detected (detect_regions)", "open"),
+    # B2 region removals: a second article on the sheet, and a table only some
+    # cells of which may be ballooned. Both could later be proposed by the
+    # pipeline (a priced arm), not fixed in the review.
+    "phantom:other_article": ("article boundary (future auto-region arm)", "open"),
+    "phantom:excluded_table": ("ballooning policy: table regions", "open"),
 }
 # Prefix match, FIRST wins, so most-specific first.
 LEVERS = [
@@ -554,6 +583,13 @@ def row_buckets(row, scale) -> List[tuple]:
     return out
 
 
+def region_problem(group: dict) -> bool:
+    """Rows removed by a region imply a region event; the reverse need not
+    hold (a region can catch only the client's manual adds)."""
+    r = group["regions"]
+    return r["balloons"] + r["suggestions"] > 0 and r["n"] == 0
+
+
 def ranked_findings(per_drawing: List[dict]) -> dict:
     """One table per kind (value / placement), each bucket with its count,
     share within its kind, distinct drawings and lever. `per_drawing`:
@@ -577,7 +613,9 @@ def ranked_findings(per_drawing: List[dict]) -> dict:
         for r in d["rows"]:
             for kind, bucket in row_buckets(r, d["scale"]):
                 add(kind, bucket, di)
-            drop_right += r["grade"] == "suggestion_deleted"
+            # A region removal says the area is not inspected, not that the
+            # drop rule which sent the row to the tray was right.
+            drop_right += r["grade"] == "suggestion_deleted" and not r.get("region")
         for _ in d["missed"]:
             add("value", "missed", di)
     out: Dict[str, object] = {}
@@ -596,6 +634,7 @@ def ranked_findings(per_drawing: List[dict]) -> dict:
 
 
 POOLED_METRICS = ("precision", "unflagged_precision", "flag_precision",
+                  "precision_excl_region", "unflagged_precision_excl_region",
                   "recall_shipped_vs_client_known", "recall_with_tray_vs_client_known")
 
 
@@ -664,7 +703,7 @@ def _grade_one(d, facts) -> dict:
     if g["ungradable"]:
         return {"status": "ungradable", "reason": g["ungradable"]}
     return {"status": "approved", "reason": None, "rows": g["rows"], "missed": g["missed"],
-            "scans": g["scans"], "scale": scale, "time_ms": sealed_review_time_ms(d.sealed, d.events)}
+            "scans": g["scans"], "regions": g["regions"], "scale": scale, "time_ms": sealed_review_time_ms(d.sealed, d.events)}
 
 
 def _note(sealed) -> Optional[str]:
@@ -840,6 +879,12 @@ def grade_campaign(records, gold_by_hash: Optional[Dict[str, GoldDoc]] = None,
             problems.append(f"group_flag_partition:{grp}")
         if not (c["unflagged_confirmed_explicit"] <= c["confirmed_explicit"] <= c["confirmed"]):
             problems.append(f"group_explicit:{grp}")
+        # Region removals are a subset of what they are counted beside.
+        if not (c["unflagged_region_phantom"] <= c["region_phantom"] <= c["phantom"]
+                and c["unflagged_region_phantom"] <= c["unflagged_phantom"]
+                and c["region_suggestion_deleted"] <= c["suggestion_deleted"]
+                and not region_problem(groups[grp])):
+            problems.append(f"group_region:{grp}")
         if c["missed_scan"] + c["missed_typed"] + c["missed_via_unknown"] != c["missed"]:
             problems.append(f"group_missed_via:{grp}")
         sc = groups[grp]["scans"]
