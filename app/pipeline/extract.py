@@ -253,24 +253,46 @@ def _regions_overlap(a, b, min_frac: float = 0.5) -> bool:
 SUGGESTION_REASON = "low confidence — not ballooned; confirm to add"
 
 
-def _policy_with_suggestions(results, drop_stages=None):
+def _policy_with_suggestions(results, drop_stages=None, flag_rules=None):
     """(kept, suggestions): the active policy, with rows dropped by stage 2 or
     later KEPT ASIDE for the reviewer instead of deleted
     (docs/plans/2026-10-07-suggestion-tray-design.md). Stage 1 removes
     duplicates of a balloon, which are not suggestions. Flags first, then the
-    stages, exactly as _apply_active_policy has always run them."""
+    stages, exactly as _apply_active_policy has always run them.
+
+    A tray row carries the reason of the rule that put it there when that
+    rule has one (policy_rules.DROP_REASONS: the client's never-balloon
+    classes), else the generic SUGGESTION_REASON. `flag_rules` defaults to
+    the active ones; app/eval/class_check.py names its own to price a flag.
+
+    The reasons for a stage are judged on the list THAT stage saw (`seen`:
+    the input minus what earlier stages removed), because that is the list
+    its rules fired on. The original list would let a chars-dependent rule
+    miss (a neighbour an earlier stage removed is gone); the final kept list
+    would lose every row this stage dropped. They are also all judged BEFORE
+    any row of the stage is mutated, so tagging one row (pos, suggested,
+    reasons) can never change what a sibling's rule sees."""
+    names = pr.ACTIVE_FLAG_RULES if flag_rules is None else flag_rules
     for c in results:
-        extra = pr.apply_flag_rules(c, pr.ACTIVE_FLAG_RULES)
+        extra = pr.apply_flag_rules(c, names)
         if extra:
             c.needs_review = True
             c.review_reasons = [*c.review_reasons, *extra]
     stages = pr.ACTIVE_DROP_STAGES if drop_stages is None else drop_stages
     kept, dropped = pr.split_drop_stages(results, stages)
-    suggestions = [c for stage in dropped[1:] for c in stage]
-    for c in suggestions:
-        c.suggested = True
-        c.pos = 0
-        c.review_reasons = [*c.review_reasons, SUGGESTION_REASON]
+    suggestions = []
+    seen = results
+    for k, (stage_names, rows) in enumerate(zip(stages, dropped)):
+        if k >= 1:
+            whys = [pr.drop_reasons(c, seen, stage_names) or [SUGGESTION_REASON]
+                    for c in rows]
+            for c, why in zip(rows, whys):
+                c.suggested = True
+                c.pos = 0
+                c.review_reasons = [*c.review_reasons, *why]
+                suggestions.append(c)
+        gone = {id(c) for c in rows}
+        seen = [c for c in seen if id(c) not in gone]
     return kept, suggestions
 
 

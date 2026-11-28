@@ -218,3 +218,19 @@ def test_reapply_of_a_pre_tray_dump_yields_its_drops_as_suggestions():
     out = reapply_current_code(_dump([keep, low]))
     assert [c.pos for c in out.result.characteristics] == [1]
     assert [c.confidence for c in out.result.suggestions] == [0.9]
+
+
+def test_reapply_prices_a_named_flag_rule_through_the_real_policy():
+    """class_check prices material_core by re-running the post-read policy
+    with that flag: a flagged material row is out of material_kind's reach
+    (it drops only unflagged rows) and stays in front of a reviewer; under the
+    default flags the same row is dropped to the tray."""
+    row = _tray_row(kind="material", char_type="", nominal="", upper_tol="",
+                    lower_tol="", raw_text="S235JR", confidence=0.9)
+    out = reapply_current_code(_dump([row]), flag_rules=("material_core",))
+    assert [c.raw_text for c in out.result.characteristics] == ["S235JR"]
+    assert out.result.characteristics[0].needs_review
+    assert not out.result.suggestions
+    out = reapply_current_code(_dump([row]))
+    assert not out.result.characteristics
+    assert [c.raw_text for c in out.result.suggestions] == ["S235JR"]

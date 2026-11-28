@@ -51,7 +51,8 @@ def _known_note_positions(result):
 
 
 def reapply_current_code(dump: PredictionDump, fill: bool = False,
-                         drop_stages=None, conventions=None) -> PredictionDump:
+                         drop_stages=None, conventions=None,
+                         flag_rules=None) -> PredictionDump:
     """A copy of `dump` as today's post-read code would have emitted it.
 
     Never mutates `dump`. For each characteristic: re-parse `raw_text` with
@@ -63,7 +64,10 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
 
     `conventions` names the value conventions to parse with; None keeps
     parse_value's default (ACTIVE), so `--reapply-policy` is unchanged. It lets
-    `reparse-check` price one convention through the whole post-read pipeline."""
+    `reparse-check` price one convention through the whole post-read pipeline.
+
+    `flag_rules` names the flag rules to apply; None keeps ACTIVE (class_check
+    prices a flag candidate this way)."""
     dump = copy.deepcopy(dump)
     known_positions = _known_note_positions(dump.result)
     new_chars = []
@@ -85,7 +89,8 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
         new_chars.append(fresh)
     stages = pr.ACTIVE_DROP_STAGES if drop_stages is None else drop_stages
     if not fill:
-        kept, suggestions = _policy_with_suggestions(new_chars, stages)
+        kept, suggestions = _policy_with_suggestions(new_chars, stages,
+                                                     flag_rules=flag_rules)
         dump.result.characteristics = kept
         dump.result.suggestions = suggestions
         return dump
