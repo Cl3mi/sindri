@@ -13,15 +13,17 @@
 
 import {
   state, on, emit, clearSelection, showAnchorFor,
-  apply, opAddRow, opDeleteRow, opMoveRow, opMoveTarget, reasonIO,
+  apply, opAddRow, opDeleteRow, opMoveRow, opMoveTarget, opDeleteRegion, reasonIO,
 } from './state.js';
 import { readRegion } from './api.js';
 import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
-import { openReason } from './reasons.js';
+import { openReason, settleReasonPrompt } from './reasons.js';
 import { toast } from './ui.js';
 import { scanEvent } from './scanlog.js';
 import { leaderSegment, leadersToDraw } from './leader.js';
 import { markerTitle } from './marker.js';
+import { rowsInRegion, createRegionPreview, regionTitle } from './region.js';
+import { openRegionCard } from './regioncard.js';
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
@@ -30,7 +32,10 @@ const ZOOM_STEP = 1.2;
 let viewport, stage, markerLayer, rubber, img, empty;
 let zoom = 1, tx = 0, ty = 0;
 let panning = false, spaceDown = false, altDown = false, panStart = null;
-let addMode = false, panMode = false;
+let addMode = false, panMode = false, regionMode = false;
+// The remove-region preview (B2): the caught ids, the card's close(), and the
+// ids drawn red. Null/empty whenever no preview is open.
+let regionPreview = null, closeRegionCard = null, doomed = new Set();
 let drawing = null;        // { startView }
 let bgClick = null;        // { x, y } mousedown on empty canvas, resolved on mouseup
 // Leader lines: the export's thin blue line from balloon rim to value. Marker
@@ -57,6 +62,12 @@ export function initViewer() {
   // selection until the next unrelated re-render.
   on('select', () => renderMarkers());
   on('hover', () => syncLeaders());
+  // Another op (an undo, an edit in the table) or a new drawing makes the
+  // caught set stale: drop the preview. The commit's own op is not "another
+  // op" -- createRegionPreview leaves 'open' before it applies.
+  const dropPreview = () => { if (regionPreview?.phase === 'open') closeRegionCard?.(); };
+  on('op', dropPreview);
+  on('session', dropPreview);
 
   bindZoomControls();
   bindLeaderToggle();
@@ -73,6 +84,7 @@ function bindZoomControls() {
   document.getElementById('zoom-100') .addEventListener('click', () => setZoom(1, viewportCenter()));
   document.getElementById('pan-btn')  .addEventListener('click', togglePan);
   document.getElementById('add-btn')  .addEventListener('click', toggleAdd);
+  document.getElementById('region-btn').addEventListener('click', toggleRegion);
 }
 
 function onSession() {
@@ -188,7 +200,8 @@ function bindMouse() {
 
   viewport.addEventListener('mousedown', (e) => {
     if (!img) return;
-    if (e.target.closest('.marker .del')) return;        // delete-x click
+    // delete-x click; in region mode the badge is hidden and a click is a drag start
+    if (!regionMode && e.target.closest('.marker .del')) return;
     const onMarker = e.target.closest('.marker');
 
     // PAN (space/alt + drag, persistent pan mode, or middle-button).
@@ -207,6 +220,18 @@ function bindMouse() {
       drawing = { startView: v };
       rubber.style.display = 'block';
       Object.assign(rubber.style, { left: v.x + 'px', top: v.y + 'px', width: '0px', height: '0px' });
+      return;
+    }
+
+    // REMOVE REGION (B2): the add rubber band, read as a region. Also on top
+    // of a marker: a region is usually drawn over a crowd of them.
+    if (regionMode && !regionPreview && e.button === 0 && !state.readOnly) {
+      const v = viewportPoint(e.clientX, e.clientY);
+      drawing = { startView: v, region: true };
+      rubber.classList.add('region');
+      rubber.style.display = 'block';
+      Object.assign(rubber.style, { left: v.x + 'px', top: v.y + 'px', width: '0px', height: '0px' });
+      e.preventDefault();
       return;
     }
 
@@ -314,15 +339,16 @@ function bindMouse() {
       viewport.classList.remove('panning');
     }
     if (drawing) {
-      const start = drawing.startView;
+      const { startView: start, region } = drawing;
       const v = viewportPoint(e.clientX, e.clientY);
       const p0 = viewToPlan(Math.min(start.x, v.x), Math.min(start.y, v.y));
       const p1 = viewToPlan(Math.max(start.x, v.x), Math.max(start.y, v.y));
       rubber.style.display = 'none';
+      rubber.classList.remove('region');
       drawing = null;
-      if ((p1.x - p0.x) >= 4 && (p1.y - p0.y) >= 4) {
-        await runReadRegion([p0.x, p0.y, p1.x, p1.y]);
-      }
+      const big = (p1.x - p0.x) >= 4 && (p1.y - p0.y) >= 4;
+      if (big && region) openRegionPreview([p0.x, p0.y, p1.x, p1.y]);
+      else if (big) await runReadRegion([p0.x, p0.y, p1.x, p1.y]);
     }
     if (anchorDrag) {
       const { id, box, origin, active } = anchorDrag;
@@ -367,7 +393,7 @@ function bindMouse() {
 
   // delete-x click
   markerLayer.addEventListener('click', (e) => {
-    const del = e.target.closest('.del');
+    const del = regionMode ? null : e.target.closest('.del');
     if (del) {
       const m = del.closest('.marker');
       const id = m?.dataset.id;
@@ -403,6 +429,9 @@ function bindKeys() {
     if (e.key.toLowerCase() === 'f') { fitPage(); }
     if (e.key.toLowerCase() === 'a') { toggleAdd(); }
     if (e.key.toLowerCase() === 'h') { togglePan(); }
+    // Plain x only: Ctrl/Cmd+X is cut, not a mode.
+    if (e.key.toLowerCase() === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleRegion(); }
+    if (e.key === 'Escape' && regionMode && !regionPreview) { setMode(null); }
     if (e.key === 'Escape' && state.selectedId) { clearSelection(); }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (state.selectedId) {
@@ -449,23 +478,42 @@ function isEditingText(el) {
   return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT';
 }
 
-function toggleAdd() {
-  addMode = !addMode;
-  if (addMode) setPan(false);          // add and pan are mutually exclusive
+// Add, Pan and Remove-region are one exclusive mode (B2): with two at once a
+// drag would mean two things.
+function setMode(mode) {
+  // A or H with a card open is a way out of it. onClose nulls regionPreview
+  // BEFORE its own setMode(null), so that inner call sees no preview and does
+  // not close again; this outer call then carries on to the requested mode.
+  if (regionPreview && mode !== 'region') closeRegionCard?.();
+  addMode = mode === 'add';
+  panMode = mode === 'pan';
+  regionMode = mode === 'region';
   document.getElementById('add-btn').classList.toggle('active', addMode);
+  document.getElementById('pan-btn').classList.toggle('active', panMode);
+  document.getElementById('region-btn').classList.toggle('active', regionMode);
   viewport.classList.toggle('adding', addMode);
+  viewport.classList.toggle('panmode', panMode);
+  viewport.classList.toggle('removing', regionMode);
+}
+function toggleAdd() { setMode(addMode ? null : 'add'); }
+function togglePan() { setMode(panMode ? null : 'pan'); }
+function toggleRegion() {
+  // Read-only: apply() would refuse the delete, so the mode would only
+  // preview a removal that can never happen.
+  if (state.readOnly) return;
+  // With a card open this press is a cancel, not a toggle: onClose leaves the
+  // mode off and flipping it again would turn it back on.
+  if (regionPreview) { closeRegionCard?.(); return; }
+  // A card left open by an earlier edit/delete would steal the digit keys.
+  if (!regionMode) settleReasonPrompt();
+  setMode(regionMode ? null : 'region');
 }
 
-function togglePan() { setPan(!panMode); }
-function setPan(on) {
-  panMode = on;
-  if (panMode && addMode) {             // leaving add-mode when entering pan
-    addMode = false;
-    document.getElementById('add-btn').classList.remove('active');
-    viewport.classList.remove('adding');
-  }
-  document.getElementById('pan-btn').classList.toggle('active', panMode);
-  viewport.classList.toggle('panmode', panMode);
+// Navigating away, sealing, or losing the writer must not leave a card that a
+// stray digit on another screen could commit against the hidden drawing.
+export function cancelRegionPreview() {
+  closeRegionCard?.();
+  if (regionMode) setMode(null);
 }
 
 async function runReadRegion(planBox) {
@@ -506,6 +554,55 @@ function cssEsc(id) {
   return (window.CSS && CSS.escape) ? CSS.escape(id) : String(id).replace(/"/g, '\\"');
 }
 
+// ----- remove region (B2 design §4) -----------------------------------
+function openRegionPreview(planBox) {
+  // A reason card from an earlier edit/delete would register its key handler
+  // first and take the digits meant for this one.
+  settleReasonPrompt();
+  // The region mousedown preventDefaults, so a table cell focused earlier keeps focus and classifyKey would read the digit as typing into it.
+  if (isEditingText(document.activeElement)) document.activeElement.blur();
+  const caught = rowsInRegion(state.rows, planBox);
+  if (!caught.length) {
+    // Nothing journaled; the mode stays on so the reviewer can redraw.
+    toast({ kind: 'info', title: 'No balloons in this region' });
+    return;
+  }
+  regionPreview = createRegionPreview(planBox, caught,
+    { rows: () => state.rows, apply, makeOp: opDeleteRegion, readOnly: () => state.readOnly });
+  doomed = new Set(regionPreview.ids);
+  renderMarkers();
+  // The card is placed once; the box follows a zoom or pan, the card does not.
+  const rect = markerLayer.querySelector('.region-box').getBoundingClientRect();
+  const summary = regionPreview.summary;
+  closeRegionCard = openRegionCard(regionPreview, rect, (committed) => {
+    regionPreview = null;
+    closeRegionCard = null;
+    doomed = new Set();
+    setMode(null);                 // one-shot: it is destructive
+    renderMarkers();
+    if (committed) {
+      toast({ kind: 'ok', title: regionTitle(summary).replace(/^Remove/, 'Removed'),
+              msg: 'Ctrl+Z restores them' });
+    }
+  });
+}
+
+// The region stays drawn while its card is open, in plan coordinates so a
+// zoom or pan keeps it on the drawing.
+function syncRegionBox() {
+  let el = markerLayer.querySelector('.region-box');
+  if (!regionPreview) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'region-box';
+    markerLayer.appendChild(el);
+  }
+  const [x0, y0, x1, y1] = regionPreview.box;
+  const a = planToView(x0, y0), b = planToView(x1, y1);
+  Object.assign(el.style, { left: a.x + 'px', top: a.y + 'px',
+                            width: (b.x - a.x) + 'px', height: (b.y - a.y) + 'px' });
+}
+
 function renderMarkers() {
   if (!img) { markerLayer.innerHTML = ''; return; }
   const existing = new Map();
@@ -539,6 +636,7 @@ function renderMarkers() {
     m.classList.toggle('has-noteref',  !!r.note_ref_pos);
     m.classList.toggle('selected',     r.id === state.selectedId);
     m.classList.toggle('linked',       r.id === state.hoverId && r.id !== state.selectedId);
+    m.classList.toggle('region-doomed', doomed.has(r.id));
     m.title = markerTitle(r);
     // The region a suggestion would number, outlined so the reviewer sees
     // WHAT is suggested, not just a floating "?".
@@ -553,6 +651,7 @@ function renderMarkers() {
     if (!r || !r.suggested) b.remove();
   });
   syncAnchorBox();
+  syncRegionBox();
   syncLeaders();
 }
 
