@@ -123,3 +123,15 @@ def test_mismatches_compares_whether_a_row_needs_review():
     replayed = replay([row("a")], [ev(1, "flag", ids=["a"])])
     assert mismatches(replayed, [row("a", needs_review=True)], []) == []
     assert mismatches(replayed, [row("a", needs_review=False)], []) == ["a"]
+
+
+def test_delete_region_removes_exactly_its_ids_balloons_and_suggestions():
+    """The ids were decided in the browser at preview time; replay pops them
+    and never looks at the box, so it cannot disagree with what the reviewer
+    saw. An id already gone is a no-op, as for delete_row."""
+    proposal = [row("a"), row("b"), row("s", suggested=True), row("keep")]
+    out = replay(proposal, [
+        ev(1, "delete_region", box=[0, 0, 9, 9], ids=["a", "s", "gone"], reason="other_article"),
+        ev(2, "delete_region", box=[0, 0, 9, 9], ids=["b"], reason="excluded_table"),
+    ])
+    assert set(out) == {"keep"}

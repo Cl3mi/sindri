@@ -653,3 +653,41 @@ def test_a_bad_approve_t_ms_is_stored_as_none_never_raised(store, writer, bad):
     store.append(SID, writer, [ev(1, "accept", ids=["a"])])
     store.seal(SID, writer, 1, [row("a"), row("b")], ["a"], approve_t_ms=bad)
     assert _sealed(store)["approve_t_ms"] is None
+
+
+def _region_store(tmp_path):
+    store = ReviewStore(tmp_path)
+    writer = store.create("s1", {}, {"rows": [
+        {"id": "a", "needs_review": True, "suggested": False},
+        {"id": "b", "needs_review": False, "suggested": False},
+        {"id": "c", "needs_review": True, "suggested": False},
+        {"id": "s", "needs_review": False, "suggested": True},
+    ]})
+    store.append("s1", writer, [{"seq": 1, "type": "delete_region", "box": [0, 0, 50, 50],
+                                 "ids": ["a", "b", "s"], "reason": "other_article"}])
+    return store, writer
+
+
+def test_a_region_delete_counts_in_progress_and_seals_cleanly(tmp_path):
+    """Progress and seal both replay the journal, so a region delete moves the
+    work list's counts and seals without a mismatch."""
+    store, writer = _region_store(tmp_path)
+    assert store.progress("s1") == {"flagged_total": 1, "flagged_open": 1, "unchecked": 0}
+    out = store.seal("s1", writer, 1, [{"id": "c", "needs_review": True, "suggested": False}], [])
+    assert out == {"revision": 1, "replay_ok": True}
+
+
+def test_an_undone_region_delete_restores_progress(tmp_path):
+    """A retracted region delete never reaches replay: net_events cancels it
+    like any op, so the work list's counts return to the proposal's and the
+    seal sees every original row."""
+    store, writer = _region_store(tmp_path)
+    store.append("s1", writer, [{"seq": 2, "type": "retract", "target": 1}])
+    assert store.progress("s1") == {"flagged_total": 2, "flagged_open": 2, "unchecked": 1}
+    originals = [
+        {"id": "a", "needs_review": True, "suggested": False},
+        {"id": "b", "needs_review": False, "suggested": False},
+        {"id": "c", "needs_review": True, "suggested": False},
+        {"id": "s", "needs_review": False, "suggested": True},
+    ]
+    assert store.seal("s1", writer, 2, originals, []) == {"revision": 1, "replay_ok": True}
