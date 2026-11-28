@@ -6,7 +6,8 @@ the event it undid; and only the NET operations survive a seal."""
 import pytest
 
 from app.review.journal import (
-    EVENT_TYPES, JournalError, contiguous_seq, net_events, validate_event)
+    EVENT_TYPES, REGION_REASONS, JournalError, contiguous_seq, net_events,
+    validate_event)
 
 
 def ev(seq, type_, **kw):
@@ -17,7 +18,7 @@ def test_vocabulary_is_exactly_the_known_operations():
     assert EVENT_TYPES == {
         "add_row", "delete_row", "move_row", "edit_cell",
         "accept", "unaccept", "confirm_suggestions", "retract",
-        "move_target", "set_note", "flag", "scan_read"}
+        "move_target", "set_note", "flag", "scan_read", "delete_region"}
 
 
 @pytest.mark.parametrize("bad", [
@@ -241,3 +242,51 @@ def test_a_late_reason_pick_nets_to_the_single_explained_edit():
     net = net_events(events)
     assert [e["seq"] for e in net] == [3]
     assert net[0]["reason"] == "misread_digit"
+
+
+# B2 (docs/plans/2026-11-28-b2-region-removal-design.md §3): one event removes
+# every row a drawn region caught. The ids are explicit -- replay never
+# recomputes them from the box -- and the reason is required, from its own set.
+GOOD_REGION = {"seq": 1, "type": "delete_region", "box": [10, 20, 300, 400],
+               "ids": ["a", "s1"], "reason": "other_article"}
+
+
+def test_region_reasons_are_their_own_vocabulary():
+    """The single-balloon card must never offer 'Second article', and a
+    delete_row must never carry a region reason: the sets are disjoint."""
+    from app.review.journal import DELETE_REASONS
+    assert REGION_REASONS == {"other_article", "excluded_table"}
+    assert not REGION_REASONS & DELETE_REASONS
+
+
+def test_a_wellformed_region_delete_validates():
+    validate_event(GOOD_REGION)
+    validate_event({**GOOD_REGION, "reason": "excluded_table"})
+
+
+@pytest.mark.parametrize("patch", [
+    {"ids": []},                                # an empty region journals nothing
+    {"ids": "a"},                               # not a list
+    {"ids": ["a", 5]},                          # element not a string
+    {"box": [300, 20, 10, 400]},                # inverted
+    {"box": [10, 20, 300]},                     # three numbers
+    {"box": [10, 20, 300, float("inf")]},       # non-finite breaks /open forever
+    {"box": [True, 20, 300, 400]},              # bool is not a coordinate
+    {"reason": None},                           # the reason is required
+    {"reason": "duplicate"},                    # a single-delete reason
+    {"reason": "second_article"},               # not in the set
+])
+def test_a_malformed_region_delete_is_refused(patch):
+    with pytest.raises(JournalError):
+        validate_event({**GOOD_REGION, **patch})
+
+
+def test_a_region_delete_without_a_reason_key_is_refused():
+    bad = {k: v for k, v in GOOD_REGION.items() if k != "reason"}
+    with pytest.raises(JournalError):
+        validate_event(bad)
+
+
+def test_a_region_reason_on_a_single_delete_is_refused():
+    with pytest.raises(JournalError):
+        validate_event({"seq": 1, "type": "delete_row", "id": "a", "reason": "other_article"})

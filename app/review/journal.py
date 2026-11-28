@@ -13,7 +13,7 @@ from typing import Iterable, List, Set
 EVENT_TYPES = frozenset({
     "add_row", "delete_row", "move_row", "edit_cell",
     "accept", "unaccept", "confirm_suggestions", "retract",
-    "move_target", "set_note", "flag", "scan_read",
+    "move_target", "set_note", "flag", "scan_read", "delete_region",
 })
 
 # Events that record something the reviewer DID but are not operations on a
@@ -46,6 +46,12 @@ DELETE_REASONS = frozenset({
     "duplicate", "not_a_characteristic", "unballooned_real_dimension",
     "wrong_region", "empty_extraction", "other",
 })
+# Why a whole drawn region lost its balloons (B2 design §3): a second article
+# on the sheet that is not inspected, or a table only a few cells of which may
+# be ballooned. Separate from DELETE_REASONS on purpose: the single-balloon
+# card must never offer these, and a delete_row must never carry one.
+# app/static/js/reasons.js mirrors them (REGION_REASONS).
+REGION_REASONS = frozenset({"other_article", "excluded_table"})
 # A per-drawing note is a sentence or two of policy ("we never balloon
 # chamfers"), not a document; the bound keeps one event from bloating a
 # journal that is replayed on every seal.
@@ -112,6 +118,21 @@ def validate_event(e) -> None:
         reason = e.get("reason")
         if reason is not None and reason not in DELETE_REASONS:
             raise JournalError(f"delete_row reason must be one of {sorted(DELETE_REASONS)} or absent")
+    elif type_ == "delete_region":
+        box = e.get("box")
+        if (not isinstance(box, list) or len(box) != 4
+                or not all(_is_number(v) for v in box)
+                or not (box[0] < box[2] and box[1] < box[3])):
+            raise JournalError("delete_region needs box as [x0, y0, x1, y1] with x0<x1, y0<y1")
+        ids = e.get("ids")
+        # Never empty: the UI journals nothing for a region that caught
+        # nothing, so an empty one is a broken client, not a reviewer act.
+        if not isinstance(ids, list) or not ids or not all(_is_str(i) for i in ids):
+            raise JournalError("delete_region needs ids as a non-empty list of strings")
+        # Required, unlike delete_row's: the preview card only commits on a
+        # pick, so a region without a reason never came from the UI.
+        if e.get("reason") not in REGION_REASONS:
+            raise JournalError(f"delete_region reason must be one of {sorted(REGION_REASONS)}")
     elif type_ == "add_row":
         row = e.get("row")
         if not isinstance(row, dict) or not _is_str(row.get("id")):
