@@ -1,0 +1,424 @@
+{
+ "kind": "class-check-digest",
+ "n_docs": 49,
+ "base_flags": [
+  "nondim_kind",
+  "no_tolerance",
+  "limit_filled"
+ ],
+ "base_stages": [
+  [
+   "contained_duplicate"
+  ],
+  [
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster"
+  ]
+ ],
+ "diagnostic_only": false,
+ "input_drop_rules": [
+  []
+ ],
+ "shapes": {
+  "bracketed": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "count_multiplier": {
+   "all": 8,
+   "matched": 4,
+   "false": 4,
+   "tray": 0
+  },
+  "single_letter": {
+   "all": 31,
+   "matched": 11,
+   "false": 20,
+   "tray": 0
+  },
+  "number_list": {
+   "all": 6,
+   "matched": 2,
+   "false": 4,
+   "tray": 0
+  },
+  "material_core": {
+   "all": 4,
+   "matched": 0,
+   "false": 2,
+   "tray": 2
+  },
+  "has_paren": {
+   "all": 18,
+   "matched": 7,
+   "false": 4,
+   "tray": 7
+  },
+  "ends_x": {
+   "all": 36,
+   "matched": 20,
+   "false": 16,
+   "tray": 0
+  }
+ },
+ "rules": {
+  "count_multiplier": {
+   "dropped": {
+    "false_flagged": 4,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 3,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 7
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6446,
+    "cost": 119.5102,
+    "cost_per_weighting": [
+     119.5102,
+     207.4286,
+     75.6122,
+     150.8571,
+     92.8163,
+     48.3061
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 402,
+     "missed": 429,
+     "false_detection": 468,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "gdt_no_zone": {
+   "dropped": {
+    "false_flagged": 8,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 7,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 15
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6421,
+    "cost": 119.8571,
+    "cost_per_weighting": [
+     119.8571,
+     208.3878,
+     75.6531,
+     150.9388,
+     93.1429,
+     48.3265
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 399,
+     "missed": 432,
+     "false_detection": 463,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "theoretical_no_nominal": {
+   "dropped": {
+    "false_flagged": 12,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 7,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 19
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6437,
+    "cost": 119.2449,
+    "cost_per_weighting": [
+     119.2449,
+     207.3673,
+     75.2449,
+     150.1224,
+     92.7347,
+     48.1224
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 401,
+     "missed": 430,
+     "false_detection": 457,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "single_letter": {
+   "dropped": {
+    "false_flagged": 11,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 7,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 18
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6437,
+    "cost": 119.2857,
+    "cost_per_weighting": [
+     119.2857,
+     207.4082,
+     75.2857,
+     150.2041,
+     92.7551,
+     48.1429
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 401,
+     "missed": 430,
+     "false_detection": 458,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "note_number_list": {
+   "dropped": {
+    "false_flagged": 4,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 2,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 6
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6454,
+    "cost": 119.3265,
+    "cost_per_weighting": [
+     119.3265,
+     207.0408,
+     75.5306,
+     150.6939,
+     92.6735,
+     48.2653
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 403,
+     "missed": 428,
+     "false_detection": 468,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "dimension_no_value": {
+   "dropped": {
+    "false_flagged": 14,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 1,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 12,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 27
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6396,
+    "cost": 120.0408,
+    "cost_per_weighting": [
+     120.0408,
+     209.1837,
+     75.5306,
+     150.6939,
+     93.3878,
+     48.2653
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 197,
+     "flagged_error": 397,
+     "missed": 435,
+     "false_detection": 454,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  },
+  "material_core": {
+   "returned_material": 2,
+   "returned_coating_or_weight": 0,
+   "newly_flagged": 2,
+   "material_kind_remaining": 14,
+   "not_measured": false,
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6462,
+    "cost": 119.4286,
+    "cost_per_weighting": [
+     119.4286,
+     206.9388,
+     75.7347,
+     151.102,
+     92.6735,
+     48.3673
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 198,
+     "flagged_error": 404,
+     "missed": 427,
+     "false_detection": 475,
+     "escaped_error": 6
+    }
+   },
+   "passes": true
+  }
+ },
+ "control": {
+  "correct": 172,
+  "escaped": 6,
+  "phantom": 16,
+  "delivered": 194,
+  "delivered_precision": 0.8866,
+  "matched_precision": 0.9663,
+  "recall": 0.6462,
+  "cost": 119.3469,
+  "cost_per_weighting": [
+   119.3469,
+   206.8571,
+   75.6531,
+   150.9388,
+   92.6327,
+   48.3265
+  ],
+  "counts": {
+   "correct": 172,
+   "flagged_correct": 198,
+   "flagged_error": 404,
+   "missed": 427,
+   "false_detection": 473,
+   "escaped_error": 6
+  }
+ },
+ "joint": {
+  "rules": [
+   "count_multiplier",
+   "gdt_no_zone",
+   "theoretical_no_nominal",
+   "single_letter",
+   "note_number_list",
+   "dimension_no_value"
+  ],
+  "dropped": {
+   "false_flagged": 42,
+   "false_unflagged": 0,
+   "policy_excluded_flagged": 0,
+   "policy_excluded_unflagged": 0,
+   "collateral_fully_correct_flagged": 1,
+   "collateral_fully_correct_unflagged": 0,
+   "collateral_other_flagged": 31,
+   "collateral_other_unflagged": 0,
+   "unscored": 0,
+   "fired": 74
+  },
+  "after": {
+   "correct": 172,
+   "escaped": 6,
+   "phantom": 16,
+   "delivered": 194,
+   "delivered_precision": 0.8866,
+   "matched_precision": 0.9663,
+   "recall": 0.6288,
+   "cost": 121.0408,
+   "cost_per_weighting": [
+    121.0408,
+    212.8367,
+    75.2041,
+    150.0408,
+    94.551,
+    48.102
+   ],
+   "counts": {
+    "correct": 172,
+    "flagged_correct": 197,
+    "flagged_error": 384,
+    "missed": 448,
+    "false_detection": 420,
+    "escaped_error": 6
+   }
+  },
+  "passes": true
+ }
+}
