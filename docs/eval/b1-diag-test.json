@@ -1,0 +1,176 @@
+{
+ "kind": "class-check-digest",
+ "n_docs": 11,
+ "base_flags": [
+  "nondim_kind",
+  "no_tolerance",
+  "limit_filled"
+ ],
+ "base_stages": [
+  [
+   "contained_duplicate"
+  ],
+  [
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster"
+  ]
+ ],
+ "diagnostic_only": true,
+ "input_drop_rules": [
+  [
+   "contained_duplicate"
+  ]
+ ],
+ "shapes": {
+  "bracketed": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "count_multiplier": {
+   "all": 5,
+   "matched": 1,
+   "false": 4,
+   "tray": 0
+  },
+  "single_letter": {
+   "all": 5,
+   "matched": 1,
+   "false": 3,
+   "tray": 1
+  },
+  "number_list": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "material_core": {
+   "all": 1,
+   "matched": 1,
+   "false": 0,
+   "tray": 0
+  },
+  "has_paren": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "ends_x": {
+   "all": 7,
+   "matched": 1,
+   "false": 5,
+   "tray": 1
+  }
+ },
+ "rules": {
+  "reference_dim": {
+   "dropped": {
+    "false_flagged": 0,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 0,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 0
+   }
+  },
+  "count_multiplier": {
+   "dropped": {
+    "false_flagged": 2,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 1,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 3
+   }
+  },
+  "gdt_no_zone": {
+   "dropped": {
+    "false_flagged": 1,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 0,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 1
+   }
+  },
+  "theoretical_no_nominal": {
+   "dropped": {
+    "false_flagged": 3,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 0,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 3
+   }
+  },
+  "single_letter": {
+   "dropped": {
+    "false_flagged": 3,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 0,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 3
+   }
+  },
+  "note_number_list": {
+   "dropped": {
+    "false_flagged": 0,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 0,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 0
+   }
+  },
+  "dimension_no_value": {
+   "dropped": {
+    "false_flagged": 1,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 4,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 5
+   }
+  },
+  "material_core": {
+   "returned_material": 0,
+   "returned_coating_or_weight": 0,
+   "newly_flagged": 0,
+   "material_kind_remaining": 4,
+   "not_measured": false
+  }
+ }
+}
