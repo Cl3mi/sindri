@@ -100,8 +100,10 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
     # never filled. Flags and drops are order-independent (see
     # _apply_active_policy), so with nothing filled this equals the path above.
     # Stage 1 (contained_duplicate) reads no flag and runs before the fill;
-    # later stages fire only on UNFLAGGED rows, so they must follow the flags
-    # -- which must follow the fill, or no_tolerance would see an unfilled row.
+    # later stages read needs_review (stage 2 fires only on UNFLAGGED rows;
+    # stage 3 fires on either, but its rows' flags still decide the tray
+    # reason), so they must follow the flags -- which must follow the fill,
+    # or no_tolerance would see an unfilled row.
     dump.result.characteristics = pr.apply_drop_stages(new_chars, stages[:1])
     apply_general_tolerance(dump.result)
     for c in dump.result.characteristics:

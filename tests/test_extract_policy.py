@@ -220,3 +220,18 @@ def test_a_tray_reason_is_judged_on_the_list_its_stage_saw(monkeypatch):
                                           flag_rules=())
     assert kept == [b] and sugg == [c]
     assert c.review_reasons[-1] == "short-list reason"
+
+
+def test_the_default_policy_sends_a_flagged_bare_count_to_the_tray():
+    """End to end through the ACTIVE policy (no stages passed): a bare "4x"
+    read with no tolerance is flagged by no_tolerance and then dropped by
+    stage 3's count_multiplier -- a FLAGGED tray row, which stage 2 never
+    produced -- carrying its own reason, while the dimension beside it ships."""
+    rows = [_row(1, raw_text="20 ±0,1", nominal="20", upper_tol="0,1",
+                 lower_tol="-0,1"),
+            _row(5, raw_text="4x", nominal="4")]
+    kept, sugg = _policy_with_suggestions(rows)
+    assert [c.raw_text for c in kept] == ["20 ±0,1"]
+    assert [c.raw_text for c in sugg] == ["4x"]
+    assert sugg[0].needs_review and sugg[0].suggested and sugg[0].pos == 0
+    assert sugg[0].review_reasons[-1] == _pr.DROP_REASONS["count_multiplier"]
