@@ -1411,6 +1411,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Create (git-ignored, never committed): `feedback/b1/diagnostic.sh` in the MAIN repo
 - Create: `docs/plans/2026-11-28-ballooning-policy-registration.md`
 
+**Which dumps (batch-B review, 2026-11-28):** price on `r3-trainpredict`, `r4-control` and `r4-controltest`, NOT the r5 runs. r5 was predicted with stage 2 active before the suggestion tray existed, so its stage-2 drops, every unflagged material row included, were DELETED from the dumps, and `material_core` could never return a row there (the digest marks that `not_measured`). `class_check` reapplies the pinned stage 2 itself, and reapplying stage 2 to r4 reproduced r5 exactly (2026-10-06).
+
 - [ ] **Step 1: Write `feedback/b1/diagnostic.sh`** (with the Write tool; the operator runs it from the repo root in their own terminal: `bash feedback/b1/diagnostic.sh`):
 
 ```bash
@@ -1420,7 +1422,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 set -euo pipefail
 ROOT="${SINDRI_CLIENT_ROOT:-$HOME/sindri-client-data}"
 SCOPE=(--max-pages 1 --dpi 300 --exclude-clamped --splits "$ROOT/meta/splits.json" --weights docs/eval/weights.json --gold "$ROOT/gold" --pdfs "$ROOT/corpus/originals")
-for spec in train:r3-trainpredict dev:r5-control test:r5-controltest; do
+for spec in train:r3-trainpredict dev:r4-control test:r4-controltest; do
   split="${spec%%:*}"; run="${spec#*:}"
   python3 -m app.eval.runner score --run "$ROOT/runs/$run" --split "$split" "${SCOPE[@]}" \
     --name "b1-diag-$split" --out "$ROOT/reports/b1-diag-$split.report.json" \
@@ -1456,7 +1458,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Create: `docs/plans/2026-11-28-ballooning-policy-result.md`
 
 - [ ] **Step 1: Train.** `feedback/b1/price-train.sh` = the diagnostic loop body for `train:r3-trainpredict` only, without `--class-diagnostic`, with `--class-rules <registered survivors, comma-separated>`, names `b1-class-train`, `--class-out docs/eval/b1-class-train.json`. Operator runs it. Read the digest: per rule `passes`, and the feedback clause from Task 9's `class-check.json`. The SELECTED set = rules passing every clause on train.
-- [ ] **Step 2: Dev and test.** `feedback/b1/price-devtest.sh` = the same for `dev:r5-control` and `test:r5-controltest` with `--class-rules <selected set>` only. Operator runs it. A rule is KEPT iff it passes on dev and test too.
+- [ ] **Step 2: Dev and test.** `feedback/b1/price-devtest.sh` = the same for `dev:r4-control` and `test:r4-controltest` with `--class-rules <selected set>` only. Operator runs it. A rule is KEPT iff it passes on dev and test too.
 - [ ] **Step 3: Write the result doc** (prediction vs measured per rule and split, the joint arm, policy-excluded vs collateral, feedback hits, decision). Counts only. If nothing is kept, the result doc says so, `EXPERIMENTS.md` gets the entry, and Task 11 is skipped.
 - [ ] **Step 4: Commit** the result doc and `docs/eval/b1-class-*.json` (`git add` each path, then `git commit -m "Price the ballooning-policy candidates (DERIVED)"` with the trailer).
 
@@ -1474,6 +1476,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/test_policy_rules.py`, `tests/test_extract_policy.py`, the runtime boot test file that already covers `SINDRI_BALLOON_*` (`grep -rln "SINDRI_BALLOON_RADIUS_PT" tests/`)
 
 If `reference_dim` was NOT kept, skip every step that mentions the setting (YAGNI); the rest stands.
+
+**Check before activating (batch-A review):** stage-3 tray rows can be FLAGGED (stage 2 only ever dropped unflagged rows). Read how `app/review/grading.py`'s `suggestion_*` grades, `table.js`'s "Low confidence" filter label and `opConfirmSuggestions`, and the progress counts treat a suggested row with `needs_review=True`. Add a test for each place that must not count it as an open flag, and rename the filter's label if "Low confidence" is now false for its rows.
 
 - [ ] **Step 1: Write the failing tests**
 
