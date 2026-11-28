@@ -39,6 +39,7 @@ _TYPE_KEYS = {
     "retract": {"target"},
     "move_target": {"id", "box"},
     "set_note": {"text"},
+    "delete_region": {"box", "ids", "reason"},
 }
 
 

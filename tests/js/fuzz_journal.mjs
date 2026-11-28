@@ -79,8 +79,15 @@ function randomSteps(steps, ids, log) {
       S.apply(S.opSetNote(t)); label = `note ${t}`;
     } else if (r < 0.82) {
       const sel = anyIds.filter(() => rnd() < 0.4); S.apply(S.opConfirmSuggestions(sel)); label = `confirm ${sel}`;
-    } else if (r < 0.90) {
+    } else if (r < 0.87) {
       const sel = anyIds.filter(() => rnd() < 0.4); S.apply(S.opFlagRows(sel)); label = `flag ${sel}`;
+    } else if (r < 0.90) {
+      // A region delete (B2): explicit ids, never empty (the server refuses an
+      // empty one), possibly naming rows already gone, as the UI never does.
+      const sel = anyIds.filter(() => rnd() < 0.4);
+      if (!sel.length) sel.push(pick(anyIds));
+      S.apply(S.opDeleteRegion([0, 0, 300, 300], sel, pick(['other_article', 'excluded_table'])));
+      label = `region ${sel}`;
     } else if (r < 0.94) {
       // A log-only scan attempt: never an op, never undone, survives compaction.
       S.emit('op', { kind: 'log', event: { type: 'scan_read', row_id: pick([null, 'a', 'm0']),
