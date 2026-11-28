@@ -321,3 +321,18 @@ def test_every_scan_attempt_is_graded_by_what_became_of_its_row():
 def test_a_session_without_scans_grades_with_an_empty_scan_list():
     g = grade_session([row("a")], sealed([row("a")], []))
     assert g["scans"] == []
+
+
+def test_a_flagged_suggestion_is_graded_as_a_suggestion():
+    """Stage-3 drops fire on flagged rows, so a tray row can have
+    needs_review. Its grade is still a suggestion_* one, and the record keeps
+    both facts so the digest can keep it out of the flag counts."""
+    prop = [row("s1", suggested=True, pos=0, needs_review=True),
+            row("s2", suggested=True, pos=0, needs_review=True)]
+    ev = [{"seq": 1, "type": "confirm_suggestions", "ids": ["s1"]}]
+    g = grade_session(prop, sealed([row("s1", needs_review=True),
+                                    row("s2", suggested=True, pos=0, needs_review=True)],
+                                   ev, reviewed=["s1"]))
+    by = {r["id"]: r for r in g["rows"]}
+    assert by["s1"]["grade"] == "suggestion_confirmed" and by["s1"]["flagged"]
+    assert by["s2"]["grade"] == "suggestion_left" and by["s2"]["suggested"]

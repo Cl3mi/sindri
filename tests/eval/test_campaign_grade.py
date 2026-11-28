@@ -107,6 +107,17 @@ def test_flag_precision_ignores_suggestions():
     assert m["flag_precision"] == 0.0 and m["counts"]["suggestion_confirmed"] == 1
 
 
+def test_a_flagged_suggestion_never_enters_the_flag_counts():
+    """Tray rows can be flagged now (stage 3); the counts partition the graded
+    BALLOONS, so a flagged suggestion must be in neither `flagged` nor any
+    unflagged_* bucket."""
+    rows = [graded("confirmed", flagged=True), graded("suggestion_edited", flagged=True),
+            graded("suggestion_left", flagged=True)]
+    c = group_metrics([{"rows": rows, "missed": [], "scale": 1.0, "time_ms": 0}])["counts"]
+    assert c["flagged"] == 1 and c["flagged_wrong"] == 0
+    assert sum(c[f"unflagged_{g}"] for g in ("confirmed", "edited", "phantom")) == 0
+
+
 def test_zero_denominators_are_none_never_zero():
     m = group_metrics([{"rows": [], "missed": [], "scale": 1.0, "time_ms": 0}])
     for k in ("precision", "unflagged_precision", "flag_precision",

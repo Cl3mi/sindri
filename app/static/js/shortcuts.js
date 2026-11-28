@@ -42,7 +42,7 @@ export function initShortcuts() {
     if (e.key === '4') clickFilter('suggested');
 
     // Accept visible -- the same rule as the Accept button: suggestions are
-    // confirmed only inside the Low-confidence filter (key 4).
+    // confirmed only inside the Suggestions filter (key 4).
     if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       acceptRows([]);
