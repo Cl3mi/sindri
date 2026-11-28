@@ -312,3 +312,47 @@ test('confirming a flagged suggestion resolves it: it never was, and never becom
   S.undo();
   assert.deepEqual(S.progress(), { resolved: 0, total: 0, outstanding: 0, unchecked: 0 });
 });
+
+// B2: one op removes every row a region caught, balloons and suggestions
+// alike, and one undo restores them all.
+test('opDeleteRegion removes balloons and suggestions in one undoable op', () => {
+  load([row('a', 0, 0), row('s', 50, 0, { suggested: true }), row('b', 100, 0), row('k', 400, 0)]);
+  S.renumber();
+  S.state.selectedId = 'a'; S.state.anchorId = 'a';
+  const op = S.opDeleteRegion([0, 0, 200, 50], ['a', 's', 'b', 'a'], 'other_article');
+  S.apply(op);
+  assert.deepEqual(S.state.rows.map((r) => r.id), ['k']);
+  assert.equal(S.state.rows[0].pos, 1);
+  assert.equal(S.state.selectedId, null);
+  assert.equal(S.state.anchorId, null);
+  assert.deepEqual(op.event(), { type: 'delete_region', box: [0, 0, 200, 50],
+                                 ids: ['a', 's', 'b'], reason: 'other_article' });
+  S.undo();
+  assert.deepEqual(Object.fromEntries(S.state.rows.map((r) => [r.id, r.pos])),
+                   { a: 1, s: 0, b: 2, k: 3 });
+});
+
+test('a delete_region event restores through opFromEvent and undoes', () => {
+  const rows = [row('a', 0, 0), row('b', 100, 0)];
+  S.restoreSession({ session_id: 's', image_url: '', rows, notes: null },
+    [{ seq: 1, type: 'delete_region', box: [0, 0, 50, 50], ids: ['a'], reason: 'excluded_table' }]);
+  assert.deepEqual(S.state.rows.map((r) => r.id), ['b']);
+  S.undo();
+  assert.deepEqual(S.state.rows.map((r) => r.id).sort(), ['a', 'b']);
+});
+
+test('opDeleteRegion clears selection and anchor independently', () => {
+  load([row('a', 0, 0), row('k', 400, 0)]);
+  S.renumber();
+  S.state.selectedId = 'k'; S.state.anchorId = 'a';
+  S.apply(S.opDeleteRegion([0, 0, 50, 50], ['a'], 'other_article'));
+  assert.equal(S.state.anchorId, null);
+  assert.equal(S.state.selectedId, 'k');
+});
+
+test('opDeleteRegion describe counts only rows actually removed', () => {
+  load([row('k', 400, 0)]);
+  const op = S.opDeleteRegion([0, 0, 50, 50], ['gone', 'gone2'], 'other_article');
+  S.apply(op);
+  assert.equal(op.describe(), 'remove 0 balloons (region)');
+});
