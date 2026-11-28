@@ -106,7 +106,7 @@ def test_main_measures_a_part_and_flags_one_that_does_not_reproduce(world, capsy
     out = capsys.readouterr().out
     assert "NOT MEASURED" in out
     res = json.loads(world.out.read_text())      # parent dir was created
-    assert res["parts"]["bad"] == {"measured": False, "mismatch": 1}
+    assert res["parts"]["bad"] == {"measured": False, "mismatch": 1, "run": "r1"}
     good = res["parts"]["good"]
     assert good["measured"] and good["n_rows"] == 2   # suggested row filtered
     assert good["rules"]["count_multiplier"]["hit_crossed"] == 1
@@ -133,6 +133,44 @@ def test_no_client_root_is_refused(world, monkeypatch, capsys):
     del args[i:i + 2]                            # fall back to the root lookup
     assert cli.main(args) == 2
     assert "no client root" in capsys.readouterr().err
+
+
+def _without_manifest(args):
+    i = args.index("--manifest")
+    return args[:i] + args[i + 2:]
+
+
+def test_without_a_manifest_every_run_dir_is_searched(world):
+    """The share manifest is not kept on every machine (2026-11-28: it was
+    missing on the operator's), so the default searches every run dir."""
+    assert cli.main(_without_manifest(world.args)) == 1
+    good = json.loads(world.out.read_text())["parts"]["good"]
+    assert good["measured"] and good["run"] == "r2"
+
+
+def test_the_first_run_that_reproduces_the_export_is_used(world, monkeypatch):
+    """A part can have dumps in several runs; only the one the export was made
+    from reproduces the client's table, and that one must be chosen -- a run
+    that does not reproduce it is not evidence about the client's numbering."""
+    (world.marks / "bad.marks.json").unlink()
+    runs = Path(world.args[world.args.index("--runs") + 1])
+    (runs / "r1" / f"good{_PRED}").write_text("{}")   # an older, different run
+    stale = SimpleNamespace(scale=2.0, result=SimpleNamespace(
+        render_scale=None, characteristics=[_char(1, "21", "21"),
+                                            _char(2, "4x", "4")]))
+    real = __import__("app.eval.dump", fromlist=["load_dump"]).load_dump
+    monkeypatch.setattr("app.eval.dump.load_dump",
+                        lambda p: stale if Path(p).parent.name == "r1" else real(p))
+    assert cli.main(_without_manifest(world.args)) == 0
+    good = json.loads(world.out.read_text())["parts"]["good"]
+    assert good["measured"] and good["run"] == "r2"
+
+
+def test_run_restricts_the_search(world):
+    args = _without_manifest(world.args) + ["--run", "r1"]
+    assert cli.main(args) == 1
+    err_parts = json.loads(world.out.read_text())["parts"]
+    assert "good" not in err_parts              # its only dump is in r2: skipped
 
 
 def test_a_part_with_no_dump_is_skipped_and_exits_one(world, capsys):
