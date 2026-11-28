@@ -1,0 +1,209 @@
+"""score --class-check prices each ballooning-policy candidate as a third
+drop stage over a PINNED copy of the shipped policy, and splits the matched
+rows it drops by what gold calls them (spec §3.4, §5)."""
+import pytest
+
+from app.eval import class_check as cc
+from app.eval.models import (GoldCharacteristic, GoldDoc, MatchParams,
+                             PredictionDump, ReviewCostWeights, RunConfig)
+from app.models import Characteristic, ExtractionResult
+from tests.eval.test_phantom_profile import RECT, SCALE, _box
+
+
+def _setup(bracket_gold="Klammermaß", n_counts=0, extra=None, tray=()):
+    golds = [
+        GoldCharacteristic(balloon=1, position_pt=(300, 300), char_type="Distance",
+                           nominal="20", upper_tol="0,1", lower_tol="-0,1"),
+        GoldCharacteristic(balloon=2, position_pt=(500, 300), char_type=bracket_gold,
+                           nominal="28"),
+    ]
+    # A "4x" box over a gold "4" with no tolerance: the read is right, no_tolerance
+    # flags it, so count_multiplier would drop a FLAGGED fully-correct row.
+    for k in range(n_counts):
+        golds.append(GoldCharacteristic(balloon=3 + k, position_pt=(700, 700 + 100 * k),
+                                        char_type="Distance", nominal="4"))
+    gold = GoldDoc(doc_id="D", pdf="d", excel="d", page_rect=RECT,
+                   characteristics=golds)
+
+    def c(pos, x, y, raw, kind="dimension", **kw):
+        return Characteristic(pos=pos, kind=kind, raw_text=raw, confidence=0.995,
+                              target_region=_box(x, y), **kw)
+    chars = [c(1, 300, 300, "20 ±0,1"),      # correct, kept by every rule
+             c(2, 500, 300, "(28)"),         # bracketed, matched to gold row 2
+             c(3, 700, 700, "4x"),           # a bare count (a phantom unless n_counts)
+             c(4, 800, 200, "S235JR", kind="material")]
+    chars += [c(5 + k, 700, 800 + 100 * k, "4x") for k in range(n_counts - 1)]
+    # Tray rows as a dump predicted WITH the tray stores them: pos 0.
+    suggestions = [Characteristic(pos=0, kind="material", raw_text=raw,
+                                  confidence=0.995, suggested=True,
+                                  target_region=_box(900, 100 + 50 * k))
+                   for k, raw in enumerate(tray)]
+    dump = PredictionDump(doc_id="D",
+                          config=RunConfig(model_id="s", dpi=300,
+                                           extra=extra or {}),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=chars,
+                                                  suggestions=suggestions))
+    return {"D": dump}, {"D": gold}
+
+
+def _report(**kw):
+    dumps, golds = _setup(**kw.pop("setup", {}))
+    return cc.class_report(dumps, golds, ["D"], ReviewCostWeights(),
+                           MatchParams(), **kw)
+
+
+def _sum(d, *prefixes):
+    return sum(v for k, v in d.items() if k.startswith(prefixes))
+
+
+def test_a_bracketed_row_gold_calls_a_reference_is_policy_excluded():
+    d = _report(rules=["reference_dim"])["rules"]["reference_dim"]["dropped"]
+    assert d["fired"] == 1
+    assert d["policy_excluded_flagged"] + d["policy_excluded_unflagged"] == 1
+    assert _sum(d, "collateral") == 0
+
+
+def test_the_same_row_gold_calls_a_distance_is_collateral():
+    d = _report(rules=["reference_dim"], setup={"bracket_gold": "Distance"}
+                )["rules"]["reference_dim"]["dropped"]
+    assert _sum(d, "policy_excluded") == 0
+    assert _sum(d, "collateral") == 1
+
+
+def test_a_bare_count_with_no_gold_is_a_false_detection():
+    d = _report(rules=["count_multiplier"])["rules"]["count_multiplier"]["dropped"]
+    assert d["fired"] == 1 and d["false_flagged"] + d["false_unflagged"] == 1
+
+
+def test_a_flagged_correct_row_the_rule_drops_is_collateral_and_fails_the_bound():
+    r = _report(rules=["count_multiplier"], setup={"n_counts": 1})
+    d = r["rules"]["count_multiplier"]["dropped"]
+    assert d["fired"] == 1 and d["collateral_fully_correct_flagged"] == 1
+    # Two collateral rows plus a phantom "4x" far from all gold: the rule now
+    # also removes a false detection, so the collateral bound ALONE decides --
+    # without the phantom, the false-detection clause failed it first.
+    dumps, golds = _setup(n_counts=2)
+    phantom = dumps["D"].result.characteristics[2].model_copy(
+        update={"pos": 99, "target_region": _box(100, 900)})
+    dumps["D"].result.characteristics.append(phantom)
+
+    def priced():
+        return cc.class_report(dumps, golds, ["D"], ReviewCostWeights(),
+                               MatchParams(), rules=["count_multiplier"]
+                               )["rules"]["count_multiplier"]
+    d2 = priced()
+    assert d2["dropped"]["collateral_fully_correct_flagged"] == 2
+    assert _sum(d2["dropped"], "false_") == 1
+    assert d2["passes"] is False
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cc, "COLLATERAL_BOUND", 100)
+        assert priced()["passes"] is True
+
+
+def test_the_buckets_partition_what_fired():
+    for n in (0, 1, 2):
+        r = _report(setup={"n_counts": n})
+        entries = [(k, e) for k, e in r["rules"].items()
+                   if k not in cc.CANDIDATE_FLAGS] + [("joint", r["joint"])]
+        for name, entry in entries:
+            d = entry["dropped"]
+            assert d["fired"] == sum(v for k, v in d.items() if k != "fired"), name
+
+
+def test_a_full_run_prices_every_arm_and_a_joint_one():
+    r = _report()
+    assert set(r["rules"]) == set(cc.POLICY_CLASS_DROPS) | set(cc.CANDIDATE_FLAGS)
+    assert {"control", "joint"} <= set(r)
+    assert all("after" in e and isinstance(e["passes"], bool)
+               for e in r["rules"].values())
+    assert r["input_drop_rules"] == [[]]
+
+
+def test_the_diagnostic_shows_firings_and_shapes_but_no_price():
+    r = _report(diagnostic_only=True)
+    assert "control" not in r and "joint" not in r
+    assert all("after" not in e and "passes" not in e for e in r["rules"].values())
+    assert r["shapes"]["bracketed"]["all"] == 1
+    assert r["shapes"]["count_multiplier"]["all"] == 1
+
+
+def test_the_loose_shapes_count_what_the_strict_ones_cannot():
+    # "(28)" and "4x" each satisfy a loose shape too; a 0 on a strict count
+    # next to a positive loose one would mean the read keeps the mark but not
+    # as the whole read.
+    s = _report(diagnostic_only=True)["shapes"]
+    assert s["has_paren"]["all"] == 1 and s["ends_x"]["all"] == 1
+    assert cc.SHAPES["has_paren"]("R5 (2x)") and not cc.SHAPES["bracketed"]("R5 (2x)")
+    assert cc.SHAPES["ends_x"]("3 ×") and not cc.SHAPES["ends_x"]("x4 R2")
+
+
+def test_material_core_reports_what_it_returns_from_the_tray():
+    # A dump with a tray, as the pipeline now writes it: tray rows carry pos 0.
+    e = _report(rules=["material_core"],
+                setup={"tray": ("S235JR", "verzinkt")})["rules"]["material_core"]
+    # Two S235JR rows (the fixture's own, which stage 2 sends to the tray, and
+    # the stored tray one) and the coating row, all flagged and kept.
+    assert e["returned_material"] == 2
+    assert e["returned_coating_or_weight"] == 1
+    assert e["newly_flagged"] == 3
+    assert e["material_kind_remaining"] == 0
+    assert e["not_measured"] is False
+
+
+def test_material_core_counts_the_material_row_flagged_in_place():
+    # No tray: the stored material row is unflagged, so the control drops it to
+    # the tray (stage 2's material_kind) and the flag keeps it. Rows are keyed
+    # by id, which the fixture leaves empty.
+    e = _report(rules=["material_core"])["rules"]["material_core"]
+    assert e["returned_material"] == 1 and e["newly_flagged"] == 1
+
+
+def test_a_dump_from_before_the_tray_cannot_measure_material_core():
+    e = _report(rules=["material_core"],
+                setup={"extra": {"drop_rules": ["material_kind"]}}
+                )["rules"]["material_core"]
+    assert e["not_measured"] is True and e["passes"] is False
+    assert "tray" in e["not_measured_reason"]
+
+
+def test_the_digest_records_the_input_drop_rules():
+    r = _report(rules=["material_core"],
+                setup={"extra": {"drop_rules": ["material_kind", "tight_cluster"]},
+                       "tray": ("S235JR",)})
+    assert r["input_drop_rules"] == [["material_kind", "tight_cluster"]]
+
+
+def test_a_row_the_base_flags_back_without_a_position_is_refused():
+    dumps, golds = _setup()
+    # A stored tray row the pinned flags now flag: it re-enters the list at
+    # pos 0, where scoring could not tell it from any other tray row.
+    dumps["D"].result.suggestions = [Characteristic(
+        pos=0, kind="dimension", raw_text="20", confidence=0.995, suggested=True,
+        target_region=_box(100, 100))]
+    with pytest.raises(ValueError, match="position"):
+        cc.class_report(dumps, golds, ["D"], ReviewCostWeights(), MatchParams())
+
+
+def test_an_unknown_rule_is_refused():
+    with pytest.raises(ValueError):
+        _report(rules=["conf_below_099"])
+
+
+def test_the_keep_rule():
+    c = {"delivered_precision": 0.8, "matched_precision": 0.9, "escaped": 5,
+         "counts": {"false_detection": 10}}
+    ok = {"delivered_precision": 0.82, "matched_precision": 0.9, "escaped": 5,
+          "counts": {"false_detection": 8}}
+    clean = {"collateral_fully_correct_flagged": 0,
+             "collateral_fully_correct_unflagged": 1}
+    assert cc.passes(c, ok, clean)
+    assert not cc.passes(c, {**ok, "escaped": 6}, clean)
+    assert not cc.passes(c, {**ok, "matched_precision": 0.89}, clean)
+    assert not cc.passes(c, {**ok, "matched_precision": None}, clean)
+    assert not cc.passes(c, {**ok, "delivered_precision": 0.79}, clean)
+    # "Does not fall" includes equal: a `<=` mutant must not survive.
+    assert cc.passes(c, {**ok, "delivered_precision": 0.8}, clean)
+    assert not cc.passes(c, {**ok, "counts": {"false_detection": 10}}, clean)
+    assert not cc.passes(c, ok, {**clean, "collateral_fully_correct_flagged": 1})
+    assert not cc.passes(c, {**ok, "delivered_precision": None}, clean)

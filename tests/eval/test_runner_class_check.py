@@ -1,0 +1,41 @@
+"""score --class-check writes counts to a file and leaves the scored report
+byte-identical; --class-rules restricts it to the rules selected on train,
+which is all dev and test may price."""
+import json
+
+from tests.eval.test_runner_phantom_profile import _score, _write
+
+
+def test_class_check_writes_counts_and_keeps_the_report(tmp_path):
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir) == 0
+    plain = (tmp_path / "r.report.json").read_text()
+    out = tmp_path / "class.json"
+    assert _score(tmp_path, run, gold_dir, "--class-check",
+                  "--class-out", str(out)) == 0
+    assert (tmp_path / "r.report.json").read_text() == plain
+    r = json.loads(out.read_text())
+    assert r["kind"] == "class-check-digest" and "control" in r
+
+
+def test_the_diagnostic_carries_no_price(tmp_path):
+    run, gold_dir = _write(tmp_path)
+    out = tmp_path / "class.json"
+    assert _score(tmp_path, run, gold_dir, "--class-check", "--class-diagnostic",
+                  "--class-out", str(out)) == 0
+    assert "control" not in json.loads(out.read_text())
+
+
+def test_class_rules_restricts_the_priced_set(tmp_path):
+    run, gold_dir = _write(tmp_path)
+    out = tmp_path / "class.json"
+    assert _score(tmp_path, run, gold_dir, "--class-check", "--class-rules",
+                  "reference_dim", "--class-out", str(out)) == 0
+    assert list(json.loads(out.read_text())["rules"]) == ["reference_dim"]
+
+
+def test_an_unknown_class_rule_fails_before_scoring(tmp_path):
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--class-check", "--class-rules",
+                  "conf_below_099") == 1
+    assert not (tmp_path / "r.report.json").exists()

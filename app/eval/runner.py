@@ -691,12 +691,13 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("run", None), ("review_deck", None), ("policy_check", False),
     ("reapply_policy", False), ("gentol_check", False),
     ("phantom_profile", False), ("drop_check", False),
+    ("class_check", False), ("class_out", None),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
     ("exclude_clamped", False), ("weights", None), ("allow_partial", False),
     ("flag_rules", ""), ("drop_rules", ""), ("drop_configs", ""),
-    ("drop_family", "phantom"),
+    ("drop_family", "phantom"), ("class_rules", ""), ("class_diagnostic", False),
     # grade_campaign runs with the default MatchParams; these would not reach it.
     ("assignment", "greedy"), ("reconcile_frames", "none"), ("dpi", 300))
 
@@ -717,12 +718,14 @@ def _write_checked(target: Path, text: str, mode: int) -> None:
 _SCORE_DIGEST_FLAGS = (("policy_out", "policy-check-digest"),
                        ("gentol_out", "gentol-check-digest"),
                        ("phantom_out", "phantom-profile-digest"),
-                       ("drop_out", "drop-check-digest"))
+                       ("drop_out", "drop-check-digest"),
+                       ("class_out", "class-check-digest"))
 # The flag that fills each of those digests, in the same order.
 _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--gentol-out", "gentol_check", "--gentol-check"),
                        ("--phantom-out", "phantom_profile", "--phantom-profile"),
-                       ("--drop-out", "drop_check", "--drop-check"))
+                       ("--drop-out", "drop_check", "--drop-check"),
+                       ("--class-out", "class_check", "--class-check"))
 
 
 def _inputs(args, *names):
@@ -948,6 +951,19 @@ def _cmd_score(args):
             # fails in seconds rather than after a full score.
             print(f"ERROR: unknown drop configuration(s) {unknown}; "
                   f"registered: {list(registered)}", file=sys.stderr)
+            return 1
+    class_rules = None
+    if getattr(args, "class_check", False):
+        from app.eval.class_check import CANDIDATE_FLAGS
+        from app.pipeline.policy_rules import POLICY_CLASS_DROPS
+        known = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
+        class_rules = ([n for n in args.class_rules.split(",") if n]
+                       if args.class_rules else list(known))
+        unknown = [n for n in class_rules if n not in known]
+        if unknown:
+            # Checked before scoring, like --drop-configs.
+            print(f"ERROR: unknown class rule(s) {unknown}; known: "
+                  f"{list(known)}", file=sys.stderr)
             return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
@@ -1186,6 +1202,19 @@ def _cmd_score(args):
                               "drop-check-digest", dr)
         print(f"drop-check: control delivered_precision="
               f"{dr['control']['delivered_precision']} selected={dr['selected']}")
+    # The ballooning-policy candidates (2026-11-28): control and arms built
+    # from the ORIGINAL dumps through a PINNED post-read policy, so
+    # --reapply-policy alongside cannot apply today's code twice.
+    if class_rules is not None:
+        from app.eval.class_check import class_report
+        cr = class_report(original_dumps, gold, doc_ids, weights, params,
+                          rules=class_rules,
+                          diagnostic_only=args.class_diagnostic)
+        if "class_out" in digest_targets:
+            write_json_digest(digest_targets["class_out"],
+                              "class-check-digest", cr)
+        print(f"class-check: {len(cr['rules'])} rule(s) "
+              f"diagnostic_only={cr['diagnostic_only']}")
     # The review deck holds client text, so it goes to a file inside a
     # protected root and only its row COUNT is printed -- this stdout may be an
     # agent's context.
@@ -1495,6 +1524,18 @@ def main(argv=None) -> int:
                         "stages 1 and 2)")
     p.add_argument("--drop-out", default=None,
                    help="write the --drop-check JSON here (counts only)")
+    p.add_argument("--class-check", action="store_true",
+                   help="DIAGNOSTIC: price the ballooning-policy candidates "
+                        "(never-balloon classes, material_core) as a third "
+                        "drop stage over a pinned policy; counts only")
+    p.add_argument("--class-rules", default="",
+                   help="comma-separated candidates to price (default: all). "
+                        "Dev and test price ONLY those selected on train")
+    p.add_argument("--class-diagnostic", action="store_true",
+                   help="with --class-check: firings and raw-text shapes "
+                        "only, no price -- run BEFORE registering predictions")
+    p.add_argument("--class-out", default=None,
+                   help="write the --class-check JSON here (counts only)")
     p.add_argument("--reapply-policy", action="store_true",
                    help="score as if today's parser and ACTIVE policy rules "
                         "had produced the dumps -- DERIVED, exact for "

@@ -100,6 +100,9 @@ CLASS_A = {
     "drop-out": (lambda t, r, o: _score_argv(t, r, "phantom", "--drop-check",
                                              "--drop-out", str(o)),
                  "drop-check-digest"),
+    "class-out": (lambda t, r, o: _score_argv(t, r, "phantom", "--class-check",
+                                              "--class-out", str(o)),
+                  "class-check-digest"),
     # The tally carries the deck's own kind as its first key already, and
     # review-serve writes the same file; using that kind keeps the two
     # writers able to replace each other's output (see runner).
@@ -514,7 +517,8 @@ def test_verify_claims_its_dir_and_never_writes_its_input(tmp_path, roots,
 
 @pytest.mark.parametrize("out_flag,check_flag", [
     ("--policy-out", "--policy-check"), ("--gentol-out", "--gentol-check"),
-    ("--phantom-out", "--phantom-profile"), ("--drop-out", "--drop-check")])
+    ("--phantom-out", "--phantom-profile"), ("--drop-out", "--drop-check"),
+    ("--class-out", "--class-check")])
 def test_a_digest_flag_without_its_check_is_refused(out_flag, check_flag,
                                                     tmp_path, roots, capsys):
     """Review round 2 (F): `--phantom-out x` without `--phantom-profile`

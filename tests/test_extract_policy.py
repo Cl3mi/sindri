@@ -159,3 +159,64 @@ def test_baseline_balloon_style_is_not_recorded(monkeypatch):
     monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")
     monkeypatch.setenv("SINDRI_BALLOON_SCALING", "off")
     assert "balloon_style" not in active_review_policy()
+
+
+# ---- B1: tray reasons and the flag-rules seam (2026-11-28) ----------------
+from app.models import Characteristic
+from app.pipeline import policy_rules as _pr
+from app.pipeline.extract import SUGGESTION_REASON, _policy_with_suggestions
+
+
+def _row(pos, **kw):
+    base = dict(pos=pos, target_region=(pos * 100, 0, pos * 100 + 50, 20),
+                confidence=0.995, kind="dimension")
+    base.update(kw)
+    return Characteristic(**base)
+
+
+def test_a_policy_class_drop_reaches_the_tray_with_its_own_reason():
+    rows = [_row(1, raw_text="20", nominal="20", upper_tol="0,1", lower_tol="-0,1"),
+            _row(2, raw_text="(12,5)", nominal="12,5", char_type="Reference")]
+    stages = (("contained_duplicate",), (), ("reference_dim",))
+    kept, sugg = _policy_with_suggestions(rows, stages, flag_rules=())
+    assert [c.raw_text for c in kept] == ["20"]
+    assert sugg[0].suggested and sugg[0].pos == 0
+    assert sugg[0].review_reasons[-1] == _pr.DROP_REASONS["reference_dim"]
+    assert SUGGESTION_REASON not in sugg[0].review_reasons
+
+
+def test_a_phantom_drop_keeps_the_generic_tray_reason():
+    rows = [_row(1, raw_text="20", nominal="20", upper_tol="0,1",
+                 lower_tol="-0,1", confidence=0.9)]
+    _, sugg = _policy_with_suggestions(rows, (("contained_duplicate",),
+                                              ("conf_below_099",)), flag_rules=())
+    assert sugg[0].review_reasons[-1] == SUGGESTION_REASON
+
+
+def test_flag_rules_can_be_named_so_a_flag_candidate_can_be_priced():
+    row = _row(1, kind="material", raw_text="S235JR", confidence=0.9)
+    stages = (("contained_duplicate",), ("material_kind",))
+    kept, sugg = _policy_with_suggestions([row], stages,
+                                          flag_rules=("material_core",))
+    assert kept == [row] and not sugg and row.needs_review
+    row2 = _row(1, kind="material", raw_text="S235JR", confidence=0.9)
+    kept, sugg = _policy_with_suggestions([row2], stages, flag_rules=())
+    assert not kept and sugg == [row2]
+
+
+def test_a_tray_reason_is_judged_on_the_list_its_stage_saw(monkeypatch):
+    """Stage 0 removes A, so stage 1 sees [B, C] and drops C. A rule that
+    depends on the list must be asked about THAT list: on the original
+    [A, B, C] it would not fire, and on the final kept list [B] it would not
+    fire for C either -- either mistake silently falls back to the generic
+    reason."""
+    monkeypatch.setitem(_pr.DROP_RULES, "t_first", lambda c, chars: c is chars[0])
+    monkeypatch.setitem(_pr.DROP_RULES, "t_short_tail",
+                        lambda c, chars: len(chars) <= 2 and c is chars[-1])
+    monkeypatch.setitem(_pr.DROP_REASONS, "t_short_tail", "short-list reason")
+    a, b, c = (_row(i, raw_text=str(i)) for i in (1, 2, 3))
+    kept, sugg = _policy_with_suggestions([a, b, c],
+                                          (("t_first",), ("t_short_tail",)),
+                                          flag_rules=())
+    assert kept == [b] and sugg == [c]
+    assert c.review_reasons[-1] == "short-list reason"

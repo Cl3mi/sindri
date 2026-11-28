@@ -27,6 +27,7 @@ from typing import Callable, Dict, List, Sequence, Tuple
 
 from app.models import Characteristic
 from app.pipeline import conventions as _conv
+from app.pipeline import policy_classes as _cls
 from app.pipeline.parser import _GDT_SYMBOLS
 
 # Kinds whose rows read at 0.00-0.18 on dev (read_accuracy_by_kind, 2026-09-17)
@@ -112,6 +113,14 @@ def _limit_filled(c):
     return c.kind == "dimension" and _conv.is_limit_fill(c)
 
 
+def _material_core(c):
+    # The client balloons material, coating and weight "99% of the time"
+    # (feedback round 1) and nothing else from a material table. Flagging
+    # these rows keeps them out of material_kind's reach (it drops only
+    # unflagged rows) and in front of a reviewer, never shipped silently.
+    return c.kind == "material" and _cls.is_material_core(c.raw_text or "")
+
+
 def _asymmetric_tol(c):
     # GD&T rows are shaped upper_tol=<zone>, lower_tol="0" by parser
     # construction -- a zone width, not a +/- pair, so this rule means
@@ -137,6 +146,7 @@ FLAG_RULES: Dict[str, Callable[[Characteristic], bool]] = {
     "no_tolerance": _no_tolerance,
     "asymmetric_tol": _asymmetric_tol,
     "limit_filled": _limit_filled,
+    "material_core": _material_core,
 }
 
 # review_reasons reaches a reviewer as a hover tooltip (app/static/js/table.js,
@@ -155,6 +165,8 @@ FLAG_REASONS: Dict[str, str] = {
     "asymmetric_tol": "asymmetric tolerance — check both limits",
     "limit_filled": "MIN/MAX limit — check the value; only one side is "
                     "bounded",
+    "material_core": "material / coating / weight — the client balloons "
+                     "these; check the value",
 }
 
 
@@ -332,6 +344,42 @@ def _verifier_below(threshold: float):
     return rule
 
 
+# --- policy classes (2026-11-28, docs/superpowers/specs/2026-11-28-ballooning-policy-design.md)
+# Classes the client said they never balloon. Unlike the phantom drops these
+# fire on FLAGGED rows too: a never-balloon class is a balloon the client must
+# delete either way, and nondim_kind flags every gdt/theoretical/note row.
+
+def _reference_dim(c, chars):
+    # Text only. The parser's Reference char_type is a strict superset of
+    # is_bracketed on the same text, so OR-ing it in added nothing for a
+    # real bracketed read and widened the rule to shapes such as "(1) (2)".
+    return c.kind == "dimension" and _cls.is_bracketed(c.raw_text or "")
+
+
+def _count_multiplier(c, chars):
+    return c.kind == "dimension" and _cls.is_count_multiplier(c.raw_text or "")
+
+
+def _gdt_no_zone(c, chars):
+    # A frame with no value read: revision-index triangles came back as
+    # Flatness 0 with an empty zone.
+    return c.kind == "gdt" and not c.upper_tol
+
+
+def _single_letter(c, chars):
+    return c.kind in ("theoretical", "note", "material") \
+        and _cls.is_single_letter(c.raw_text or "")
+
+
+def _note_number_list(c, chars):
+    return c.kind == "note" and _cls.is_number_list(c.raw_text or "")
+
+
+def _dimension_no_value(c, chars):
+    # A section label read as a dimension parses to no nominal at all.
+    return c.kind == "dimension" and not c.nominal
+
+
 DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]] = {
     "verifier_below_050": _verifier_below(0.50),
     "verifier_below_070": _verifier_below(0.70),
@@ -348,7 +396,48 @@ DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]
     "theoretical_no_nominal": _theoretical_no_nominal,
     "note_kind": _note_kind,
     "theoretical_kind": _theoretical_kind,
+    "reference_dim": _reference_dim,
+    "count_multiplier": _count_multiplier,
+    "gdt_no_zone": _gdt_no_zone,
+    "single_letter": _single_letter,
+    "note_number_list": _note_number_list,
+    "dimension_no_value": _dimension_no_value,
 }
+
+# The B1 candidates, priced by app/eval/class_check.py. theoretical_no_nominal
+# failed on precision in 2026-09-25 under a keep rule that charged every
+# matched drop; it is re-priced under B1's (policy-excluded is not charged).
+POLICY_CLASS_DROPS: Tuple[str, ...] = (
+    "reference_dim", "count_multiplier", "gdt_no_zone",
+    "theoretical_no_nominal", "single_letter", "note_number_list",
+    "dimension_no_value")
+
+# A tray row reaches the reviewer with its reasons as a tooltip; a policy
+# class says WHY it is not ballooned, where the phantom drops' generic
+# "low confidence" would be false (these rows are often read at 0.99+).
+DROP_REASONS: Dict[str, str] = {
+    "reference_dim": "bracketed (reference) dimension — not ballooned by "
+                     "default; confirm to add",
+    "count_multiplier": "count (e.g. 4x) — belongs to the dimension beside "
+                        "it; confirm to add",
+    "gdt_no_zone": "GD&T frame with no value read — often a revision "
+                   "marker; confirm to add",
+    "theoretical_no_nominal": "boxed callout with no value — often a "
+                              "revision marker; confirm to add",
+    "single_letter": "single letter — revision marker or view label; "
+                     "confirm to add",
+    "note_number_list": "note numbers — they point to the notes, not "
+                        "ballooned; confirm to add",
+    "dimension_no_value": "no value read — often a view label; confirm to add",
+}
+
+
+def drop_reasons(c: Characteristic, chars: Sequence[Characteristic],
+                 names: Sequence[str]) -> List[str]:
+    """The reviewer reasons of the named rules that drop `c` from `chars`
+    (the list that stage saw), for rules that have one."""
+    return [DROP_REASONS[n] for n in names
+            if n in DROP_REASONS and DROP_RULES[n](c, chars)]
 
 # Kept 2026-09-25 (docs/plans/2026-09-25-policy-arms-result.md): each passed
 # train, dev and test on every guard, individually and jointly. Joint, derived
