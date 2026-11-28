@@ -378,3 +378,76 @@ def test_limit_filled_leaves_toleranced_and_plain_rows_alone():
 def test_limit_filled_is_active_and_explained():
     assert "limit_filled" in pr.ACTIVE_FLAG_RULES
     assert "limit_filled" in pr.FLAG_REASONS
+
+# ---- B1 ballooning-policy candidates (2026-11-28) -------------------------
+
+def _drops(name, c, chars=None):
+    return pr.DROP_RULES[name](c, chars or [c])
+
+
+def test_policy_class_drops_fire_on_their_class_flagged_or_not():
+    """Never-balloon classes leave the list whether or not a flag is set:
+    nondim_kind flags every gdt/theoretical/note row, so an unflagged-only
+    rule would never fire on four of these (spec §3.2)."""
+    for flagged in (False, True):
+        kw = dict(needs_review=flagged)
+        assert _drops("reference_dim", _c(kind="dimension", raw_text="(12,5)", **kw))
+        assert _drops("count_multiplier", _c(kind="dimension", raw_text="4x", **kw))
+        assert _drops("gdt_no_zone", _c(kind="gdt", raw_text="A", upper_tol="", **kw))
+        assert _drops("single_letter", _c(kind="theoretical", raw_text="B", **kw))
+        assert _drops("single_letter", _c(kind="material", raw_text="B", **kw))
+        assert _drops("note_number_list", _c(kind="note", raw_text="201, 202", **kw))
+        assert _drops("dimension_no_value", _c(kind="dimension", raw_text="A-A",
+                                               nominal="", **kw))
+
+
+def test_policy_class_drops_spare_the_dimension_beside_them():
+    assert not _drops("reference_dim", _c(kind="dimension", raw_text="R5 (2x)"))
+    assert not _drops("reference_dim", _c(kind="note", raw_text="(12)"))
+    # Two groups are not one reference value, whatever char_type the parser
+    # gave the row.
+    assert not _drops("reference_dim", _c(kind="dimension", char_type="Reference",
+                                          raw_text="(1) (2)"))
+    assert not _drops("count_multiplier", _c(kind="dimension", raw_text="4x R2,5"))
+    assert not _drops("gdt_no_zone", _c(kind="gdt", raw_text="⏥ 0,05",
+                                        upper_tol="0,05"))
+    assert not _drops("single_letter", _c(kind="dimension", raw_text="B"))
+    assert not _drops("single_letter", _c(kind="note", raw_text="M6"))
+    assert not _drops("note_number_list", _c(kind="dimension", raw_text="5 6"))
+    assert not _drops("dimension_no_value", _c(kind="dimension", raw_text="20",
+                                               nominal="20"))
+
+
+def test_material_core_flags_only_material_coating_and_weight():
+    assert pr.FLAG_RULES["material_core"](_c(kind="material", raw_text="S235JR"))
+    assert pr.FLAG_RULES["material_core"](_c(kind="material", raw_text="0,45 kg"))
+    assert not pr.FLAG_RULES["material_core"](_c(kind="material", raw_text="B"))
+    assert not pr.FLAG_RULES["material_core"](_c(kind="note", raw_text="verzinkt"))
+
+
+def test_a_flagged_material_row_is_out_of_material_kinds_reach():
+    """The material split needs no change to material_kind: it drops only
+    UNFLAGGED rows, so flagging the core rows first keeps them for review."""
+    row = _c(kind="material", raw_text="S235JR", confidence=1.0)
+    row.needs_review = bool(pr.apply_flag_rules(row, ("material_core",)))
+    assert row.needs_review
+    assert pr.apply_drop_rules([row], ("material_kind",)) == [row]
+
+
+def test_every_policy_class_drop_has_a_reviewer_reason_and_nothing_else_does():
+    assert set(pr.DROP_REASONS) == set(pr.POLICY_CLASS_DROPS)
+    assert set(pr.POLICY_CLASS_DROPS) <= set(pr.DROP_RULES)
+    assert all(r and "rule:" not in r for r in pr.DROP_REASONS.values())
+
+
+def test_drop_reasons_name_only_the_rules_that_fired():
+    row = _c(kind="dimension", raw_text="(12,5)", nominal="12,5")
+    assert pr.drop_reasons(row, [row], ("reference_dim", "count_multiplier",
+                                        "conf_below_099")) == \
+        [pr.DROP_REASONS["reference_dim"]]
+
+
+def test_the_candidates_are_not_active():
+    active = set(pr.active_drop_rules()) | set(pr.ACTIVE_FLAG_RULES)
+    assert not active & set(pr.POLICY_CLASS_DROPS)
+    assert "material_core" not in active
