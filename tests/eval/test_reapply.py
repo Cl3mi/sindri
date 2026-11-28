@@ -231,6 +231,11 @@ def test_reapply_prices_a_named_flag_rule_through_the_real_policy():
     assert [c.raw_text for c in out.result.characteristics] == ["S235JR"]
     assert out.result.characteristics[0].needs_review
     assert not out.result.suggestions
-    out = reapply_current_code(_dump([row]))
+    # material_core is now in the defaults, so the "without it" half names the
+    # pre-stage-3 flag list explicitly; the default must match the named run.
+    out = reapply_current_code(
+        _dump([row]), flag_rules=("nondim_kind", "no_tolerance", "limit_filled"))
     assert not out.result.characteristics
     assert [c.raw_text for c in out.result.suggestions] == ["S235JR"]
+    out = reapply_current_code(_dump([row]))
+    assert [c.raw_text for c in out.result.characteristics] == ["S235JR"]
