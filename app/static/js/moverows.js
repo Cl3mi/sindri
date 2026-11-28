@@ -2,7 +2,7 @@
 // table's buttons and its per-row action share one definition of "in the
 // Review queue" -- the one state.js's isVisibleRow/counts/progress use.
 // A suggestion (the tray) is not a balloon and moves nowhere: it is confirmed
-// through Accept in the Low-confidence filter, never from here.
+// through Accept in the Suggestions filter, never from here.
 
 const inQueue = (r) => !!r.needs_review && !r.reviewed;
 

@@ -131,6 +131,25 @@ see the client-data root** (and have a private /tmp), so runner commands on
 real data are the operator's: give them ONE script in a git-ignored folder
 inside the worktree and read the counts-only outputs it leaves there.
 
+**BALLOONING POLICY B1 STAGE 3 SHIPPED (2026-11-28, feedback sub-project B1,
+`docs/plans/2026-11-28-ballooning-policy-result.md`, DERIVED).**
+`ACTIVE_DROP_STAGES` has a third stage, `count_multiplier`,
+`theoretical_no_nominal`, `note_number_list`, and `ACTIVE_FLAG_RULES` gains
+`material_core` (keeps material rows in review). Priced exactly from stored
+dumps, not yet predicted: it removes flagged false balloons (train 20, dev 10,
+test 5) at the price of 12 / 5 / 1 matched balloons moved to the tray. Those
+are per-rule sums, priced individually; the kept set's joint effect is still
+to be confirmed by `--reapply-policy` (plan Task 12). Rejected:
+`gdt_no_zone`, `single_letter`, `dimension_no_value`, `reference_dim` (never
+fires; no `SINDRI_BALLOON_REFERENCE`). **Every dump predicted from now on
+differs in `drop_rules` and `flag_rules` from the r5 controls.**
+`app/eval/class_check.py` and `drop_check.py` keep their PINNED bases, on
+purpose. **The tray can now hold FLAGGED rows** (stage 3 fires on flagged
+rows): a suggestion with `needs_review` is still not a balloon, so it counts in
+no flag total, blocks no Finish, and is graded `suggestion_*`; its tooltip is
+"Not ballooned" plus its own reasons, and the filter is labelled
+"Suggestions", not "Low confidence".
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then
@@ -210,7 +229,7 @@ arm** (r4-* are one stage behind).
 2 and later go to `ExtractionResult.suggestions`, NOT `characteristics`. The
 reviewer UI shows them in the existing table and on the drawing in violet
 (`◌ –`, dashed `?` balloon), edited inline as usual. They are confirmed with
-Accept or `Y` only inside the "Low confidence" filter (or when ticked), and
+Accept or `Y` only inside the "Suggestions" filter (or when ticked), and
 **never exported unconfirmed** (UI and server both filter). Stage-1 duplicates
 still vanish. The scorer reads `characteristics` only, and
 `reapply_current_code` starts from `characteristics + suggestions`;
@@ -1072,7 +1091,9 @@ GPU days.
   flagged rows — recall), `note_kind` and `theoretical_kind` (recall on
   train/test; on dev a re-pairing made a row escape — cost alone said −5.3),
   `repeated_value_nearby` (4/6 weightings on train, fails test),
-  `theoretical_no_nominal` (precision). **Do not re-propose a kind-drop:** it
+  `theoretical_no_nominal` (precision; re-priced and KEPT as stage 3 on
+  2026-11-28 under B1's keep rule, which fires on flagged rows — see §2).
+  **Do not re-propose a kind-drop:** it
   is the closed `score_kinds` family again, now measured rule by rule.
 * **OCR (tesseract) proposals for isolated misses** (2026-09-26, result doc
   §7). CPU feasibility gate: an OCR proposal lands in the match gate of only

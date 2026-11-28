@@ -221,15 +221,19 @@ def test_active_sets_are_exactly_what_the_result_docs_kept():
     drop stage; docs/plans/2026-10-06-phantom-drops-result.md kept the second.
     Each passed its registered rule on train, dev and test. Change a result doc
     and this together, or not at all. limit_filled is decided by
-    docs/plans/2026-11-27-limit-flag-registration.md."""
+    docs/plans/2026-11-27-limit-flag-registration.md; stage 3 and
+    material_core by docs/plans/2026-11-28-ballooning-policy-result.md."""
     assert pr.ACTIVE_FLAG_RULES == ("nondim_kind", "no_tolerance",
-                                    "limit_filled")
+                                    "limit_filled", "material_core")
     assert pr.ACTIVE_DROP_STAGES == (
         ("contained_duplicate",),
         ("conf_below_099", "material_kind", "tight_cluster"),
+        ("count_multiplier", "theoretical_no_nominal", "note_number_list"),
     )
-    assert pr.active_drop_rules() == ("contained_duplicate", "conf_below_099",
-                                    "material_kind", "tight_cluster")
+    assert pr.active_drop_rules() == (
+        "contained_duplicate", "conf_below_099", "material_kind",
+        "tight_cluster", "count_multiplier", "theoretical_no_nominal",
+        "note_number_list")
 
 
 def test_drop_stages_run_in_order_exactly_as_priced():
@@ -346,7 +350,7 @@ def test_split_drop_stages_keeps_what_apply_keeps_and_names_each_stage():
     kept, dropped = pr.split_drop_stages([outer, inner, low],
                                          pr.ACTIVE_DROP_STAGES)
     assert [c.pos for c in kept] == [1]
-    assert [[c.pos for c in s] for s in dropped] == [[2], [3]]
+    assert [[c.pos for c in s] for s in dropped] == [[2], [3], []]   # stage 3 drops nothing here
     assert [c.pos for c in pr.apply_drop_stages([outer, inner, low],
                                                 pr.ACTIVE_DROP_STAGES)] == [1]
 
@@ -447,7 +451,13 @@ def test_drop_reasons_name_only_the_rules_that_fired():
         [pr.DROP_REASONS["reference_dim"]]
 
 
-def test_the_candidates_are_not_active():
+def test_exactly_the_kept_candidates_are_active():
+    """The ballooning-policy result kept stage 3 and material_core; the rest
+    of the candidates were priced and rejected."""
     active = set(pr.active_drop_rules()) | set(pr.ACTIVE_FLAG_RULES)
-    assert not active & set(pr.POLICY_CLASS_DROPS)
-    assert "material_core" not in active
+    kept = {"count_multiplier", "theoretical_no_nominal", "note_number_list",
+            "material_core"}
+    assert kept <= active
+    for name in ("gdt_no_zone", "single_letter", "dimension_no_value",
+                 "reference_dim"):
+        assert name not in active

@@ -502,7 +502,7 @@ LEVERS = [
     ("fields:", "read input / box framing (multi-field: every fault must be fixed "
                 "before the row pays)", "open"),
     ("missed", "detector weights", "open (Rung 3 moved isolated misses)"),
-    ("suggestion_", "suggestion tray thresholds (drop stage 2)", "shipped; graded here"),
+    ("suggestion_", "suggestion tray thresholds (drop stages 2-3)", "shipped; graded here"),
     ("bubble_moved", "whitespace balloon placement (fa1cb6f)", "new, unmeasured"),
     ("anchor_", "box framing (detect_regions)", "open; framing dominates read accuracy"),
 ]

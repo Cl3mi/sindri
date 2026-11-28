@@ -315,6 +315,31 @@ def test_exports_drop_unconfirmed_suggestions_server_side(
     assert seen["rows"] and all(not r.suggested for r in seen["rows"])
 
 
+@pytest.mark.parametrize("kind", ["xlsx", "pdf"])
+def test_exports_drop_a_flagged_unconfirmed_suggestion(
+        kind, sample_pdf, stub_backend, monkeypatch):
+    """Stage-3 tray rows can be needs_review=True. The export filter keys on
+    `suggested` alone: a flag must not smuggle an unconfirmed row out."""
+    import app.batch.export_render as export_render
+    seen = {}
+
+    def fake_xlsx(rows, out, **kw):
+        seen["rows"] = list(rows)
+        out.write_bytes(b"x")
+
+    def fake_pdf(src, rows, dpi, out_path):
+        seen["rows"] = list(rows)
+        out_path.write_bytes(b"%PDF")
+
+    monkeypatch.setattr(export_render, "write_workbook", fake_xlsx)
+    monkeypatch.setattr(export_render, "render_ballooned_pdf", fake_pdf)
+    sid = finished(client, sample_pdf, lambda rows: rows + [
+        {**rows[0], "id": "s", "suggested": True, "needs_review": True,
+         "review_reasons": ["count (e.g. 4x) — confirm to add"]}])
+    assert client.get(f"/api/documents/{sid}/export/{kind}").status_code == 200
+    assert seen["rows"] and all(not r.suggested for r in seen["rows"])
+
+
 def test_content_disposition_sanitises_a_hostile_filename():
     """filename comes from the untrusted upload name. CR/LF must never reach a
     header (injection), a quote must not close the quoted-string early, a

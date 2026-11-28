@@ -85,8 +85,8 @@ function bindSelectAll() {
 }
 
 // Which rows "Accept" acts on. Explicitly ticked rows always; otherwise the
-// visible unreviewed ones -- but a low-confidence suggestion is confirmed only
-// when it was ticked or the Low-confidence filter is active, so one click on
+// visible unreviewed ones -- but a suggestion is confirmed only
+// when it was ticked or the Suggestions filter is active, so one click on
 // the default view can never export values nobody looked at.
 export function acceptTargets(selectedIds) {
   const byId = (id) => state.rows.find((r) => r.id === id);

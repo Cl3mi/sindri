@@ -447,8 +447,11 @@ def drop_reasons(c: Characteristic, chars: Sequence[Characteristic],
 # (docs/plans/2026-11-27-limit-flag-registration.md, Result): it passed the
 # precision, silent-error and rate clauses on train/dev/test (escaped 11->6,
 # 7->6, 2->1) and failed the registered "6 of 6 weightings" cost clause.
+# material_core kept 2026-11-28 (docs/plans/2026-11-28-ballooning-policy-result.md,
+# DERIVED): it keeps material / coating / weight rows in review, which the
+# client balloons by hand.
 ACTIVE_FLAG_RULES: Tuple[str, ...] = ("nondim_kind", "no_tolerance",
-                                      "limit_filled")
+                                      "limit_filled", "material_core")
 
 # Drops run in STAGES, each judged on what the previous stage left, because that
 # is how each stage was priced. Stage 2 (kept 2026-10-06,
@@ -460,6 +463,11 @@ ACTIVE_FLAG_RULES: Tuple[str, ...] = ("nondim_kind", "no_tolerance",
 ACTIVE_DROP_STAGES: Tuple[Tuple[str, ...], ...] = (
     ("contained_duplicate",),
     ("conf_below_099", "material_kind", "tight_cluster"),
+    # Stage 3 kept 2026-11-28 (docs/plans/2026-11-28-ballooning-policy-result.md,
+    # DERIVED): ballooning-policy classes, priced on what stages 1-2 left.
+    # Unlike stage 2 these also fire on FLAGGED rows, so the tray can hold
+    # needs_review rows.
+    ("count_multiplier", "theoretical_no_nominal", "note_number_list"),
 )
 
 

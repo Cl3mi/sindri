@@ -22,7 +22,7 @@ test('renumber numbers balloons only; suggestions keep 0', () => {
   assert.deepEqual(pos, { a: 1, s: 0, b: 2 });
 });
 
-test('the Low-confidence filter shows suggestions only; Review and OK hide them', () => {
+test('the Suggestions filter shows suggestions only; Review and OK hide them', () => {
   load([row('a', 0, 0), row('r', 30, 0, { needs_review: true }),
         row('s', 60, 0, { suggested: true })]);
   const visible = (f) => { S.state.filter = f;
@@ -285,4 +285,30 @@ test('replaceTop refuses when the op is no longer on top, and changes nothing', 
   assert.equal(S.replaceTop(first, S.opEditCell('a', 'nominal', '2', 'other')), false);
   assert.equal(S.state.rows[0].nominal, '2');
   assert.equal(S.state.rows[0].upper_tol, '+0,1');
+});
+
+// Stage-3 policy drops fire on FLAGGED rows too, so a tray row can carry
+// needs_review. It is still not a balloon: nothing about it is unresolved.
+test('a flagged suggestion is a suggestion: not in Review or OK, not in the review count', () => {
+  load([row('r', 0, 0, { needs_review: true }),
+        row('fs', 30, 0, { suggested: true, needs_review: true })]);
+  const visible = (f) => { S.state.filter = f;
+    return S.state.rows.filter(S.isVisibleRow).map((r) => r.id); };
+  assert.deepEqual(visible('review'), ['r']);
+  assert.deepEqual(visible('ok'), []);
+  assert.deepEqual(visible('all'), ['r', 'fs']);
+  assert.deepEqual(visible('suggested'), ['fs']);
+  assert.deepEqual(S.counts(), { all: 2, review: 1, ok: 0, suggested: 1 });
+  S.state.filter = 'all';
+});
+
+test('confirming a flagged suggestion resolves it: it never was, and never becomes, an open flag', () => {
+  load([row('fs', 0, 0, { suggested: true, needs_review: true })]);
+  assert.deepEqual(S.progress(), { resolved: 0, total: 0, outstanding: 0, unchecked: 0 });
+  S.apply(S.opConfirmSuggestions(['fs']));
+  // Now a balloon that was flagged AND confirmed by the reviewer: resolved.
+  assert.deepEqual(S.progress(), { resolved: 1, total: 1, outstanding: 0, unchecked: 0 });
+  assert.equal(S.canFinish(), true);
+  S.undo();
+  assert.deepEqual(S.progress(), { resolved: 0, total: 0, outstanding: 0, unchecked: 0 });
 });

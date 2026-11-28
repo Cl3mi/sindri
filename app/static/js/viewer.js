@@ -21,6 +21,7 @@ import { openReason } from './reasons.js';
 import { toast } from './ui.js';
 import { scanEvent } from './scanlog.js';
 import { leaderSegment, leadersToDraw } from './leader.js';
+import { markerTitle } from './marker.js';
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 8;
@@ -538,8 +539,7 @@ function renderMarkers() {
     m.classList.toggle('has-noteref',  !!r.note_ref_pos);
     m.classList.toggle('selected',     r.id === state.selectedId);
     m.classList.toggle('linked',       r.id === state.hoverId && r.id !== state.selectedId);
-    m.title = (r.suggested ? 'Low confidence, not ballooned' : `Pos ${r.pos}`)
-      + (r.review_reasons?.length ? ' · ' + r.review_reasons.join(', ') : '');
+    m.title = markerTitle(r);
     // The region a suggestion would number, outlined so the reviewer sees
     // WHAT is suggested, not just a floating "?".
     syncSuggestBox(r);

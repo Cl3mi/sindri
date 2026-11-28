@@ -450,10 +450,9 @@ def test_progress_counts_a_confirmed_suggestion_by_its_own_needs_review_flag(tmp
     (suggestion-tray design) -- but mirrors state.js's progress() EXACTLY
     (no new semantics): whether it lands in `flagged` or `unchecked`
     depends on the row's OWN needs_review, not on having just been
-    confirmed. Confirming is not itself a reason to flag a row -- and every
-    suggestion in practice already has needs_review False (it was dropped
-    for LOW CONFIDENCE, a drop-stage reason, not a review-flag reason; see
-    app/pipeline/policy_rules.py's stage-2 drops)."""
+    confirmed. Confirming is not itself a reason to flag a row. (Stage-2
+    suggestions have needs_review False; stage-3 ones may be flagged, see the
+    next test.)"""
     store = ReviewStore(tmp_path)
     writer = store.create("s1", {}, {"rows": [
         {"id": "a", "needs_review": False, "suggested": True},
@@ -464,6 +463,20 @@ def test_progress_counts_a_confirmed_suggestion_by_its_own_needs_review_flag(tmp
     # confirming. It simply moves from "not a balloon yet" (a suggestion) to
     # an unchecked balloon -- exactly what state.js's progress() would count.
     assert store.progress("s1") == {"flagged_total": 0, "flagged_open": 0, "unchecked": 1}
+
+
+def test_a_flagged_suggestion_is_no_open_flag_until_confirmed_and_then_resolved(tmp_path):
+    """Stage-3 drops fire on flagged rows, so a tray row can carry
+    needs_review. It is not ballooned, so it blocks nothing and is not
+    counted (state.js's progress() skips suggestions); once the reviewer
+    confirms it, it is a flagged balloon the confirmation has resolved."""
+    store = ReviewStore(tmp_path)
+    writer = store.create("s1", {}, {"rows": [
+        {"id": "a", "needs_review": True, "suggested": True, "reviewed": False},
+    ]})
+    assert store.progress("s1") == {"flagged_total": 0, "flagged_open": 0, "unchecked": 0}
+    store.append("s1", writer, [{"seq": 1, "type": "confirm_suggestions", "ids": ["a"]}])
+    assert store.progress("s1") == {"flagged_total": 1, "flagged_open": 0, "unchecked": 0}
 
 
 def test_progress_does_not_rotate_the_writer_or_touch_the_journal(tmp_path):
