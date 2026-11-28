@@ -63,3 +63,24 @@ after activation (plan Task 12). Cost is reported, not judged (all within
 * `gdt_no_zone` and `single_letter` removed only crossed balloons on the
   feedback drawings and passed test; they fail on dev's 3-vs-2 and 4-vs-3,
   i.e. one balloon each. Revisit with B2's reviewer tool data or a larger dev.
+
+## 4. Shipped and confirmed (2026-11-28)
+
+Stage 3 and `material_core` are active on `main`. Confirmed by
+`--reapply-policy` (DERIVED, current code), plan Task 12:
+
+* **Reconciliation (r4 dumps, `docs/eval/b1-reapply4-{dev,test}-summary.json`).**
+  Every taxonomy count equals the class-check control plus the sum of the
+  four kept arms' deltas, exactly, on dev and test (dev false 267 → 255,
+  missed 104 → 106, flagged_error 101 → 99; test false 115 → 110, missed
+  126 → 127, flagged_error 109 → 108). The kept rules do not interact; the
+  shipped code is the priced code.
+* **Against the last shipped state (r5 dumps, `limitflag-reapply-*`,
+  `docs/eval/b1-reapply-{dev,test}-vs-limitflag.json`).** Dev false
+  detections 267 → 254, missed 104 → 106, cost 117.53 → 117.00 (−0.53,
+  n.s.); test 115 → 110, 126 → 127, 148.82 → 148.73 (−0.09, n.s.). Delivered
+  precision (0.539 / 0.958), matched precision (0.875 / 0.958) and
+  `escaped_error` (6 / 1) unchanged. `compare_runs` warns that recall fell;
+  that is the registered cost (matched balloons sent to the tray). On r5
+  `material_core` cannot return a row (stage-2 rows deleted before the tray),
+  hence dev 254 there against 255 on r4.

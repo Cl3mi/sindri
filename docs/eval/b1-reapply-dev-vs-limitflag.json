@@ -1,0 +1,58 @@
+{
+ "kind": "run-comparison-digest",
+ "schema_version": 1,
+ "run_a": "limitflag-reapply-dev",
+ "run_b": "b1-reapply-dev",
+ "n_docs": 15,
+ "mean_delta": -0.5333,
+ "ci95": [
+  -2.1333,
+  1.4
+ ],
+ "significant": false,
+ "per_doc_deltas": {
+  "8e5fb4d8": -2.0,
+  "1a3064de": 9.0,
+  "514ec627": -4.0,
+  "53c2a083": -6.0,
+  "acb2b8bc": -2.0,
+  "1a007bc4": 0.0,
+  "caf2afd1": -4.0,
+  "3a75ba3d": 5.0,
+  "6095d6ec": -2.0,
+  "c9395a33": 0.0,
+  "f1639571": 0.0,
+  "28b2c522": 0.0,
+  "01806166": 0.0,
+  "c3aa6a9e": 0.0,
+  "aa3592aa": -2.0
+ },
+ "headline": {
+  "limitflag-reapply-dev": {
+   "mean_review_cost": 117.53333333333333,
+   "recall": 0.6655948553054662,
+   "escaped_rate": 0.01929260450160772
+  },
+  "b1-reapply-dev": {
+   "mean_review_cost": 117.0,
+   "recall": 0.6591639871382636,
+   "escaped_rate": 0.01929260450160772
+  }
+ },
+ "weight_sensitivity": {
+  "n_weight_vectors": 6,
+  "b_better_fraction": 0.6666666666666666,
+  "mean_delta_per_weighting": [
+   -0.5333,
+   0.8,
+   -1.2,
+   -2.4,
+   0.0667,
+   -0.6
+  ],
+  "robust": false
+ },
+ "warnings": [
+  "review-cost improved but recall dropped 0.666 -> 0.659 — likely a net review-time LOSS on missed callouts (handoff §6 regression guard)"
+ ]
+}

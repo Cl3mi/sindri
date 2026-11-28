@@ -137,9 +137,13 @@ inside the worktree and read the counts-only outputs it leaves there.
 `theoretical_no_nominal`, `note_number_list`, and `ACTIVE_FLAG_RULES` gains
 `material_core` (keeps material rows in review). Priced exactly from stored
 dumps, not yet predicted: it removes flagged false balloons (train 20, dev 10,
-test 5) at the price of 12 / 5 / 1 matched balloons moved to the tray. Those
-are per-rule sums, priced individually; the kept set's joint effect is still
-to be confirmed by `--reapply-policy` (plan Task 12). Rejected:
+test 5) at the price of 12 / 5 / 1 matched balloons moved to the tray.
+**Confirmed by `--reapply-policy` (result doc §4):** the shipped code
+reproduces the sum of the per-rule arms on every taxonomy key, and against the
+last shipped state (r5, `limitflag-reapply-*`) false detections fall dev
+267 → 254 / test 115 → 110 with delivered precision, matched precision and
+`escaped_error` unchanged; missed +2 / +1, cost −0.53 / −0.09 (n.s.).
+Rejected:
 `gdt_no_zone`, `single_letter`, `dimension_no_value`, `reference_dim` (never
 fires; no `SINDRI_BALLOON_REFERENCE`). **Every dump predicted from now on
 differs in `drop_rules` and `flag_rules` from the r5 controls.**
