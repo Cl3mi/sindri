@@ -123,9 +123,13 @@ Not priced: the default is the arm being priced; `1` is the client's opt-in.
   number list) over all rows and over matched rows. Keys namespaced, no values.
 * **Feedback-drawing check** (operator-run, counts only): applies each rule to
   the run dumps that produced the four exports and joins by `pos` to
-  `feedback/out/*.marks.json`'s crossed/uncrossed positions. Output per rule:
-  crossed hit, uncrossed misfire. If a dump's `pos` cannot be reproduced the
-  check reports `not_measured`, never a pass.
+  `feedback/out/*.marks.json`'s crossed/uncrossed positions. Output per drop
+  rule: `hit_crossed`, `misfire_remarked` (an uncrossed balloon the client
+  commented on, e.g. "leave these out by default" without a cross; a human
+  reads the remark) and `misfire_untouched` (no cross, no remark). Per flag
+  rule: `on_crossed` (bad) and `on_kept` (the goal). If the rebuilt rows do
+  not reproduce the exported table (nominal and type; client-edited yellow
+  rows exempt) the part is `not_measured`, never a pass.
 
 Both run on real data, so they are ONE operator script in a git-ignored
 folder inside the worktree (the Bash tool cannot see the client root).
@@ -145,9 +149,11 @@ classes, tray)** → numbering → export. Unchanged downstream: the scorer read
    nothing.
 2. **Registration** `docs/plans/2026-11-28-ballooning-policy-registration.md`:
    per surviving rule, mechanism, predicted counts, keep rule.
-3. **Pricing**: `--policy-check` per rule on top of the shipped stages, then
-   `--reapply-policy` with the surviving set as stage 3, against same-code
-   re-scores of `r5-control` / `r5-controltest` (A + `limit_filled` included).
+3. **Pricing**: `score --class-check` (each candidate as stage 3 over a
+   PINNED copy of today's policy) on `r3-trainpredict` / `r4-control` /
+   `r4-controltest`; the r5 dumps lost their stage-2 drops before the tray
+   existed, so `material_core` cannot be priced on them. After shipping,
+   `--reapply-policy` confirms against the r5-based reports.
    Select on train, validate on dev, confirm on test. DERIVED throughout.
 
 **Gold vs stated policy (operator, 2026-11-28): policy wins, reported.** Gold
@@ -162,8 +168,10 @@ miss.
 * false detections fall (flagged or not: that is the benefit for rules that
   fire on flagged rows, which precision cannot see);
 * collateral drops of fully-correct rows (flagged or not) ≤ 1;
-* feedback-drawing check: ≥ 1 crossed position hit and 0 uncrossed misfires
-  (`not_measured` is not a pass; the rule then needs an operator decision).
+* feedback-drawing check: ≥ 1 `hit_crossed` and 0 `misfire_untouched`;
+  each `misfire_remarked` is read against its remark and called in the
+  result doc (`not_measured` is not a pass; the rule then needs an operator
+  decision). For `material_core`: 0 `on_crossed`.
 
 **No weightings clause and no cost clause** (`2026-11-27-limit-flag-registration.md`,
 Result); cost is reported for information.
