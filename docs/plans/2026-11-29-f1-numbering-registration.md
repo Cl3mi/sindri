@@ -108,3 +108,40 @@ the same for the reversed control into `docs/eval/f1-reversal-{dev,test}.json`; 
 into `~/f1-renders` for the visual check (3). The counts-only
 `feedback/out/numbering-check.json` is what the agent reads; the renders and
 the manifest stay outside the repo.
+
+## 7. Result (operator run, 2026-11-29) — KEPT
+
+Measured by `feedback/f1/measure.sh` on current code; counts from
+`feedback/out/numbering-check.json` and the committed digests
+`docs/eval/f1-{identity,reversal}-{dev,test}.json`.
+
+| term | outcome |
+| --- | --- |
+| (1) long jumps fall | **pass.** dev 202 → 93 (20 dumps, 598 balloons), test 116 → 64 (19 dumps, 459), each feedback drawing 14 → 5, 8 → 4, 9 → 4, 23 → 9 |
+| (2) ink views usable ≥ 80% | **pass.** ink on 20 of 20 and 19 of 19; the cluster fallback never ran |
+| (3) operator's visual check | **much better, not yet good enough** (operator, see below) |
+| (4) identity | **clean pass.** renumbered and pos-reversed runs re-score identically on every document, dev and test (mean delta 0.0, all per-doc deltas 0.0) |
+
+Kept by the operator on that basis (2026-11-29): an unambiguous improvement
+on the banded order, with the remaining faults handed to F1.2.
+
+**The operator's verdict on the renders, and the diagnosis it leads to:**
+
+* Part recognition "helped a lot", but within a part some numbers break out
+  of the spiral. `views_per_balloon` is 0.49 (dev) / 0.60 (test): about three
+  balloons per "view", so isolated notes, floating frames and detached
+  callouts become views of their own, numbered in reading order between the
+  real parts. F1.2: fold small islands into their nearest part.
+* Missed values shift the spiral (one feedback drawing: a view whose right
+  side has no balloons; 20 at top middle, 21 bottom left). Rings are bands of
+  the view BOX, so an unballooned region moves the box centre and splits
+  neighbours into different rings. F1.2: layers from the balloons
+  themselves (convex-hull peeling), each starting top-left, clockwise.
+* A drawing whose parts sit in a 2x3 table grid is "really bad": internal
+  grid lines join every part into one island. F1.2: long straight lines
+  anywhere on the sheet act as barriers between islands. (That drawing is
+  probably the multi-sheet one scoring excludes; the render picks should
+  skip out-of-scope drawings.)
+* The long-jump metric does not see the operator's complaint, which is about
+  searching past many balloons on a short step. F1.2 registers a
+  next-balloon rank (how many other balloons are closer to n than n+1).
