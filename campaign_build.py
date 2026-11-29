@@ -83,12 +83,14 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
         # so a page that no longer renders at the dump's scale must refuse the
         # entry -- a PDF export may keep stored rows, this may not. page.png
         # is the very render the boxes were checked against.
+        vo = {}
         rows, suggestions, _ = refresh_result(
             res.characteristics, pdf_path, scale, suggestions=res.suggestions,
-            strict=True, page_out=tmp / "page.png")
+            strict=True, page_out=tmp / "page.png", views_out=vo)
         _check_ids([*rows, *suggestions])
         res = res.model_copy(update={"characteristics": rows,
-                                     "suggestions": suggestions})
+                                     "suggestions": suggestions,
+                                     **vo})
         shutil.copyfile(pdf_path, tmp / "input.pdf")
         (tmp / "result.json").write_text(json.dumps(result_payload(res)),
                                          encoding="utf-8")

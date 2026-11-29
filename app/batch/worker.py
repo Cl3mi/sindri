@@ -39,6 +39,10 @@ def result_payload(result) -> dict:
         "notes": result.notes.model_dump(mode="json") if result.notes is not None else None,
         "marks": result.marks.model_dump(mode="json") if result.marks is not None else None,
         "title_block": [t.model_dump(mode="json") for t in result.title_block],
+        # F1: what the UI renumbers with (state.js renumber -> numbering.js).
+        "views": [list(v) for v in result.views] if result.views is not None else None,
+        "views_method": result.views_method,
+        "title_box": list(result.title_box) if result.title_box is not None else None,
     }
 
 

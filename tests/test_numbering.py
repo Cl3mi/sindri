@@ -139,3 +139,19 @@ def test_point_of_and_order_read_dicts_and_objects():
     # id None sorts as "" instead of raising on a tie.
     assert order([{"id": None}, {"id": "x"}]) == [{"id": None}, {"id": "x"}]
     assert order([]) == []
+
+
+# --- F1 wiring: the model carries what the order was computed with ---------
+
+def test_extraction_result_views_default_to_none_and_round_trip():
+    from app.models import ExtractionResult
+    r = ExtractionResult(characteristics=[])
+    assert r.views is None and r.views_method is None and r.title_box is None
+    r2 = ExtractionResult(characteristics=[], views=[(0, 0, 10, 10)],
+                          views_method="ink", title_box=(1, 2, 3, 4))
+    back = ExtractionResult.model_validate_json(r2.model_dump_json())
+    assert back.views == [(0, 0, 10, 10)] and back.views_method == "ink"
+    assert back.title_box == (1, 2, 3, 4)
+    # A result written before F1 has none of the keys and must still load.
+    old = ExtractionResult.model_validate({"characteristics": []})
+    assert old.views is None

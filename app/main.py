@@ -716,7 +716,12 @@ def open_document(doc_id: str):
     try:
         result = json.loads((work / "result.json").read_text(encoding="utf-8"))
         extras = {"notes": result["notes"], "marks": result["marks"],
-                  "title_block": result["title_block"]}
+                  "title_block": result["title_block"],
+                  # .get: a result.json from before F1 has none of these and
+                  # must open with the banded order, not a 409.
+                  "views": result.get("views"),
+                  "views_method": result.get("views_method"),
+                  "title_box": result.get("title_box")}
     except (OSError, ValueError, KeyError, TypeError) as e:
         # Handled, not a 500: the traceback would log the full path, and
         # with it the whole document id. TYPE and id[:8] only.

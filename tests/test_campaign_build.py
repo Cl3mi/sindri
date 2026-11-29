@@ -35,7 +35,8 @@ def test_an_entry_holds_what_the_loader_needs(tmp_path, sample_pdf):
     assert {p.name for p in entry.iterdir()} == {
         "input.pdf", "page.png", "result.json", "campaign.json"}
     result = json.loads((entry / "result.json").read_text())
-    assert set(result) == {"rows", "notes", "marks", "title_block"}
+    assert set(result) == {"rows", "notes", "marks", "title_block",
+                           "views", "views_method", "title_box"}
     assert [r["id"] for r in result["rows"]] == ["r1"]
     assert result["rows"][0]["balloon_xy"] is not None   # re-placed for today
     facts = json.loads((entry / "campaign.json").read_text())
