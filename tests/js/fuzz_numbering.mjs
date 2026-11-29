@@ -27,17 +27,74 @@ function bandEdgeViews() {
   return views;
 }
 
+// Hull-layer shapes (F1.2). Rings of points on a rectangle, nested; jitter that
+// straddles LAYER_TOL_FRAC (0.08) of the bbox side so the in/out test flips on
+// exact boundaries; and collinear runs, whose hull degenerates to a segment.
+function ringPoints() {
+  const pts = [];
+  const x0 = coord(600), y0 = coord(600), w = 100 + coord(400), h = 100 + coord(400);
+  for (let layer = 1 + Math.floor(rnd() * 3); layer > 0; layer--) {
+    const inset = (layer - 1) * 0.2 * Math.min(w, h);
+    const lx = x0 + inset, ly = y0 + inset, lw = w - 2 * inset, lh = h - 2 * inset;
+    for (let k = 3 + Math.floor(rnd() * 8); k > 0; k--) {
+      const t = rnd(), side = Math.floor(rnd() * 4);
+      pts.push(side === 0 ? [lx + t * lw, ly] : side === 1 ? [lx + lw, ly + t * lh]
+        : side === 2 ? [lx + t * lw, ly + lh] : [lx, ly + t * lh]);
+    }
+  }
+  return pts;
+}
+function jitterPoints() {
+  // A square's four corners plus points 0.08 * side +- a few ulps-ish inside the
+  // edges, so some sit exactly at, below and above the tolerance.
+  const side = 10 * (5 + Math.floor(rnd() * 40));
+  const pts = [[0, 0], [side, 0], [side, side], [0, side]];
+  for (let k = 2 + Math.floor(rnd() * 6); k > 0; k--) {
+    const d = side * 0.08 + [-1, 0, 1][Math.floor(rnd() * 3)] * (rnd() < 0.5 ? 0 : 1e-9 * side);
+    const t = Math.floor(rnd() * 11) * side / 10;
+    pts.push(rnd() < 0.5 ? [t, d] : [d, t]);
+  }
+  return pts;
+}
+function collinearPoints() {
+  const pts = [], dx = 10 * Math.floor(rnd() * 5), dy = 10 * Math.floor(rnd() * 5);
+  const x0 = coord(500), y0 = coord(500);
+  for (let k = 2 + Math.floor(rnd() * 6); k > 0; k--) pts.push([x0 + k * dx, y0 + k * dy]);
+  if (rnd() < 0.5) pts.push([coord(1000), coord(1000)]);   // plus an off-line point
+  return pts;
+}
+
+// A row or column of balloons with a few px of jitter (the thin-layer branch),
+// sometimes with a deviation of exactly the tolerance, 0.08 x the length.
+function jitteredRowPoints() {
+  const len = 10 * (10 + Math.floor(rnd() * 90)), x0 = coord(300), y0 = coord(300);
+  const vertical = rnd() < 0.4, pts = [];
+  for (let k = 2 + Math.floor(rnd() * 9); k > 0; k--) {
+    const t = Math.floor(rnd() * 11) * len / 10;
+    const j = rnd() < 0.2 ? 0.08 * len : [-2, 0, 2][Math.floor(rnd() * 3)] * (1 + Math.floor(rnd() * 3));
+    pts.push(vertical ? [x0 + j, y0 + t] : [x0 + t, y0 + j]);
+  }
+  return pts;
+}
+
 const N = Number(process.argv[3] || 400);
 const cases = [];
 for (let c = 0; c < N; c++) {
   const n = 1 + Math.floor(rnd() * 25);
-  const points = Array.from({ length: n }, () => [coord(1000), coord(1000)]);
+  const shape = rnd();
+  let points = Array.from({ length: n }, () => [coord(1000), coord(1000)]);
+  if (shape < 0.2) points = ringPoints();
+  else if (shape < 0.35) points = jitterPoints();
+  else if (shape < 0.5) points = collinearPoints();
+  else if (shape < 0.65) points = jitteredRowPoints();
   // Some duplicate points, so the id tie-break is exercised.
-  if (n > 2 && rnd() < 0.3) points[1] = [...points[0]];
+  if (points.length > 2 && rnd() < 0.3) points[1] = [...points[0]];
   const ids = points.map((_, i) => `r${Math.floor(rnd() * 1000)}_${i}`);
   const r = rnd();
-  const views = r < 0.15 ? null : r < 0.2 ? [] : r < 0.35 ? bandEdgeViews()
+  let views = r < 0.15 ? null : r < 0.2 ? [] : r < 0.35 ? bandEdgeViews()
     : Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => box(1000));
+  // Hull shapes mostly live in one view, so their layers actually interact.
+  if (shape < 0.65 && rnd() < 0.6) views = [[0, 0, 1200, 1200]];
   const titleBox = rnd() < 0.4 ? box(1000) : null;
   cases.push({ points, ids, views, titleBox, order: orderIndices(points, ids, views, titleBox) });
 }

@@ -1,8 +1,10 @@
 """Balloon numbering order (F1, docs/plans/2026-11-29-f1-numbering-design.md §3).
 
-Per view in reading order of the view boxes; inside a view clockwise from the
-top-left corner, outside-in (a "snail"); title-block rows last; no views ->
-the banded raster order every record before F1 carries.
+Per view in reading order of the view boxes; inside a view, onion layers of
+the anchors' convex hull, outside-in, each layer clockwise from its
+top-left-most point (F1.2: the layers come from the balloons, not the view
+box, so an unballooned region cannot shift the spiral); title-block rows last;
+no views -> the banded raster order every record before F1 carries.
 
 Mirrored line for line in app/static/js/numbering.js and pinned by
 tests/test_numbering_parity.py, so the pipeline, the export and the live
@@ -12,9 +14,9 @@ or sqrt may differ in the last digit and flip a tie."""
 import math
 from typing import List, Optional, Sequence
 
-NUMBERING = "views-spiral-v1"
+NUMBERING = "views-spiral-v2"
 BAND_PX = 60          # the banded fallback's row height, as before F1
-RINGS = 3             # outer / middle / core
+LAYER_TOL_FRAC = 0.08  # a point this close to the hull (x its bbox side) is on it
 VIEW_BAND_FRAC = 0.1  # views whose tops lie within 10% of the views' extent share a row
 
 
@@ -44,28 +46,104 @@ def _assign(p, views) -> int:
     return min(range(len(views)), key=lambda i: (_dist2(views[i], p), _area(views[i]), i))
 
 
-def _perimeter(px: float, py: float) -> float:
-    # Clockwise from the top-left corner along the unit square. A corner takes
-    # the earlier edge (§3); the two edges only disagree at the top-left
-    # (0 via the top edge, 8 via the left edge), which checking the top edge
-    # first resolves to 0. Every other corner gives the same value either way.
-    if py == -1.0 and px < 1.0:
-        return px + 1.0
-    if px == 1.0 and py < 1.0:
-        return 2.0 + (py + 1.0)
-    if py == 1.0 and px > -1.0:
-        return 4.0 + (1.0 - px)
-    return 6.0 + (1.0 - py)
+def _cross(o, a, b):
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
 
-def _spiral_key(p, b):
-    hw, hh = (b[2] - b[0]) / 2.0, (b[3] - b[1]) / 2.0
-    ux = 0.0 if hw <= 0 else min(1.0, max(-1.0, (p[0] - (b[0] + hw)) / hw))
-    uy = 0.0 if hh <= 0 else min(1.0, max(-1.0, (p[1] - (b[1] + hh)) / hh))
-    s = max(abs(ux), abs(uy))
-    ring = min(RINGS - 1, math.floor((1.0 - s) * RINGS))
-    t = 0.0 if s == 0 else _perimeter(ux / s, uy / s)
-    return (ring, t)
+def _hull(pts):
+    """Strict convex hull (monotone chain) of UNIQUE points sorted by (x, y)."""
+    if len(pts) <= 2:
+        return list(pts)
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _seg_d2(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    seg = dx * dx + dy * dy
+    t = 0.0 if seg == 0 else min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg))
+    qx, qy = a[0] + t * dx - p[0], a[1] + t * dy - p[1]
+    return qx * qx + qy * qy
+
+
+def _layers(idx, points):
+    """Onion layers of points[idx]: each pass takes every point within the
+    tolerance of the current convex hull's boundary. idx in input order."""
+    remaining, out = list(idx), []
+    while remaining:
+        uniq = sorted(set((points[i][0], points[i][1]) for i in remaining))
+        hull = _hull(uniq)
+        xs, ys = [p[0] for p in hull], [p[1] for p in hull]
+        tol = LAYER_TOL_FRAC * max(max(xs) - min(xs), max(ys) - min(ys))
+        edges = ([(hull[k], hull[(k + 1) % len(hull)]) for k in range(len(hull))]
+                 if len(hull) > 1 else [(hull[0], hull[0])])
+        layer = [i for i in remaining
+                 if min(_seg_d2(points[i], a, b) for a, b in edges) <= tol * tol]
+        out.append(layer)
+        taken = set(layer)
+        remaining = [i for i in remaining if i not in taken]
+    return out
+
+
+def _pseudo(dx, dy):
+    """Monotone in atan2(dy, dx), in [0, 4]: with y pointing DOWN, increasing
+    is clockwise on screen. Exact arithmetic only (see module docstring)."""
+    if dx == 0 and dy == 0:
+        return 0.0
+    if dy >= 0:
+        return dy / (dx + dy) if dx >= 0 else 1.0 - dx / (-dx + dy)
+    return 2.0 - dy / (-dx - dy) if dx < 0 else 3.0 + dx / (dx - dy)
+
+
+def _thin_keys(layer, points, ids):
+    """{i: offset} along the layer's major axis from its top-left end, or None
+    when the layer is not thin. Thin: every point within the layer tolerance
+    (LAYER_TOL_FRAC x its bbox's larger side) of the segment between its two
+    extreme points along the major axis (x when the bbox is at least as wide as
+    tall, else y; extremes tie-break on the other coordinate, then id). A row
+    of balloons with a few px of jitter has no meaningful angle around its
+    centroid -- sorting by angle zig-zags 0, 2, 4, ..., 5, 3, 1 -- so it is
+    read along its axis, from the end with the smaller x + y."""
+    xs, ys = [points[i][0] for i in layer], [points[i][1] for i in layer]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    k = 0 if w >= h else 1
+    tol = LAYER_TOL_FRAC * max(w, h)
+    ord_key = lambda i: (points[i][k], points[i][1 - k], ids[i])  # noqa: E731
+    lo, hi = min(layer, key=ord_key), max(layer, key=ord_key)
+    if any(_seg_d2(points[i], points[lo], points[hi]) > tol * tol for i in layer):
+        return None
+    flip = points[hi][0] + points[hi][1] < points[lo][0] + points[lo][1]
+    return {i: (points[hi][k] - points[i][k]) if flip else (points[i][k] - points[lo][k])
+            for i in layer}
+
+
+def _layer_keys(layer, points, ids):
+    """{i: offset} -- clockwise from the layer's top-left-most point around
+    its centroid (a thin layer: along its axis, see _thin_keys). Sums run in
+    `layer` order on both sides (float determinism)."""
+    thin = _thin_keys(layer, points, ids)
+    if thin is not None:
+        return thin
+    sx = sy = 0.0
+    for i in layer:
+        sx += points[i][0]
+        sy += points[i][1]
+    cx, cy = sx / len(layer), sy / len(layer)
+    start = min(layer, key=lambda i: (points[i][0] + points[i][1], points[i][1], ids[i]))
+    s0 = _pseudo(points[start][0] - cx, points[start][1] - cy)
+    keys = {}
+    for i in layer:
+        d = _pseudo(points[i][0] - cx, points[i][1] - cy) - s0
+        keys[i] = d + 4.0 if d < 0 else d     # never %: Python and JS differ on negatives
+    return keys
 
 
 def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
@@ -91,9 +169,20 @@ def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
         p = points[i]
         if title_box and _contains(title_box, p):
             return (title_group, _band(p[1], BAND_PX), p[0], p[1], ids[i])
-        v = _assign(p, views)
-        ring, t = _spiral_key(p, views[v])
-        return (pos_of[v], ring, t, p[1], p[0], ids[i])
+        v = view_of[i]
+        layer, off = place[i]
+        return (pos_of[v], layer, off, p[1], p[0], ids[i])
+    # The view box only assigns points to views; members stay in input order.
+    view_of, members = {}, {}
+    for i in range(n):
+        if not (title_box and _contains(title_box, points[i])):
+            view_of[i] = _assign(points[i], views)
+            members.setdefault(view_of[i], []).append(i)
+    place = {}
+    for v in members:
+        for li, layer in enumerate(_layers(members[v], points)):
+            for i, off in _layer_keys(layer, points, ids).items():
+                place[i] = (li, off)
     return sorted(range(n), key=key)
 
 

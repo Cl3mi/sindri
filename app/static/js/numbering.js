@@ -1,12 +1,12 @@
-// Balloon numbering order (F1, docs/plans/2026-11-29-f1-numbering-design.md §3).
+// Balloon numbering order (F1 design §3, F1.2 plan 2026-11-29-f1.2-numbering-plan.md).
 // Line-for-line mirror of app/pipeline/numbering.py, pinned by
 // tests/test_numbering_parity.py: the live review UI must number exactly as
 // the pipeline and the export do. Only + - * /, floor, min, max, abs and
 // comparisons -- IEEE-exact in V8 and CPython; atan2/sqrt could flip a tie.
 
-export const NUMBERING = 'views-spiral-v1';
+export const NUMBERING = 'views-spiral-v2';
 const BAND_PX = 60;
-const RINGS = 3;
+const LAYER_TOL_FRAC = 0.08;
 const VIEW_BAND_FRAC = 0.1;
 
 // Math.floor(q + 0.5), the same expression numbering.py uses (Python's round
@@ -46,21 +46,120 @@ function assign(p, views) {
   return best;
 }
 
-function perimeter(px, py) {
-  if (py === -1 && px < 1) return px + 1;
-  if (px === 1 && py < 1) return 2 + (py + 1);
-  if (py === 1 && px > -1) return 4 + (1 - px);
-  return 6 + (1 - py);
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+// Strict convex hull (monotone chain) of UNIQUE points sorted by (x, y).
+function hull(pts) {
+  if (pts.length <= 2) return pts.slice();
+  const lower = [], upper = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let k = pts.length - 1; k >= 0; k--) {
+    const p = pts[k];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
 }
 
-function spiralKey(p, b) {
-  const hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2;
-  const ux = hw <= 0 ? 0 : Math.min(1, Math.max(-1, (p[0] - (b[0] + hw)) / hw));
-  const uy = hh <= 0 ? 0 : Math.min(1, Math.max(-1, (p[1] - (b[1] + hh)) / hh));
-  const s = Math.max(Math.abs(ux), Math.abs(uy));
-  const ring = Math.min(RINGS - 1, Math.floor((1 - s) * RINGS));
-  const t = s === 0 ? 0 : perimeter(ux / s, uy / s);
-  return [ring, t];
+function segD2(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const seg = dx * dx + dy * dy;
+  const t = seg === 0 ? 0 : Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg));
+  const qx = a[0] + t * dx - p[0], qy = a[1] + t * dy - p[1];
+  return qx * qx + qy * qy;
+}
+
+// Onion layers of points[idx]: each pass takes every point within the
+// tolerance of the current convex hull's boundary. idx in input order.
+function layers(idx, points) {
+  let remaining = idx.slice();
+  const out = [];
+  while (remaining.length) {
+    // sorted(set(...)): sort by x then y, drop exact duplicates.
+    const sorted = remaining.map((i) => [points[i][0], points[i][1]])
+      .sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0));
+    const uniq = sorted.filter((p, k) => k === 0 || p[0] !== sorted[k - 1][0] || p[1] !== sorted[k - 1][1]);
+    const h = hull(uniq);
+    let minX = h[0][0], maxX = h[0][0], minY = h[0][1], maxY = h[0][1];
+    for (const p of h) {
+      minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+    }
+    const tol = LAYER_TOL_FRAC * Math.max(maxX - minX, maxY - minY);
+    const edges = [];
+    if (h.length > 1) for (let k = 0; k < h.length; k++) edges.push([h[k], h[(k + 1) % h.length]]);
+    else edges.push([h[0], h[0]]);
+    const layer = remaining.filter((i) => {
+      let best = Infinity;
+      for (const [a, b] of edges) best = Math.min(best, segD2(points[i], a, b));
+      return best <= tol * tol;
+    });
+    out.push(layer);
+    const taken = new Set(layer);
+    remaining = remaining.filter((i) => !taken.has(i));
+  }
+  return out;
+}
+
+// Monotone in atan2(dy, dx), in [0, 4]: y points DOWN, so increasing is
+// clockwise on screen. Exact arithmetic only.
+function pseudo(dx, dy) {
+  if (dx === 0 && dy === 0) return 0;
+  if (dy >= 0) return dx >= 0 ? dy / (dx + dy) : 1 - dx / (-dx + dy);
+  return dx < 0 ? 2 - dy / (-dx - dy) : 3 + dx / (dx - dy);
+}
+
+// Map i -> offset along the layer's major axis from its top-left end, or null
+// when the layer is not thin (see _thin_keys in numbering.py: every point within
+// LAYER_TOL_FRAC x the bbox's larger side of the segment between the extremes).
+function thinKeys(layer, points, ids) {
+  let minX = points[layer[0]][0], maxX = minX, minY = points[layer[0]][1], maxY = minY;
+  for (const i of layer) {
+    minX = Math.min(minX, points[i][0]); maxX = Math.max(maxX, points[i][0]);
+    minY = Math.min(minY, points[i][1]); maxY = Math.max(maxY, points[i][1]);
+  }
+  const w = maxX - minX, h = maxY - minY;
+  const k = w >= h ? 0 : 1;
+  const tol = LAYER_TOL_FRAC * Math.max(w, h);
+  const ordKey = (i) => [points[i][k], points[i][1 - k], ids[i]];
+  let lo = layer[0], hi = layer[0];
+  for (const i of layer) {
+    if (cmp(ordKey(i), ordKey(lo)) < 0) lo = i;
+    if (cmp(ordKey(i), ordKey(hi)) > 0) hi = i;
+  }
+  for (const i of layer) {
+    if (segD2(points[i], points[lo], points[hi]) > tol * tol) return null;
+  }
+  const flip = points[hi][0] + points[hi][1] < points[lo][0] + points[lo][1];
+  const keys = new Map();
+  for (const i of layer) keys.set(i, flip ? points[hi][k] - points[i][k] : points[i][k] - points[lo][k]);
+  return keys;
+}
+
+// Map i -> offset: clockwise from the layer's top-left-most point around its
+// centroid (a thin layer: along its axis). Sums run in `layer` order, as in
+// Python (float determinism).
+function layerKeys(layer, points, ids) {
+  const thin = thinKeys(layer, points, ids);
+  if (thin !== null) return thin;
+  let sx = 0, sy = 0;
+  for (const i of layer) { sx += points[i][0]; sy += points[i][1]; }
+  const cx = sx / layer.length, cy = sy / layer.length;
+  let start = layer[0];
+  for (const i of layer) {
+    if (cmp([points[i][0] + points[i][1], points[i][1], ids[i]],
+            [points[start][0] + points[start][1], points[start][1], ids[start]]) < 0) start = i;
+  }
+  const s0 = pseudo(points[start][0] - cx, points[start][1] - cy);
+  const keys = new Map();
+  for (const i of layer) {
+    const d = pseudo(points[i][0] - cx, points[i][1] - cy) - s0;
+    keys.set(i, d < 0 ? d + 4 : d);   // never %: Python and JS differ on negatives
+  }
+  return keys;
 }
 
 // Boxes are 4 finite numbers [x0, y0, x1, y1] (or null) and points are finite:
@@ -78,14 +177,28 @@ export function orderIndices(points, ids, views, titleBox) {
   const rank = views.map((_, v) => v).sort((a, b) => cmp(vkey(a), vkey(b)));
   const posOf = new Map(rank.map((v, k) => [v, k]));
   const titleGroup = views.length;
+  // The view box only assigns points to views; members stay in input order.
+  const viewOf = new Map(), members = new Map();
+  for (const i of idx) {
+    if (titleBox && contains(titleBox, points[i])) continue;
+    const v = assign(points[i], views);
+    viewOf.set(i, v);
+    if (!members.has(v)) members.set(v, []);
+    members.get(v).push(i);
+  }
+  const place = new Map();
+  for (const [, mem] of members) {
+    layers(mem, points).forEach((layer, li) => {
+      for (const [i, off] of layerKeys(layer, points, ids)) place.set(i, [li, off]);
+    });
+  }
   const key = (i) => {
     const p = points[i];
     if (titleBox && contains(titleBox, p)) {
       return [titleGroup, band(p[1], BAND_PX), p[0], p[1], ids[i]];
     }
-    const v = assign(p, views);
-    const [ring, t] = spiralKey(p, views[v]);
-    return [posOf.get(v), ring, t, p[1], p[0], ids[i]];
+    const [layer, off] = place.get(i);
+    return [posOf.get(viewOf.get(i)), layer, off, p[1], p[0], ids[i]];
   };
   const keys = idx.map(key);
   return idx.sort((a, b) => cmp(keys[a], keys[b]));

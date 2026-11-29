@@ -1,6 +1,7 @@
-"""The F1 numbering rule (docs/plans/2026-11-29-f1-numbering-design.md §3):
-per view in reading order, clockwise from the top-left, outside-in; title
-block last; no views -> the banded order. Pure, and mirrored in
+"""The numbering rule (F1 design §3, F1.2 plan 2026-11-29-f1.2-numbering-plan.md):
+per view in reading order; inside a view, convex-hull layers of the anchors
+outside-in, each clockwise from its top-left-most point; title block last;
+no views -> the banded order. Pure, and mirrored in
 app/static/js/numbering.js -- tests/test_numbering_parity.py pins the two."""
 from app.pipeline.numbering import NUMBERING, order_indices
 
@@ -24,16 +25,10 @@ def test_half_band_rounds_up_in_both_languages():
 
 
 def test_outer_ring_runs_clockwise_from_the_top_left():
-    # Points on the view's edge (ring 0): top-left, top-right, bottom-right,
-    # bottom-left, given scrambled.
+    # Points on the hull (one layer): top-left, top-right, bottom-right,
+    # bottom-left and two edge midpoints, given scrambled.
     pts = [(100, 100), (0, 0), (0, 100), (100, 0), (50, 0), (100, 50)]
-    # t: TL 0, top-mid 1, TR 2, right-mid 3, BR 4, BL 6
     assert order_indices(pts, ids(6), [V], None) == [1, 4, 3, 5, 0, 2]
-
-
-def test_outer_ring_before_inner_rings():
-    centre, edge = (50, 50), (100, 50)
-    assert order_indices([centre, edge], ids(2), [V], None) == [1, 0]
 
 
 def test_views_in_reading_order_then_title_block_last():
@@ -59,7 +54,7 @@ def test_ties_break_on_y_then_x_then_id():
 
 
 def test_the_version_is_recorded():
-    assert NUMBERING == "views-spiral-v1"
+    assert NUMBERING == "views-spiral-v2"
 
 
 def test_title_block_wins_over_a_view_containing_the_point():
@@ -75,23 +70,17 @@ def test_views_in_one_band_run_left_to_right_whatever_their_tops():
     assert order_indices([(250, 50), (50, 50), (50, 350)], ids(3), [a, b, c], None) == [1, 0, 2]
 
 
-def test_points_outside_the_view_are_clamped_onto_its_edge():
-    # (150, 50) is right of V: clamped to the right edge (t = 3), after the top
-    # edge's mid point (t = 1). Unclamped it would get a negative ring and jump first.
+def test_points_outside_the_view_still_number_with_it():
+    # (150, 50) is right of V and V is its nearest view: one layer with (50, 0),
+    # which is top-left-most (x + y = 50 against 200) and so numbers first.
     assert order_indices([(150, 50), (50, 0)], ids(2), [V], None) == [1, 0]
 
 
-def test_rings_are_thirds_of_the_half_size():
-    # a: s = 0.7 (ring 0 of 3), right edge t = 3. b: s = 0.62 (ring 1), top edge
-    # t = 1. Only RINGS = 3 puts a before b: with 1, 2, 4 or 5 rings both land in
-    # one ring and b's smaller t wins.
-    a, b = (85, 50), (50, 19)
-    assert order_indices([b, a], ids(2), [V], None) == [1, 0]
-
-
-def test_ties_break_on_y_before_x():
-    # Same ring and same t (both on the top-right corner's ray): y decides.
-    assert order_indices([(90, 10), (100, 0)], ids(2), [V], None) == [1, 0]
+def test_a_two_point_layer_starts_at_the_smaller_x_on_an_x_plus_y_tie():
+    # (90, 10) and (100, 0) have the same x + y. Two points are a thin layer,
+    # read along the major axis (x, as the box is square) from the end nearer
+    # the top-left; a tie starts at the smaller coordinate on that axis.
+    assert order_indices([(90, 10), (100, 0)], ids(2), [V], None) == [0, 1]
 
 
 def test_nearest_view_tie_goes_to_the_smaller_box():
@@ -103,10 +92,14 @@ def test_nearest_view_tie_goes_to_the_smaller_box():
 
 
 def test_nearest_view_is_by_euclidean_distance():
-    # (130, 130): 30 px in x AND y from A (squared 1800, Manhattan 60) but 50 px
-    # from B (2500, Manhattan 50). Euclidean says A, so the point leads A's rows.
-    a, b = [0, 0, 100, 100], [180, 100, 280, 200]
-    assert order_indices([(130, 130), (50, 50)], ids(2), [a, b], None) == [0, 1]
+    # p = (160, 50): A is 60 px away in x only (squared 3600, Manhattan 60), B
+    # is 40 px away in x AND y (squared 3200, Manhattan 80). Euclidean says B,
+    # so p numbers with B (after A's two points, a thin pair read from the
+    # smaller x on their x + y tie); Manhattan would put it into A's layer
+    # between them, as [1, 0, 2, 3].
+    a, b = [0, 0, 100, 100], [200, 90, 300, 190]
+    pts = [(160, 50), (50, 50), (10, 90), (250, 150)]
+    assert order_indices(pts, ids(4), [a, b], None) == [2, 1, 0, 3]
 
 
 def test_title_block_is_banded_then_x():
@@ -155,3 +148,92 @@ def test_extraction_result_views_default_to_none_and_round_trip():
     # A result written before F1 has none of the keys and must still load.
     old = ExtractionResult.model_validate({"characteristics": []})
     assert old.views is None
+
+
+# --- F1.2: hull layers (plan 2026-11-29-f1.2-numbering-plan.md, decision 1) --
+
+RING = {"TL": (0, 0), "TM": (50, 0), "TR": (100, 0), "RM": (100, 50), "BR": (100, 100),
+        "BMj": (50, 97), "BL": (0, 100), "LM": (0, 50), "C": (50, 50)}
+
+
+def names_in_order(named, views, title=None, order=None):
+    """Names of `named` ({name: point}) in numbering order. The points are fed
+    in REVERSED dict order so the answer cannot come from the input order."""
+    keys = list(reversed(list(named)))
+    pts = [named[k] for k in keys]
+    out = order_indices(pts, keys, views, title)
+    return [keys[i] for i in out]
+
+
+def test_square_ring_with_a_jittered_edge_point_is_one_layer():
+    # BMj is 3 px inside the bottom edge, inside the tolerance 0.08 * 100 = 8, so
+    # it stays on layer 0 (centroid (50, 49.625)); only C is a second layer.
+    assert names_in_order(RING, [V]) == ["TL", "TM", "TR", "RM", "BR", "BMj", "BL", "LM", "C"]
+
+
+def test_layers_do_not_depend_on_the_view_box():
+    # A missed value widens the box to the right; the balloons alone decide.
+    assert names_in_order(RING, [[0, 0, 300, 100]]) == \
+        ["TL", "TM", "TR", "RM", "BR", "BMj", "BL", "LM", "C"]
+
+
+def test_a_point_beyond_the_tolerance_is_the_next_layer():
+    named = {k: RING[k] for k in ("TL", "TM", "TR", "RM", "BR", "BL", "LM")}
+    named["P"] = (50, 80)          # 20 px from the bottom edge, tolerance 8
+    assert names_in_order(named, [[0, 0, 300, 100]]) == \
+        ["TL", "TM", "TR", "RM", "BR", "BL", "LM", "P"]
+
+
+def test_two_inner_layers_then_the_centre():
+    named = {"oTL": (0, 0), "oTR": (100, 0), "oBR": (100, 100), "oBL": (0, 100),
+             "iTL": (30, 30), "iTR": (70, 30), "iBR": (70, 70), "iBL": (30, 70),
+             "C": (50, 50)}
+    assert names_in_order(named, [V]) == \
+        ["oTL", "oTR", "oBR", "oBL", "iTL", "iTR", "iBR", "iBL", "C"]
+
+
+def test_collinear_points_form_one_layer_from_the_top_left_one():
+    pts = [(20, 20), (0, 0), (10, 10)]
+    assert order_indices(pts, ids(3), [V], None) == [1, 2, 0]
+
+
+def test_duplicate_points_are_one_layer_and_the_id_decides():
+    assert order_indices([(50, 50), (50, 50), (50, 50)], ["b", "c", "a"], [V], None) == [2, 0, 1]
+
+
+# --- thin layers are ordered along their axis, not by angle ------------------
+
+BIG = [[0, 0, 1000, 1000]]
+
+
+def test_a_jittered_row_reads_left_to_right():
+    # Around the centroid, +-2 px of jitter makes an angle sort zig-zag
+    # [0, 2, 4, 6, 7, 5, 3, 1]; a layer thinner than the tolerance is read
+    # along its major axis from the top-left end instead.
+    pts = [(100 * k, 500 + (2 if k % 2 else -2)) for k in range(8)]
+    assert order_indices(pts, ids(8), BIG, None) == list(range(8))
+
+
+def test_a_jittered_column_reads_top_to_bottom():
+    pts = [(500 + (2 if k % 2 else -2), 100 * k) for k in range(8)]
+    assert order_indices(pts, ids(8), BIG, None) == list(range(8))
+    # Shuffled input gives the same reading.
+    perm = [5, 2, 7, 0, 3, 6, 1, 4]
+    assert order_indices([pts[i] for i in perm], ids(8), BIG, None) == \
+        [perm.index(k) for k in range(8)]
+
+
+def test_a_near_collinear_inner_layer_inside_a_ring_is_numbered_in_order():
+    ring = [(0, 0), (500, 0), (1000, 0), (1000, 500), (1000, 1000), (500, 1000),
+            (0, 1000), (0, 500)]
+    inner = [(300, 498), (400, 503), (500, 497), (600, 502), (700, 499)]
+    pts = ring + inner
+    assert order_indices(pts, [f"r{i:02d}" for i in range(13)], BIG, None) == list(range(13))
+
+
+def test_a_row_is_read_from_the_end_nearer_the_top_left():
+    # Sloping up or down, the left end has the smaller x + y and starts.
+    up = [(100 * k, 500 - 10 * k) for k in range(6)]
+    assert order_indices(up, ids(6), BIG, None) == list(range(6))
+    down = [(100 * k, 500 + 10 * k) for k in range(6)]
+    assert order_indices(list(reversed(down)), ids(6), BIG, None) == [5, 4, 3, 2, 1, 0]
