@@ -40,8 +40,9 @@ Suggestions stay in the list and keep `pos 0`; numbering skips them as today.
    its anchor centre; if none contains it, to the NEAREST box (point-to-box
    distance; ties → smaller box, then lower index).
 3. **Order the views** in reading order of their boxes: band on the box's top
-   edge with a band of 10% of the sheet height (the page image height), then
-   by left edge. The title-block group comes after every view.
+   edge with a band of 10% of the views' own vertical extent (lowest bottom
+   minus highest top), then by left edge — the views alone define it, so the
+   JS side needs no page size. The title-block group comes after every view.
 4. **Spiral within a view.** For anchor centre p and view box V, normalise
    `u = (p − centre(V)) / halfsize(V)`, clamped to [−1, 1]².
    * `s = max(|uₓ|, |u_y|)`; ring = `min(RINGS − 1, floor((1 − s) * RINGS))`
