@@ -84,7 +84,8 @@ def check_out_dir(out, root) -> None:
 
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
-                   suggestions=(), strict: bool = False, page_out=None, views_out=None):
+                   suggestions=(), strict: bool = False, page_out=None, views_out=None,
+                   f1_views_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -100,7 +101,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
     so a caller showing the page gets exactly the frame the boxes were
     checked against. `views_out`, a dict, is filled with the `views`,
     `views_method` and `title_box` the rows were numbered with, so a bundle can
-    store what the review UI must renumber by."""
+    store what the review UI must renumber by. `f1_views_out`, a dict, gets the
+    views the F1 detection (no grid barriers, no satellite folding) finds on the
+    same page and rows, so numbering_check can say where F1.2 changed them."""
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
         # The float dpi, not a rounded one: a clamped dump's scale is not an
@@ -133,6 +136,10 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
             # anchor must not shape the clusters the survivors are numbered by.
             views, views_method = detect_views(
                 im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale)
+            if f1_views_out is not None:
+                f1_views_out["views"], f1_views_out["views_method"] = detect_views(
+                    im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale,
+                    barriers=False, fold=False)
         pr = render.page_rect
         short_side = min(pr[2] - pr[0], pr[3] - pr[1])
 

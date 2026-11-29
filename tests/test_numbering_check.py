@@ -186,3 +186,142 @@ def test_a_refused_output_is_a_fixed_message_not_a_traceback(corpus, monkeypatch
     monkeypatch.setattr("app.eval.outputs.check_client_dir_out", refuse)
     assert cli.main(_args(tmp, runs, originals, "--write-run-prefix", "f1renum-")) == 1
     assert "refused: fixed sentence" in capsys.readouterr().err
+
+
+# --- F1.2: banded / v1 / v2 side by side, with the rank metric --------------
+
+def test_each_doc_reports_jump_and_rank_stats_for_banded_v1_and_v2(corpus):
+    tmp, runs, originals = corpus
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    (doc,) = _out(tmp)["runs"]["r5-control"]["docs"].values()
+    for order in ("banded", "v1", "v2"):
+        assert set(doc[order]) == {"jump", "rank"}
+        assert set(doc[order]["jump"]) == {"n", "long_jumps", "path"}
+        assert set(doc[order]["rank"]) == {"steps", "rank_sum", "rank_mean", "rank_p90", "hard_steps"}
+        assert doc[order]["rank"]["steps"] == 7
+    # F1's keys stay readable: old = the banded order, new = today's (v2) rule.
+    assert doc["old"] == doc["banded"]["jump"] and doc["new"] == doc["v2"]["jump"]
+
+
+def test_v1_is_the_frozen_rule_run_on_the_same_points_views_and_title_box(corpus, monkeypatch):
+    from app.eval import numbering_v1
+    tmp, runs, originals = corpus
+    seen = []
+    real = numbering_v1.order_indices
+
+    def spy(points, ids, views, title_box):
+        seen.append((len(points), views, title_box))
+        return real(points, ids, views, title_box)
+    monkeypatch.setattr(numbering_v1, "order_indices", spy)
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    assert len(seen) == 1 and seen[0][0] == 8 and seen[0][1]      # views passed on
+
+
+def test_totals_sum_long_jumps_and_hard_steps_per_order_and_pool_the_rank_mean(corpus, capsys):
+    tmp, runs, originals = corpus
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    out = _out(tmp)
+    t = out["runs"]["r5-control"]["totals"]
+    (doc,) = out["runs"]["r5-control"]["docs"].values()
+    for order in ("banded", "v1", "v2"):
+        assert t["long_jumps"][order] == doc[order]["jump"]["long_jumps"]
+        assert t["hard_steps"][order] == doc[order]["rank"]["hard_steps"]
+        assert t["rank_mean"][order] == doc[order]["rank"]["rank_mean"]
+    assert t["old_long_jumps"] == t["long_jumps"]["banded"]
+    assert t["new_long_jumps"] == t["long_jumps"]["v2"]
+    line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("r5-control:"))
+    b, v1, v2 = (t["long_jumps"][o] for o in ("banded", "v1", "v2"))
+    hb, h1, h2 = (t["hard_steps"][o] for o in ("banded", "v1", "v2"))
+    assert f"long_jumps banded/v1/v2 {b}/{v1}/{v2}" in line
+    assert f"hard_steps banded/v1/v2 {hb}/{h1}/{h2}" in line
+
+
+def test_feedback_totals_carry_the_same_per_order_keys(corpus):
+    tmp, runs, originals = corpus
+    assert cli.main(_args(tmp, runs, originals, parts={DOC: {"run": "r5-control"}})) == 0
+    ft = _out(tmp)["feedback_totals"]
+    assert set(ft["long_jumps"]) == set(ft["hard_steps"]) == {"banded", "v1", "v2"}
+
+
+# --- views_f1: what barriers and folding changed -----------------------------
+
+@pytest.fixture()
+def f1_differs(monkeypatch):
+    """The F1-era detection (barriers and folding off) finds one more view than
+    today's, whatever the drawing."""
+    from app.pipeline import views as views_mod
+    real = views_mod.detect_views
+
+    def fake(image, title_box, anchors, scale, barriers=True, fold=True):
+        views, method = real(image, title_box, anchors, scale, barriers, fold)
+        if not barriers and not fold and views:
+            views = list(views) + [[0.0, 0.0, 1.0, 1.0]]
+        return views, method
+    monkeypatch.setattr(views_mod, "detect_views", fake)
+
+
+def test_each_doc_records_the_f1_era_view_count_next_to_views(corpus):
+    tmp, runs, originals = corpus
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    out = _out(tmp)
+    (h, doc), = out["runs"]["r5-control"]["docs"].items()
+    assert doc["views_f1"] == doc["views"]          # the sample has no grid, no satellite
+    t = out["runs"]["r5-control"]["totals"]
+    assert t["docs_view_count_changed"] == 0 and t["view_count_changed"] == []
+
+
+def test_a_doc_whose_view_count_changed_is_listed_by_salted_id(corpus, f1_differs, capsys):
+    tmp, runs, originals = corpus
+    parts = {DOC: {"run": "r5-control"}}
+    assert cli.main(_args(tmp, runs, originals, parts=parts)) == 0
+    out = _out(tmp)
+    (h, doc), = out["runs"]["r5-control"]["docs"].items()
+    assert doc["views_f1"] == doc["views"] + 1
+    t = out["runs"]["r5-control"]["totals"]
+    assert t["docs_view_count_changed"] == 1 and t["view_count_changed"] == [h]
+    ft = out["feedback_totals"]
+    assert ft["docs_view_count_changed"] == 1 and len(ft["view_count_changed"]) == 1
+    assert f"view_count_changed {h}" in capsys.readouterr().out
+    assert DOC not in json.dumps(out)
+
+
+def test_changed_docs_join_the_manifest_after_the_picks_without_duplicates(corpus, f1_differs):
+    tmp, runs, originals = corpus
+    parts = {DOC: {"run": "r5-control"}}
+    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"),
+                          parts=parts)) == 0
+    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
+    assert len(entry["hashes"]) == len(set(entry["hashes"])) == 1
+
+
+def test_at_most_five_changed_docs_are_added_to_the_manifest(corpus, f1_differs):
+    tmp, runs, originals = corpus
+    src = runs / "r5-control" / f"{DOC}{cli._PRED}"
+    for k in range(8):       # eight more docs sharing the one sample drawing
+        d = load_dump(src)
+        d.doc_id = f"DOC-X{k}"
+        save_dump(d, runs / "r5-control")
+        shutil.copy(originals / (DOC + _DRAWING), originals / (f"DOC-X{k}" + _DRAWING))
+    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"))) == 0
+    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
+    # 3 dev picks (by balloon count), then up to 5 changed docs not already picked.
+    assert 3 < len(entry["hashes"]) <= 3 + 5
+    assert len(entry["hashes"]) == len(set(entry["hashes"]))
+
+
+def test_the_pooled_rank_mean_comes_from_the_raw_sum_not_rounded_means(corpus):
+    from numbering_check import _Totals
+    t = _Totals()
+    # 6 steps with rank sums 3 and 4: the raw pool is 7/12 = 0.583, while the
+    # rounded per-doc means (0.5, 0.667) pool to 0.584.
+    def doc(steps, rank_sum):
+        r = {"steps": steps, "rank_sum": rank_sum, "rank_mean": round(rank_sum / steps, 3),
+             "rank_p90": 0, "hard_steps": 0}
+        j = {"n": steps + 1, "long_jumps": 0, "path": 0.0}
+        c = {"n": steps + 1, "views": 1, "views_f1": 1, "views_method": "ink",
+             "old": j, "new": j}
+        c.update({o: {"jump": j, "rank": r} for o in ("banded", "v1", "v2")})
+        return c
+    t.add(doc(6, 3), "a")
+    t.add(doc(6, 4), "b")
+    assert t.done()["rank_mean"]["v2"] == 0.583
