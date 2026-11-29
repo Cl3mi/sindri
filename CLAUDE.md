@@ -169,6 +169,25 @@ replay never recomputes them from the box. Grading keeps `phantom` /
 pipeline output changed; not priced. Suggesting the region automatically
 (`boxes.find_plain_rectangles`) is a separate, priceable arm.
 
+**F1 NUMBERING BUILT, NOT YET KEPT (2026-11-29, feedback sub-project F1,
+`docs/plans/2026-11-29-f1-numbering-design.md`).** Balloons are numbered per
+view (views in reading order) and, inside a view, clockwise from the top-left
+corner, outside-in (`app/pipeline/numbering.py`, rule `views-spiral-v1`). Views
+come from ink islands (`app/pipeline/views.py`), callout clusters as the
+fallback; `ExtractionResult.views/views_method/title_box` carry them to the
+review UI, whose `renumber()` (`numbering.js`) applies the same rule. A seeded
+fuzzer (`tests/test_numbering_parity.py`) pins the JS and Python orders; if it
+fails, the two have drifted. Records from before F1 have no views and keep the
+banded order. `pos` is a key and a matching tie-break; the identity re-score plus a
+pos-reversed control separate the two. The cluster fallback fragments
+(0.58 to 0.74 clusters per balloon on the feedback marks) and is untuned. **Pending the registered measurement**
+(`docs/plans/2026-11-29-f1-numbering-registration.md`): operator CLI
+`numbering_check.py` plus `feedback/f1/measure.sh` (git-ignored); keep only if
+long jumps fall on dev, test and each feedback drawing, ink views serve at
+least 80% of drawings, the renders pass the operator's eye, and the renumbered
+runs re-score identically, or differ only where the reversed control does. The agent-side feedback-marks numbers in the
+registration were seen first and are diagnostic only.
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then
