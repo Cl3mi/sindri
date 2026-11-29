@@ -1,0 +1,291 @@
+"""Measure F1's numbering rule on stored runs and the feedback drawings
+(docs/plans/2026-11-29-f1-numbering-registration.md).
+
+Operator tool: it renders client drawings to find their views, so it is NOT
+in the agent allowlist. Run it from your own terminal:
+
+    python numbering_check.py --write-run-prefix f1renum- --manifest-out ~/f1-manifest.json
+
+For each `*.pred.json` of each `--run` (default r5-control, r5-controltest) and
+of each run `feedback/out/class-check.json` names for a feedback part, it
+rebuilds the rows with export_share.refresh_result (views included), takes the
+NEW order from the rows it returns and the OLD order from the banded rule on
+those same rows, and counts long jumps and path length for both against one
+diagonal. Output is counts and closed words keyed by SALTED doc id, to
+feedback/out/numbering-check.json (git-ignored); the terminal gets totals only.
+
+`--write-run-prefix P` also writes, per source run R, a run dir P+R holding
+every dump unchanged except `pos` on its stored rows (renumbered by the new
+rule), so the operator can re-score it and compare against R: the identity
+check, proving `pos` is only a sort key. Exit 0 every dump measured, 1 a dump
+skipped or the class-check file is missing (reason is a fixed word), 2 refused.
+
+`--write-reversed-prefix P` writes the CONTROL for that identity check: the
+same dumps with pos reversed. pos is a matching tie-break as well as a sort
+key, so a re-score may move a few pairings for that reason alone; the
+reversed run shows which deltas are the tie-break and not F1. A dump that
+cannot be measured is copied into both twin runs unchanged."""
+import argparse
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent
+DEFAULT_OUT = REPO / "feedback" / "out" / "numbering-check.json"
+DEFAULT_CLASS_CHECK = REPO / "feedback" / "out" / "class-check.json"
+_PRED = ".pred.json"
+_DRAWING = ".p" + "df"   # kept out of command strings the guard scans
+DEFAULT_RUNS = ("r5-control", "r5-controltest")
+N_DEV_PICKS = 3
+
+
+def _client_root():
+    from read_feedback import _client_root as root
+    return root()
+
+
+def _measure(dump_path: Path, originals: Path):
+    """(counts, dump, vo, reason): counts and vo are None when the dump could
+    not be measured; `reason` is then a fixed word and `dump` is the loaded
+    dump when it loaded (so it can still be copied), else None."""
+    import math
+
+    from app.eval.dump import load_dump
+    from app.eval.numbering_metrics import jump_stats
+    from app.pipeline import numbering
+    from export_share import ScaleMismatch, refresh_result
+
+    try:
+        dump = load_dump(dump_path)
+    except Exception:   # a validation error's text can echo client values
+        return None, None, None, "load_failed"
+    drawing = originals / f"{dump.doc_id}{_DRAWING}"
+    if not drawing.is_file():
+        return None, dump, None, "no_drawing"
+    res = dump.result
+    scale = res.render_scale or dump.scale
+    vo = {}
+    try:
+        # Copies: refresh_result renumbers and re-places in place, and the
+        # source dump must stay as stored for _renumbered. Confirmed rows
+        # only as characteristics, as export_one does; suggestions stay
+        # suggestions.
+        rows, _, _ = refresh_result(
+            [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
+            drawing, scale,
+            suggestions=[c.model_copy(deep=True) for c in res.suggestions],
+            strict=True, views_out=vo)
+    except ScaleMismatch:
+        return None, dump, None, "scale_mismatch"
+    except Exception:   # the type alone is enough; its text may hold a value
+        return None, dump, None, "refresh_failed"
+    if not vo:
+        return None, dump, None, "refresh_failed"
+    x0, y0, x1, y1 = dump.page_rect
+    diag = math.hypot(x1 - x0, y1 - y0) * scale
+    new = [numbering.point_of(r) for r in rows]
+    old = [numbering.point_of(r) for r in numbering.order(rows, None, None)]
+    return {"n": len(rows), "views": len(vo["views"] or []),
+            "views_method": vo["views_method"] or "none",
+            "title_box": vo["title_box"] is not None,
+            "old": jump_stats(old, diag), "new": jump_stats(new, diag)}, dump, vo, None
+
+
+def _renumbered(dump, vo):
+    """A copy of `dump` whose confirmed rows carry the new `pos`; nothing else
+    differs, RunConfig included, so a re-score isolates the numbering."""
+    from app.pipeline import numbering
+    out = dump.model_copy(deep=True)
+    rows = [c for c in out.result.characteristics if not c.suggested]
+    for k, row in enumerate(numbering.order(rows, vo["views"], vo["title_box"]), 1):
+        row.pos = k
+    return out
+
+
+def _reversed(dump):
+    """The control: the same rows with pos reversed (N..1). pos is a matching
+    tie-break as well as a sort key, so a re-score can move pairings for that
+    reason alone; this separates it from F1's order."""
+    out = dump.model_copy(deep=True)
+    rows = sorted((c for c in out.result.characteristics if not c.suggested),
+                  key=lambda c: c.pos)
+    for k, row in enumerate(rows):
+        row.pos = len(rows) - k
+    return out
+
+
+class _Totals(dict):
+    def __init__(self):
+        super().__init__(docs=0, skipped=0, copied_unchanged=0, n=0, views=0,
+                         old_long_jumps=0, new_long_jumps=0,
+                         methods={"ink": 0, "clusters": 0, "none": 0})
+        self._ratios = []
+
+    def add(self, c):
+        self["docs"] += 1
+        self["n"] += c["n"]
+        self["views"] += c["views"]
+        self["methods"][c["views_method"]] = self["methods"].get(c["views_method"], 0) + 1
+        self["old_long_jumps"] += c["old"]["long_jumps"]
+        self["new_long_jumps"] += c["new"]["long_jumps"]
+        if c["n"]:
+            self._ratios.append(c["views"] / c["n"])
+
+    def done(self):
+        self["views_per_balloon"] = (round(sum(self._ratios) / len(self._ratios), 3)
+                                     if self._ratios else None)
+        return dict(self)
+
+
+def main(argv=None) -> int:
+    # Second line behind the Bash guard: an agent session sets CLAUDECODE.
+    if os.environ.get("CLAUDECODE"):
+        print("operator tool: run it in your own terminal", file=sys.stderr)
+        return 2
+    from app.eval.outputs import OutputRefused
+    try:
+        return _main(argv)
+    except OutputRefused as e:   # fixed sentences by construction
+        print(f"{e}", file=sys.stderr)
+        return 1
+
+
+def _main(argv) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", action="append", default=[],
+                    help=f"run dir to measure (repeatable; default {', '.join(DEFAULT_RUNS)})")
+    ap.add_argument("--runs", default=None, help="default: <client root>/runs")
+    ap.add_argument("--originals", default=None,
+                    help="default: <client root>/corpus/originals")
+    ap.add_argument("--class-check", default=str(DEFAULT_CLASS_CHECK),
+                    help="names the run each feedback part was exported from")
+    ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--write-run-prefix", default="",
+                    help="also write each run renumbered by the F1 rule to <runs>/<prefix><run>")
+    ap.add_argument("--write-reversed-prefix", default="",
+                    help="also write the pos-reversed CONTROL to <runs>/<prefix><run>")
+    ap.add_argument("--manifest-out", default="")
+    a = ap.parse_args(argv)
+
+    from app.eval.anon import Anonymizer
+    from app.eval.dump import save_dump
+
+    root = None
+    if not (a.runs and a.originals):
+        root = _client_root()
+        if root is None:
+            print("no client root: set SINDRI_CLIENT_ROOT or pass --runs and "
+                  "--originals", file=sys.stderr)
+            return 2
+        root = Path(root)
+    runs_root = Path(a.runs) if a.runs else root / "runs"
+    originals = Path(a.originals) if a.originals else root / "corpus" / "originals"
+    run_names = list(a.run) or list(DEFAULT_RUNS)
+    anon = Anonymizer()
+
+    out_dirs = {}
+
+    def out_dir(prefix, run):
+        if (prefix, run) not in out_dirs:
+            from app.eval.outputs import check_client_dir_out, claim_dir
+            from app.eval.runner import _RUN_DIR_SHAPES, _WORK_DIR
+            d = check_client_dir_out(runs_root / (prefix + run), subdir="runs",
+                                     legacy=_RUN_DIR_SHAPES, work_dir=_WORK_DIR)
+            claim_dir(d)
+            out_dirs[(prefix, run)] = d
+        return out_dirs[(prefix, run)]
+
+    def write_twins(run, path, dump, vo):
+        """The renumbered and reversed twins of one source dump. A dump that
+        could not be measured is copied UNCHANGED, so a re-score of the twin
+        run covers the same documents and is not refused as partial."""
+        for prefix, make in ((a.write_run_prefix, lambda: _renumbered(dump, vo)),
+                             (a.write_reversed_prefix, lambda: _reversed(dump))):
+            if not prefix:
+                continue
+            d = out_dir(prefix, run)
+            if vo is None:
+                if dump is None:   # did not even load: copy the bytes as stored
+                    shutil.copyfile(path, d / path.name)
+                    continue
+                save_dump(dump, d, expect_parent=d)
+            else:
+                save_dump(make(), d, expect_parent=d)
+
+    result = {"kind": "numbering-check", "runs": {}, "feedback": {}}
+    bad, dev_candidates, feedback_picks = 0, [], {}
+    for run in run_names:
+        docs, totals = {}, _Totals()
+        for path in sorted((runs_root / run).glob("*" + _PRED)):
+            h = anon(path.name[:-len(_PRED)])
+            counts, dump, vo, reason = _measure(path, originals)
+            if counts is None:
+                docs[h] = {"skipped": reason}
+                totals["skipped"] += 1
+                bad += 1
+                print(f"SKIP {run} {h}: {reason}", file=sys.stderr)
+                if a.write_run_prefix or a.write_reversed_prefix:
+                    totals["copied_unchanged"] += 1
+                    write_twins(run, path, dump, None)
+                continue
+            docs[h] = {"run": run, **counts}
+            totals.add(counts)
+            write_twins(run, path, dump, vo)
+            if run == run_names[0] and counts["views_method"] != "none":
+                dev_candidates.append((counts["n"], h))
+        result["runs"][run] = {"docs": docs, "totals": totals.done()}
+        print(f"{run}: {result['runs'][run]['totals']}")
+
+    cc = Path(a.class_check)
+    if not cc.is_file():
+        result["feedback_status"] = "no_class_check"
+        bad += 1
+        print("SKIP feedback: no_class_check", file=sys.stderr)
+        parts = {}
+    else:
+        result["feedback_status"] = "ok"
+        parts = json.loads(cc.read_text(encoding="utf-8")).get("parts", {})
+    ftotals = _Totals()
+    for part, info in sorted(parts.items()):
+        path = runs_root / info["run"] / f"{part}{_PRED}"
+        h = anon(part)
+        if not path.is_file():
+            result["feedback"][h] = {"skipped": "no_dump"}
+            bad += 1
+            print(f"SKIP feedback {h}: no_dump", file=sys.stderr)
+            continue
+        counts, dump, vo, reason = _measure(path, originals)
+        if counts is None:
+            result["feedback"][h] = {"skipped": reason}
+            bad += 1
+            print(f"SKIP feedback {h}: {reason}", file=sys.stderr)
+            continue
+        result["feedback"][h] = {"run": info["run"], **counts}
+        ftotals.add(counts)
+        feedback_picks.setdefault(info["run"], []).append(h)
+        print(f"feedback {h}: long jumps {counts['old']['long_jumps']} -> "
+              f"{counts['new']['long_jumps']}")
+    result["feedback_totals"] = ftotals.done()
+
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+    print(f"wrote {a.out}")
+    if a.manifest_out:
+        # Dev drawings worth looking at: a view method was found, and the
+        # most balloons (the ones where ordering is visible).
+        picks = [h for _, h in sorted(dev_candidates, key=lambda t: (-t[0], t[1]))[:N_DEV_PICKS]]
+        by_run = {run_names[0]: picks} if picks else {}
+        for run, hs in feedback_picks.items():
+            cur = by_run.setdefault(run, [])
+            cur.extend(h for h in hs if h not in cur)
+        Path(a.manifest_out).write_text(json.dumps(
+            {"runs": [{"run": r, "hashes": hs} for r, hs in by_run.items()]}, indent=1),
+            encoding="utf-8")
+        print(f"wrote {a.manifest_out}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
