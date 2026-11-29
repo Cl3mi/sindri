@@ -189,7 +189,7 @@ pos-reversed control separate the two. The cluster fallback fragments
 it never ran on real drawings. Measured with the operator CLI
 `numbering_check.py` plus `feedback/f1/measure.sh` (git-ignored); the
 agent-side feedback-marks numbers in the registration were seen first and are
-diagnostic only.
+diagnostic only. **F1.2 is BUILT (rule `views-spiral-v2`: hull layers, satellite folding, grid-line barriers, next-balloon rank metric), pending its registered measurement** (`docs/plans/2026-11-29-f1.2-numbering-registration.md`).
 
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
