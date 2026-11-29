@@ -93,9 +93,14 @@ Used when A raises or is unusable. Never raises: on failure, `views = None`
 (`"ink"` / `"clusters"`), `title_box: Optional[box]`. `SCHEMA_VERSION` stays 1;
 old dumps load with None. `RunConfig.extra["numbering"] = "views-spiral-v1"`.
 
-**Other renumbering callers** — the campaign builder's `refresh_result`
-(`export_share.py`) and `main.py`'s re-place path — call the same
-`detect_views` + `order`; both have the page image and ink.
+**Other renumbering caller** — the campaign builder's `refresh_result`
+(`export_share.py`) calls the same `detect_views` + `order`; it has the page
+image and ink. `main.py` only places the single read-region balloon, and the
+UI renumbers it.
+
+The review header's `numbering` names the code's rule, while a drawing's stored
+`views` may be None (detection failed, or a pre-F1 bundle) and is then numbered
+banded.
 
 ## 5. Review UI
 
