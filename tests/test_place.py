@@ -12,7 +12,7 @@ def test_number_characteristics_reading_order():
     top_left = _char((10, 10, 40, 30))
     top_right = _char((200, 12, 240, 32))
     bottom = _char((10, 300, 40, 320))
-    ordered = number_characteristics([bottom, top_right, top_left], band_tol=60)
+    ordered = number_characteristics([bottom, top_right, top_left])
     by_pos = {c.pos: c for c in ordered}
     assert by_pos[1].target_region == top_left.target_region
     assert by_pos[2].target_region == top_right.target_region
@@ -55,3 +55,18 @@ def test_place_balloons_gap_scales_with_dpi():
     place_balloons([b], dpi=150)              # 29 px -> balloon closer in px
     assert a.balloon_xy == (142, 142)
     assert b.balloon_xy == (171, 171)
+
+
+def test_number_characteristics_with_views_goes_clockwise_from_the_corner():
+    """F1: inside a view the order is a clockwise walk of its edge from the
+    top-left corner, not raster order; without views it stays banded."""
+    def around(x, y):
+        return _char((x - 1, y - 1, x + 1, y + 1))
+    tl, tr, br, bl = around(1, 1), around(99, 1), around(99, 99), around(1, 99)
+    ordered = number_characteristics([br, bl, tr, tl], views=[(0, 0, 100, 100)])
+    assert [c.target_region for c in ordered] == [
+        tl.target_region, tr.target_region, br.target_region, bl.target_region]
+    assert [c.pos for c in ordered] == [1, 2, 3, 4]
+    banded = number_characteristics([br, bl, tr, tl])
+    assert [c.target_region for c in banded] == [
+        tl.target_region, tr.target_region, bl.target_region, br.target_region]

@@ -5,6 +5,7 @@
 // receive a `change` event after each apply() and react idempotently.
 
 import { LOG_ONLY_TYPES } from './scanlog.js';
+import { orderRows } from './numbering.js';
 
 const listeners = new Map();   // event -> Set<fn>
 
@@ -31,6 +32,10 @@ export const state = {
   note: '',
   marks: null,
   title_block: [],
+  // F1: the proposal's view boxes and title block; null = a pre-F1 record,
+  // which keeps the banded order (numbering.js).
+  views: null,
+  titleBox: null,
   selectedId: null,  // selected marker / row id
   anchorId: null,    // row whose anchor handles were asked for (a balloon click)
   hoverId: null,
@@ -56,6 +61,8 @@ export function setSession(payload) {
   state.note      = '';
   state.marks     = payload.marks ?? null;
   state.title_block = payload.title_block ?? [];
+  state.views     = payload.views ?? null;
+  state.titleBox  = payload.title_box ?? null;
   state.fileName  = payload.fileName ?? state.fileName;
   state.selectedId = null;
   state.anchorId  = null;
@@ -92,6 +99,8 @@ export function clearSession() {
   state.note      = '';
   state.marks     = null;
   state.title_block = [];
+  state.views     = null;
+  state.titleBox  = null;
   state.selectedId = null;
   state.anchorId  = null;
   state.readOnly  = false;
@@ -163,18 +172,14 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 
-// ===== Reading-order renumber (matches the original logic) ============
-const BAND_TOL = 60;
+// ===== F1 numbering ===================================================
+// numbering.js (mirrored from app/pipeline/numbering.py and pinned by
+// tests/test_numbering_parity.py), so the numbers a reviewer sees are the ones
+// the pipeline and the export produce. In place: callers and listeners hold
+// state.rows itself.
 export function renumber() {
-  const c = (r) => r.target_region
-    ? [(r.target_region[1] + r.target_region[3]) / 2,
-       (r.target_region[0] + r.target_region[2]) / 2]
-    : (r.balloon_xy ? [r.balloon_xy[1], r.balloon_xy[0]] : [0, 0]);
-  state.rows.sort((a, b) => {
-    const [ay, ax] = c(a), [by, bx] = c(b);
-    const band = Math.round(ay / BAND_TOL) - Math.round(by / BAND_TOL);
-    return band !== 0 ? band : ax - bx;
-  });
+  const ordered = orderRows(state.rows, state.views, state.titleBox);
+  state.rows.splice(0, state.rows.length, ...ordered);
   // Suggestions are not balloons: they keep pos 0 until confirmed, so the
   // numbers a reviewer sees are exactly the numbers that will be exported.
   let n = 0;

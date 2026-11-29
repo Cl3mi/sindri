@@ -504,3 +504,16 @@ def test_an_ordinary_drawing_has_no_campaign_key(h):
     h.worker.run_once()
     header = json.loads((h.store.root / A / "header.json").read_text())
     assert "campaign" not in header
+
+
+def test_the_result_payload_carries_the_numbering_views():
+    """F1: the UI renumbers with the views the pipeline numbered with, so the
+    payload must carry them (None for a result that has none)."""
+    from app.batch.worker import result_payload
+    from app.models import ExtractionResult
+    p = result_payload(ExtractionResult(characteristics=[], views=[(0, 0, 9, 9)],
+                                        views_method="ink", title_box=(1, 2, 3, 4)))
+    assert p["views"] == [[0, 0, 9, 9]] and p["views_method"] == "ink"
+    assert p["title_box"] == [1, 2, 3, 4]
+    bare = result_payload(ExtractionResult(characteristics=[]))
+    assert bare["views"] is None and bare["title_box"] is None and bare["views_method"] is None

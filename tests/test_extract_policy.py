@@ -235,3 +235,35 @@ def test_the_default_policy_sends_a_flagged_bare_count_to_the_tray():
     assert [c.raw_text for c in sugg] == ["4x"]
     assert sugg[0].needs_review and sugg[0].suggested and sugg[0].pos == 0
     assert sugg[0].review_reasons[-1] == _pr.DROP_REASONS["count_multiplier"]
+
+
+def test_extract_numbers_by_the_views_it_returns(sample_pdf, tmp_path, monkeypatch):
+    """F1 wiring: extract() must hand the views it detected to
+    number_characteristics, and report the same views, or the review UI
+    renumbers by a rule the stored `pos` never followed."""
+    import app.pipeline.extract as extract_mod
+    from app.pipeline import numbering
+
+    monkeypatch.setattr("app.pipeline.notes_block.locate_notes_block",
+                        lambda image, backend: None)
+    monkeypatch.setattr("app.pipeline.marks_block.locate_marks_block",
+                        lambda image: None)
+    monkeypatch.setattr("app.pipeline.title_block.locate_title_block",
+                        lambda image: None)
+    # Left-to-right along a row, then one far below: banded reading order
+    # (top-to-bottom, left-to-right) differs from the clockwise spiral the
+    # views give, so ignoring the views changes the ids' order.
+    dets = [Detection(box=b, kind="dimension", conf=0.9, inner_box=b)
+            for b in [(20, 20, 70, 50), (300, 20, 350, 50),
+                      (160, 20, 210, 50), (20, 400, 70, 430),
+                      (300, 400, 350, 430), (160, 400, 210, 430)]]
+    monkeypatch.setattr(extract_mod, "detect_characteristics",
+                        lambda image, backend, **kw: dets)
+
+    res = extract_mod.extract(sample_pdf, work_dir=tmp_path, dpi=300,
+                              backend=StubVLMBackend(detections=[], text="20"))
+    assert res.characteristics
+    assert res.views_method in ("ink", "clusters")
+    by_pos = [c.id for c in sorted(res.characteristics, key=lambda c: c.pos)]
+    assert by_pos == [c.id for c in numbering.order(
+        res.characteristics, res.views, res.title_box)]

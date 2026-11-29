@@ -84,7 +84,7 @@ def check_out_dir(out, root) -> None:
 
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
-                   suggestions=(), strict: bool = False, page_out=None):
+                   suggestions=(), strict: bool = False, page_out=None, views_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -98,7 +98,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
     untouched rather than compare boxes in the wrong frame -- or, with
     `strict`, raises ScaleMismatch. `page_out` keeps a copy of that render,
     so a caller showing the page gets exactly the frame the boxes were
-    checked against."""
+    checked against. `views_out`, a dict, is filled with the `views`,
+    `views_method` and `title_box` the rows were numbered with, so a bundle can
+    store what the review UI must renumber by."""
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
         # The float dpi, not a rounded one: a clamped dump's scale is not an
@@ -116,16 +118,29 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
             im = im.convert("RGB")
             rects = bx.find_plain_rectangles(im) if drop_boxed else []
             ink = InkMap.from_image(im)
+            from app.pipeline import title_block as tb
+            from app.pipeline.numbering import point_of
+            from app.pipeline.views import detect_views
+            region = tb.locate_title_block(im)
+            title_box = tuple(region.outer_box) if region is not None else None
+
+            def unboxed(cs):
+                return [c for c in cs
+                        if not (c.target_region and bx.in_plain_rectangle(c.target_region, rects))]
+            kept, kept_s = unboxed(rows), unboxed(suggestions)
+            # Views come from the rows that SURVIVE the boxed drop, as in
+            # extract.py (which detects after its policy drop): a dropped row's
+            # anchor must not shape the clusters the survivors are numbered by.
+            views, views_method = detect_views(
+                im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale)
         pr = render.page_rect
         short_side = min(pr[2] - pr[0], pr[3] - pr[1])
 
-    def unboxed(cs):
-        return [c for c in cs
-                if not (c.target_region and bx.in_plain_rectangle(c.target_region, rects))]
-    kept, kept_s = unboxed(rows), unboxed(suggestions)
-    kept = number_characteristics(kept)
+    kept = number_characteristics(kept, views=views, title_box=title_box)
     place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
     place_balloons(kept_s, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
+    if views_out is not None:
+        views_out.update(views=views, views_method=views_method, title_box=title_box)
     return kept, kept_s, len(rows) + len(suggestions) - len(kept) - len(kept_s)
 
 

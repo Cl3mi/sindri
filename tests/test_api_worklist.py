@@ -218,3 +218,24 @@ def test_seal_succeeds_even_if_progress_recompute_faults(sample_pdf, stub_backen
                     json={"writer": doc["writer"], "final_seq": 0,
                           "rows": doc["rows"], "reviewed_ids": []})
     assert r.status_code == 200, r.text
+
+
+def test_open_serves_the_numbering_views_and_old_results_get_none(sample_pdf, stub_backend):
+    """F1: /open hands the UI the views to renumber with. A result.json from
+    before F1 lacks the keys and must open (banded order), not 409."""
+    import json as _json
+    sid = _ready(sample_pdf, stub_backend, "a.pdf")
+    path = main.runtime().data.doc_dir(sid) / "result.json"
+    result = _json.loads(path.read_text())
+    result.update(views=[[0, 0, 10, 10]], views_method="ink", title_box=[1, 2, 3, 4])
+    path.write_text(_json.dumps(result))
+    doc = client.post(f"/api/documents/{sid}/open").json()
+    assert doc["views"] == [[0, 0, 10, 10]] and doc["views_method"] == "ink"
+    assert doc["title_box"] == [1, 2, 3, 4]
+    for k in ("views", "views_method", "title_box"):
+        result.pop(k, None)
+    path.write_text(_json.dumps(result))
+    r = client.post(f"/api/documents/{sid}/open")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["views"] is None and body["views_method"] is None and body["title_box"] is None

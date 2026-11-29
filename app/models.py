@@ -136,3 +136,11 @@ class ExtractionResult(BaseModel):
     # clamps its dpi to a pixel budget for large-format sheets, so this is not
     # always the requested dpi/72 — read it here, never recompute it.
     render_scale: Optional[float] = None    # render pixels per PDF point
+    # F1 numbering (docs/plans/2026-11-29-f1-numbering-design.md §4): the view
+    # boxes the order was computed with, how they were found ("ink" or
+    # "clusters"), and the title-block box whose rows number last. All render
+    # pixels. None = not measured -- every result before F1 -- never a lying
+    # [], and the review UI then keeps the banded order.
+    views: Optional[List[Tuple[float, float, float, float]]] = None
+    views_method: Optional[str] = None
+    title_box: Optional[Tuple[float, float, float, float]] = None

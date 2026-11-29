@@ -521,6 +521,7 @@ def _predict_extra(detect_only: bool = False) -> dict:
     """
     from app.pipeline.detect import active_knobs
     from app.pipeline.extract import active_crop_knobs
+    from app.pipeline.numbering import NUMBERING
     from app.pipeline.ocr.hybrid_backend import active_hybrid_config
     from app.pipeline.ocr.vlm_backend import (active_adapter,
                                               active_adapter_scope,
@@ -533,6 +534,9 @@ def _predict_extra(detect_only: bool = False) -> dict:
     # container (.git is dockerignored), so this is the only thing that tells
     # one arm's dumps from another's.
     return {**active_knobs(), **active_prompts(),
+            # Which numbering order the dumps carry (F1). pos is only a key in
+            # scoring, but a dump must still say which order its numbers follow.
+            "numbering": NUMBERING,
             # The needs-review threshold. Pipeline behaviour, not scoring
             # policy, so it is baked into the dumps and nothing downstream can
             # recover it -- and two runs either side of a change to it are

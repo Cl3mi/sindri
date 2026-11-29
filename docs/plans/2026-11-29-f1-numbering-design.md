@@ -40,8 +40,9 @@ Suggestions stay in the list and keep `pos 0`; numbering skips them as today.
    its anchor centre; if none contains it, to the NEAREST box (point-to-box
    distance; ties → smaller box, then lower index).
 3. **Order the views** in reading order of their boxes: band on the box's top
-   edge with a band of 10% of the sheet height (the page image height), then
-   by left edge. The title-block group comes after every view.
+   edge with a band of 10% of the views' own vertical extent (lowest bottom
+   minus highest top), then by left edge — the views alone define it, so the
+   JS side needs no page size. The title-block group comes after every view.
 4. **Spiral within a view.** For anchor centre p and view box V, normalise
    `u = (p − centre(V)) / halfsize(V)`, clamped to [−1, 1]².
    * `s = max(|uₓ|, |u_y|)`; ring = `min(RINGS − 1, floor((1 − s) * RINGS))`
@@ -92,9 +93,14 @@ Used when A raises or is unusable. Never raises: on failure, `views = None`
 (`"ink"` / `"clusters"`), `title_box: Optional[box]`. `SCHEMA_VERSION` stays 1;
 old dumps load with None. `RunConfig.extra["numbering"] = "views-spiral-v1"`.
 
-**Other renumbering callers** — the campaign builder's `refresh_result`
-(`export_share.py`) and `main.py`'s re-place path — call the same
-`detect_views` + `order`; both have the page image and ink.
+**Other renumbering caller** — the campaign builder's `refresh_result`
+(`export_share.py`) calls the same `detect_views` + `order`; it has the page
+image and ink. `main.py` only places the single read-region balloon, and the
+UI renumbers it.
+
+The review header's `numbering` names the code's rule, while a drawing's stored
+`views` may be None (detection failed, or a pre-F1 bundle) and is then numbered
+banded.
 
 ## 5. Review UI
 

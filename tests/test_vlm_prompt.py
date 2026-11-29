@@ -295,3 +295,11 @@ def test_a_single_model_run_records_no_detect_model(monkeypatch):
     extra = _predict_extra(detect_only=False)
     assert "detect_model" not in extra
     assert "serving_backend" not in extra
+
+
+def test_predict_extra_records_the_numbering_order():
+    """F1: pos follows the numbering rule, and a dump must say which order its
+    numbers follow."""
+    from app.eval.runner import _predict_extra
+    from app.pipeline.numbering import NUMBERING
+    assert _predict_extra(detect_only=False)["numbering"] == NUMBERING == "views-spiral-v1"

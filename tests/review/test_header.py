@@ -58,3 +58,8 @@ def test_header_records_the_balloon_style(sample_pdf, monkeypatch):
     monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")
     monkeypatch.setenv("SINDRI_BALLOON_SCALING", "off")
     assert build_header(sample_pdf, consent=True)["pipeline"]["balloon_style"] is None
+
+
+def test_header_records_the_numbering_order(sample_pdf):
+    from app.pipeline.numbering import NUMBERING
+    assert build_header(sample_pdf, consent=False)["pipeline"]["numbering"] == NUMBERING

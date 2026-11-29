@@ -356,3 +356,36 @@ test('opDeleteRegion describe counts only rows actually removed', () => {
   S.apply(op);
   assert.equal(op.describe(), 'remove 0 balloons (region)');
 });
+
+// F1: the UI numbers by the same rule as the pipeline when the proposal
+// carries views, and keeps the banded order when it does not (pre-F1 records).
+test('renumber follows the views when the session has them', () => {
+  S.setSession({ session_id: 's', image_url: '', notes: null,
+                 views: [[0, 0, 100, 100]], title_box: null,
+                 rows: [row('br', 98, 98), row('tl', -2, -2), row('tr', 98, -2), row('bl', -2, 98)] });
+  S.renumber();
+  assert.deepEqual(S.state.rows.map((r) => r.id), ['tl', 'tr', 'br', 'bl']);
+  assert.deepEqual(S.state.rows.map((r) => r.pos), [1, 2, 3, 4]);
+});
+
+test('without views renumber keeps the banded order', () => {
+  load([row('b', 100, 0), row('a', 0, 0), row('c', 0, 200)]);
+  S.renumber();
+  assert.deepEqual(S.state.rows.map((r) => r.id), ['a', 'b', 'c']);
+  assert.equal(S.state.views, null);
+});
+
+test('renumber reorders state.rows in place', () => {
+  load([row('b', 100, 0), row('a', 0, 0)]);
+  const same = S.state.rows;
+  S.renumber();
+  assert.equal(S.state.rows, same);
+});
+
+test('clearSession forgets the views', () => {
+  S.setSession({ session_id: 's', image_url: '', notes: null, views: [[0, 0, 1, 1]],
+                 title_box: [0, 0, 1, 1], rows: [] });
+  S.clearSession();
+  assert.equal(S.state.views, null);
+  assert.equal(S.state.titleBox, null);
+});

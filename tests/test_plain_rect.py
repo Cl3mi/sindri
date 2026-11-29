@@ -127,6 +127,59 @@ def test_export_share_refreshes_suggestions_like_the_pipeline(tmp_path):
     assert sugg[0].pos == 0 and sugg[0].balloon_xy not in (None, (1, 1))
 
 
+def test_refresh_result_reports_the_views_it_numbered_with(tmp_path):
+    """F1: the bundle must store the views the rows were numbered by, so the
+    review UI renumbers identically. Without views_out the return is unchanged."""
+    import export_share
+    scale = 300 / 72.0
+    pdf = tmp_path / "d.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.insert_text((150, 120), "8.6", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+    row = Characteristic(pos=1, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
+    row2 = Characteristic(pos=2, target_region=(20 * scale, 20 * scale, 45 * scale, 34 * scale))
+    vo = {}
+    kept, _, _ = export_share.refresh_result([row, row2], pdf, scale, views_out=vo)
+    assert set(vo) == {"views", "views_method", "title_box"}
+    # The returned rows were numbered by the returned views (the same check
+    # the review UI will make when it renumbers).
+    from app.pipeline import numbering
+    assert [c.id for c in sorted(kept, key=lambda c: c.pos)] == [
+        c.id for c in numbering.order(kept, vo["views"], vo["title_box"])]
+    assert len(export_share.refresh_result([row], pdf, scale)) == 3
+
+
+def test_refresh_result_detects_views_from_the_rows_that_survive_the_boxed_drop(
+        tmp_path, monkeypatch):
+    """extract.py detects views after its policy drop, so a dropped row's
+    anchor never shapes the clusters; the bundle path must agree or the same
+    dump numbers differently in a bundle than in a fresh run."""
+    import export_share
+    import app.pipeline.views as views_mod
+    scale = 300 / 72.0
+    pdf = tmp_path / "d.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.draw_rect(fitz.Rect(30, 30, 80, 50), color=(0, 0, 0), width=1.5)
+    page.insert_text((38, 45), "101", fontsize=10)
+    page.insert_text((150, 120), "8.6", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+    boxed = Characteristic(pos=1, target_region=(30 * scale, 30 * scale, 80 * scale, 50 * scale))
+    plain = Characteristic(pos=2, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
+    seen = {}
+    real = views_mod.detect_views
+
+    def spy(image, title_box, anchors, sc):
+        seen["anchors"] = list(anchors)
+        return real(image, title_box, anchors, sc)
+    monkeypatch.setattr(views_mod, "detect_views", spy)
+    export_share.refresh_result([boxed, plain], pdf, scale)
+    assert len(seen["anchors"]) == 1
+
+
 def test_leader_stops_outside_balloon_and_box():
     b = fitz.Point(100, 100)
     start, end = _leader_segment(b, (150, 150, 190, 170), 9.0, 2.5)

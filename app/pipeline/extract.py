@@ -490,7 +490,15 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     results, suggestions = _policy_with_suggestions(results)
 
     emit("place", "Placing balloons")
-    number_characteristics(results)
+    # F1: number per view, clockwise from the outside in. Suggestions take part
+    # in view detection (their anchors are on the same drawing) but not in
+    # numbering. Detection never raises; (None, None) keeps the banded order.
+    from app.pipeline.numbering import point_of
+    from app.pipeline.views import detect_views
+    title_box = tuple(tb_region.outer_box) if tb_region is not None else None
+    views, views_method = detect_views(
+        image, title_box, [point_of(c) for c in [*results, *suggestions]], render.scale)
+    number_characteristics(results, views=views, title_box=title_box)
     # render.dpi, not the requested dpi: the gap is specified in PDF points and
     # converted to pixels, so a clamped render must use the resolution it was
     # actually drawn at or every balloon drifts away from its callout.
@@ -518,4 +526,6 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     return ExtractionResult(characteristics=results, suggestions=suggestions,
                             notes=notes_obj,
                             title_block=title_fields, marks=marks_obj,
-                            render_scale=render.scale)
+                            render_scale=render.scale,
+                            views=views, views_method=views_method,
+                            title_box=title_box)
