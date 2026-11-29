@@ -27,6 +27,8 @@ MAX_INK_FRAC = 0.5
 TITLE_PAD_MM = 2.0
 CLUSTER_MM = 25.0
 CLUSTER_PAD_MM = 5.0
+MIN_PART_ANCHORS = 3    # fewer balloons than this is a satellite, not a part
+BARRIER_FRAC = 0.5      # a straight run this long (x page side) separates parts
 
 
 def cluster_views(anchors: Sequence[Tuple[float, float]], px_per_mm: float) -> List[list]:
@@ -80,8 +82,43 @@ def _longest_run(a):
     return best
 
 
-def _strip_frame(g, cells_per_mm: float) -> None:
+def _run_mask(a, min_run: float, anchor=None):
+    """Cells of `a` (2-D bool) on a contiguous True run of at least `min_run`
+    along the last axis. With `anchor` (same shape), a run counts only when
+    BOTH its end cells are anchored."""
+    import numpy as np
+    n, m = a.shape
+    padded = np.zeros((n, m + 2), dtype=np.int8)
+    padded[:, 1:-1] = a
+    d = np.diff(padded, axis=1)
+    out = np.zeros((n, m), dtype=bool)
+    for r in range(n):
+        for st, en in zip(np.nonzero(d[r] == 1)[0], np.nonzero(d[r] == -1)[0]):
+            if en - st >= min_run and (anchor is None or (anchor[r, st] and anchor[r, en - 1])):
+                out[r, st:en] = True
+    return out
+
+
+def _barriers(g, cleared, reach: int):
+    """Cells on a straight ink run of BARRIER_FRAC of the page width (rows) or
+    height (columns) that runs from wall to wall: both ends within `reach`
+    cells of a cleared cell (the stripped frame, the title block) or of a
+    perpendicular run. That is a table grid's internal line. A centreline is as
+    long but stops a few mm past its part, so it is no barrier -- and a long
+    part's own outline edge is not either, unless it ends at such a wall;
+    fold_satellites copes with the pieces."""
     H, W = g.shape
+    rows = _run_mask(g, BARRIER_FRAC * W)
+    cols = _run_mask(g.T, BARRIER_FRAC * H).T
+    return (_run_mask(g, BARRIER_FRAC * W, _dilate(cleared | cols, reach))
+            | _run_mask(g.T, BARRIER_FRAC * H, _dilate(cleared | rows, reach).T).T)
+
+
+def _strip_frame(g, cells_per_mm: float):
+    """Clear the sheet frame from `g`; returns the mask of cleared cells."""
+    import numpy as np
+    H, W = g.shape
+    cleared = np.zeros((H, W), dtype=bool)
     # A frame line is ONE ink run across the sheet; ink merely totalling 80%
     # of a row (dimension text, hatching) is not a frame.
     rows = [r for r, run in enumerate(_longest_run(g)) if run >= FRAME_SPAN * W]
@@ -93,13 +130,15 @@ def _strip_frame(g, cells_per_mm: float) -> None:
     left = [c for c in cols if c <= zc]
     right = [c for c in cols if c >= W - 1 - zc]
     if top:
-        g[:max(top) + 1, :] = False
+        cleared[:max(top) + 1, :] = True
     if bot:
-        g[min(bot):, :] = False
+        cleared[min(bot):, :] = True
     if left:
-        g[:, :max(left) + 1] = False
+        cleared[:, :max(left) + 1] = True
     if right:
-        g[:, min(right):] = False
+        cleared[:, min(right):] = True
+    g[cleared] = False
+    return cleared
 
 
 def _dilate(g, r: int):
@@ -113,21 +152,27 @@ def _dilate(g, r: int):
     return (s[y1, x1] - s[y0, x1] - s[y1, x0] + s[y0, x0]) > 0
 
 
-def ink_views(image, title_box, scale: float) -> List[list]:
-    """View boxes (page pixels) from ink islands; [] when none survive."""
+def ink_views(image, title_box, scale: float, barriers: bool = True) -> List[list]:
+    """View boxes (page pixels) from ink islands; [] when none survive.
+    `barriers=False` is the F1 detection, kept for the F1.2 measurement."""
     import numpy as np
     px_per_mm = scale * 72.0 / 25.4
     cell = max(1, int(round(px_per_mm)))
     g = _cells(image, cell)
-    _strip_frame(g, px_per_mm / cell)
+    cleared = _strip_frame(g, px_per_mm / cell)
     if title_box is not None:
         p = TITLE_PAD_MM * px_per_mm
         x0, y0 = int(max(0, title_box[0] - p) // cell), int(max(0, title_box[1] - p) // cell)
         x1, y1 = int((title_box[2] + p) // cell) + 1, int((title_box[3] + p) // cell) + 1
         g[y0:y1, x0:x1] = False
+        cleared[y0:y1, x0:x1] = True
     if g.mean() > MAX_INK_FRAC:
         return []
-    grown = _dilate(g, max(1, int(round(GAP_MM * px_per_mm / cell))))
+    reach = max(1, int(round(GAP_MM * px_per_mm / cell)))
+    barrier = _barriers(g, cleared, reach) if barriers else np.zeros_like(g)
+    g[barrier] = False
+    grown = _dilate(g, reach)
+    grown[barrier] = False      # labelling must not cross a grid line either
     H, W = g.shape
     label = np.zeros((H, W), dtype=np.int32)
     views, k = [], 0
@@ -161,20 +206,42 @@ def _inside(b, p) -> bool:
     return b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]
 
 
-def detect_views(image, title_box, anchors, scale: float) -> Tuple[Optional[list], Optional[str]]:
+def fold_satellites(views: List[list], anchors: Sequence) -> List[list]:
+    """Drop islands that are not parts: a view holding fewer than
+    MIN_PART_ANCHORS balloons, while at least one view holds that many (its
+    anchors then go to the nearest remaining view in numbering.py). With no such
+    view, keep every view that holds any anchor; with no anchors anywhere,
+    leave the views alone."""
+    counts = [0] * len(views)
+    for a in anchors:
+        inside = [i for i, v in enumerate(views) if _inside(v, a)]
+        if inside:
+            counts[min(inside, key=lambda i: ((views[i][2] - views[i][0]) *
+                                              (views[i][3] - views[i][1]), i))] += 1
+    parts = [v for v, c in zip(views, counts) if c >= MIN_PART_ANCHORS]
+    if parts:
+        return parts
+    held = [v for v, c in zip(views, counts) if c >= 1]
+    return held or list(views)
+
+
+def detect_views(image, title_box, anchors, scale: float, barriers: bool = True,
+                 fold: bool = True) -> Tuple[Optional[list], Optional[str]]:
     """(views, method): method "ink" or "clusters"; (None, None) when neither
     works. Ink is unusable when it yields no view or fewer than half the
-    anchors fall inside a view box."""
+    anchors fall inside a view box. `barriers=False, fold=False` reproduce the F1
+    detection exactly, for the F1.2 measurement (numbering_check)."""
     try:
         try:
-            views = ink_views(image, title_box, scale)
+            views = ink_views(image, title_box, scale, barriers)
         except Exception:  # noqa: BLE001 -- any ink failure falls back
             views = []
         if views and (not anchors or 2 * sum(any(_inside(v, a) for v in views)
                                              for a in anchors) >= len(anchors)):
-            return views, "ink"
+            return (fold_satellites(views, anchors) if fold else views), "ink"
         if anchors:
-            return cluster_views(anchors, scale * 72.0 / 25.4), "clusters"
+            views = cluster_views(anchors, scale * 72.0 / 25.4)
+            return (fold_satellites(views, anchors) if fold else views), "clusters"
         return None, None
     except Exception:  # noqa: BLE001 -- numbering must never fail a drawing
         return None, None
