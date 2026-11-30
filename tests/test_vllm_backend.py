@@ -394,10 +394,10 @@ def test_a_base_run_attaches_no_adapter_anywhere():
 
 def test_each_pass_gets_its_own_token_budget():
     """40 for a callout, 40 for a GD&T frame, 512 for the notes block, 128 for
-    a title cell, 1024 for detection -- the budgets the transformers path uses.
-    One shared budget would truncate the notes block, and a truncated JSON
-    array parses to FEWER notes rather than to an error, so the loss is
-    invisible in the output."""
+    a title cell, 2048 for detection (SINDRI_DETECT_MAX_TOKENS; 1024 truncated
+    dense tiles) -- the budgets the transformers path uses. One shared budget
+    would truncate the notes block, and a truncated JSON array parses to FEWER
+    notes rather than to an error, so the loss is invisible in the output."""
     llm = _FakeLLM(text="[]")
     b = _backend(llm)
     b.read_region(_crop())
@@ -406,7 +406,7 @@ def test_each_pass_gets_its_own_token_budget():
     b.read_title_cell(_crop())
     b.detect_regions(_crop())
     assert [c["sampling_params"]["max_tokens"] for c in llm.calls] == \
-        [40, 40, 512, 128, 1024]
+        [40, 40, 512, 128, 2048]
 
 
 def test_the_request_is_greedy_and_asks_for_logprobs():
@@ -617,3 +617,28 @@ def test_the_engine_runs_eager():
     all. What eager costs is wall-clock, which belongs in the deployment
     write-up, not in the delta."""
     assert engine_extra()["enforce_eager"] is True
+
+
+def test_detect_reports_whether_the_budget_cut_the_answer():
+    """D1 telemetry: finish_reason "length" (or a full-budget token count) means
+    the list was cut by the cap, which is what `capped` counts."""
+    class _Out(_Completion):
+        def __init__(self, text, finish_reason, n):
+            super().__init__(text, [])
+            self.finish_reason, self.token_ids = finish_reason, list(range(n))
+
+    class _LLM(_FakeLLM):
+        def __init__(self, out):
+            super().__init__()
+            self.out = out
+
+        def generate(self, *a, **k):
+            super().generate(*a, **k)
+            return [type("R", (), {"outputs": [self.out]})()]
+
+    cut = _backend(_LLM(_Out('[{"box":[1,2,30,40]},{"box":[5,', "length", 2048)))
+    assert len(cut.detect_regions(_crop())) == 1
+    assert cut.last_detect_status == "salvaged" and cut.last_detect_capped is True
+    done = _backend(_LLM(_Out('[{"box":[1,2,30,40]}]', "stop", 30)))
+    done.detect_regions(_crop())
+    assert done.last_detect_status == "ok" and done.last_detect_capped is False

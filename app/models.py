@@ -1,5 +1,5 @@
 import math
-from typing import Annotated, List, Optional, Tuple
+from typing import Annotated, Dict, List, Optional, Tuple
 from pydantic import BaseModel, BeforeValidator
 
 
@@ -147,4 +147,4 @@ class ExtractionResult(BaseModel):
     # Per-run detect-tile parse outcomes (tiles/ok/salvaged/failed/empty/unknown,
     # detect.detect_characteristics). None = not measured, as in every dump from
     # before D1 -- never a plausible-looking zero.
-    detect_stats: Optional[dict] = None
+    detect_stats: Optional[Dict[str, int]] = None

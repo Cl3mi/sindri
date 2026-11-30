@@ -197,6 +197,21 @@ def _unlocated_coverage(report: RunReport) -> Dict:
     return out
 
 
+_DETECT_KEYS = ("tiles", "ok", "salvaged", "failed", "empty", "unknown",
+                "error", "capped")
+
+
+def _detect_totals(report: RunReport):
+    """Detect-tile parse outcomes summed over the documents that carry them, and
+    how many documents do not. tiles == ok + salvaged + failed + empty + unknown
+    + error by construction of detect_characteristics (`capped` overlays it),
+    and the digest keeps that identity checkable. Dumps from before D1 are counted, never folded in as 0:
+    "salvaged 0" would claim no tile lost items when nothing looked."""
+    known = [d.detect_stats for d in report.doc_scores if d.detect_stats is not None]
+    totals = {k: sum(s.get(k, 0) for s in known) for k in _DETECT_KEYS}
+    return totals, len(report.doc_scores) - len(known)
+
+
 def _false_diagnosis_totals(report: RunReport) -> Dict:
     """Sum of DocScore.false_diagnosis. `total` must equal
     taxonomy.false_detection whenever not_measured_docs is 0."""
@@ -726,6 +741,7 @@ def summarize(report: RunReport, anonymizer, top: int = 10) -> Dict:
     ctype_confusion, ctype_not_measured = _char_type_confusion(report)
     clamped_docs, clamp_split = _clamp_split(report, anonymizer)
     pred_kinds, false_kinds, matched_kinds = _kind_totals(report)
+    detect_totals, detect_unmeasured = _detect_totals(report)
     worst = sorted(report.doc_scores, key=lambda d: (-d.review_cost, d.doc_id))
     return {
         "run": report.run_name,
@@ -817,6 +833,11 @@ def summarize(report: RunReport, anonymizer, top: int = 10) -> Dict:
         # Per KIND, with the payable part: a kind whose errors are all
         # flagged costs the same fixed or not.
         "read_accuracy_by_kind": _read_accuracy_by_kind(report),
+        # How many detect tiles lost items to the generation cap (salvaged) or
+        # everything (failed). detect_not_measured > 0 means those documents'
+        # dumps predate the telemetry; the totals then cover the rest only.
+        "detect_stats": detect_totals,
+        "detect_not_measured": detect_unmeasured,
         "config": report.config.model_dump(),
         "weights": report.weights.model_dump(),
         "match_params": report.match_params.model_dump(),

@@ -280,4 +280,5 @@ def test_active_knobs_reports_every_detection_knob():
     from app.pipeline.detect import active_knobs
     k = active_knobs(env={"VLM_TILE": "768", "SINDRI_MERGE_MAX_LINES": "1"})
     assert k == {"tile": 768, "tile_overlap": 0.15,
-                 "merge_x_tol": 20, "merge_y_gap": 20, "merge_max_lines": 1}
+                 "merge_x_tol": 20, "merge_y_gap": 20, "merge_max_lines": 1,
+                 "detect_max_tokens": 2048}

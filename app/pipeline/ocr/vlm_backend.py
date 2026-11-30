@@ -312,6 +312,11 @@ class VLMBackend:
 
         self.torch = torch
         self.max_new_tokens = max_new_tokens
+        # Resolved ONCE, before the checkpoint loads: a malformed knob must
+        # refuse in seconds, not after the ~10 min load, and every tile of a run
+        # must use the same budget.
+        from app.pipeline.detect import resolve_detect_max_tokens
+        self.detect_max_tokens = resolve_detect_max_tokens()
         model_id = model_id or os.getenv("VLM_MODEL_ID", _DEFAULT_MODEL)
         # None for an ordinary run, so the load below is byte-identical to the
         # one every committed measurement was taken with. The hybrid arm pins
@@ -454,7 +459,8 @@ class VLMBackend:
         return ids
 
     def detect_regions(self, image: Image.Image):
-        from app.pipeline.detect import parse_detections_status
+        from app.pipeline.detect import (parse_detections_status,
+                                         resolve_detect_max_tokens)
         messages = [{"role": "user", "content": [
             {"type": "image", "image": image.convert("RGB")},
             {"type": "text", "text": detect_prompt()},
@@ -463,11 +469,15 @@ class VLMBackend:
             messages, add_generation_prompt=True, tokenize=True,
             return_dict=True, return_tensors="pt",
         ).to(self.model.device)
+        cap = getattr(self, "detect_max_tokens", None) or resolve_detect_max_tokens()
         with self._base_weights(), self.torch.inference_mode():
             out = self.model.generate(
-                **inputs, max_new_tokens=1024, do_sample=False,
+                **inputs, max_new_tokens=cap, do_sample=False,
             )
         trimmed = out[0][inputs["input_ids"].shape[1]:]
+        # A greedy decode that used the whole budget did not stop on its own:
+        # the list was cut by the cap (an EOS-terminated one is shorter).
+        self.last_detect_capped = len(trimmed) >= cap
         text = self.processor.decode(trimmed, skip_special_tokens=True).strip()
         # Kept on the backend so detect_characteristics can count tiles that lost
         # items to the token cap without changing detect_regions' return shape.
