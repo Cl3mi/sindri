@@ -646,3 +646,44 @@ def test_predict_stages_are_unchanged_by_the_verify_branch(tmp_path):
     assert _run(tmp_path, env, "r5control").returncode == 0
     line = _podman_line(calls, "r5-control")
     assert "app.eval.runner predict" in line, line
+
+
+def test_r6control_is_current_code_on_dev(tmp_path):
+    """D1: no knob is set, because the new detect cap (2048) is the default."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6control").returncode == 0
+    line = _podman_line(calls, "r6-control")
+    assert "--split dev" in line, line
+    assert "VLM_MODEL_ID=Qwen/Qwen2.5-VL-72B-Instruct-AWQ" in line, line
+    for knob in _NO_KNOBS:
+        assert knob not in line, line
+    assert "SINDRI_DETECT_MAX_TOKENS" not in line, line
+    assert line.count("--device") == 1, line
+
+
+def test_r6controltest_is_the_only_r6_stage_on_test(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6controltest").returncode == 0
+    line = _podman_line(calls, "r6-controltest")
+    assert "--split test" in line and "--split dev" not in line, line
+
+
+def test_r6d1_is_the_dev_only_attribution_arm_without_the_plain_rect_filter(tmp_path):
+    """r6-d1 = D1 with the pre-read plain-rectangle drop OFF, so r6-d1 vs the
+    reapplied r5 isolates D1 and r6-control vs r6-d1 isolates the filter (which
+    r5 predates and --reapply-policy cannot reproduce)."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6d1").returncode == 0
+    line = _podman_line(calls, "r6-d1")
+    assert "SINDRI_DROP_PLAIN_RECTS=0" in line, line
+    assert "--split dev" in line and "--split test" not in line, line
+    assert "SINDRI_DETECT_MAX_TOKENS" not in line, line
+    for knob in _NO_KNOBS:
+        assert knob not in line, line
+
+
+def test_the_r6_shipping_stages_keep_the_plain_rect_filter_on(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    for stage, run in (("r6control", "r6-control"), ("r6controltest", "r6-controltest")):
+        assert _run(tmp_path, env, stage).returncode == 0
+        assert "SINDRI_DROP_PLAIN_RECTS" not in _podman_line(calls, run)
