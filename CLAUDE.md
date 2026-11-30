@@ -191,6 +191,32 @@ it never ran on real drawings. Measured with the operator CLI
 agent-side feedback-marks numbers in the registration were seen first and are
 diagnostic only. **F1.2 KEPT (2026-12-01; rule `views-spiral-v2`: hull layers, satellite folding, grid-line barriers, next-balloon rank metric).** hard_steps v1 → v2 dev 160 → 152, test 121 → 103 (banded 273 / 177); identity and reversal 0.0; operator: "the logic worked great" (`docs/plans/2026-11-29-f1.2-numbering-registration.md` §7). What remains is in `docs/plans/2026-12-01-feedback-round2-plan.md`: F2b coordinate frame, D1 detect truncation, B3 table/duplicate drops, F1.3, F3 placement.
 
+**F2b + D1 BUILT (2026-12-01, `docs/plans/2026-12-01-f2b-d1-plan.md`; D1 registration `2026-12-01-d1-registration.md`; r6 NOT yet run).**
+F2b: `ballooned_pdf.py` drew balloons at render-pixel/scale as if that were PyMuPDF's
+draw frame, but `render_page` rasterises the page as DISPLAYED, so on a `/Rotate` page
+every balloon was rotated about the page. Now it works in the visible frame and derotates
+at the drawing call, text with `rotate=`; PyMuPDF 1.24's draw frame loses the crop origin on a
+rotated page (its `transformation_matrix` rotated branch), so the point is pre-shifted by
+`(cb.x0, cb.y1 - mb.y1)` (`tests/test_ballooned_pdf_frame.py`: four rotations x plain, crop,
+offset and negative MediaBox, and a pin that fails if PyMuPDF fixes the quirk). `remove_rotation()`
+was tried and REJECTED: it changes what renders on any cropped page. Rotation 0 takes no
+transform, so unrotated output is byte-identical to before. An offset crop box ALONE was never
+broken. Audit, report-only: `dump.to_points` (scoring) and
+`campaign_deck` use `page_rect + px/scale`, the visible frame, so they agree with the render
+but not with a gold frame taken from a rotated stamped page (unverified; a separate
+decision, scoring untouched); mm conversions are scale-only and rotation-invariant;
+`export_render` / `export_share` go through `render_ballooned_pdf` and inherit the fix.
+D1: the detect call's 1024-token cap cut a dense tile's JSON list mid-item and the old parser
+returned `[]` for the WHOLE tile. `parse_detections_status` keeps the complete leading items
+(`ok`/`salvaged`/`empty`/`failed`), `ExtractionResult.detect_stats` and the digest's
+`detect_stats` / `detect_not_measured` count tiles (`error` = backend raised, `unknown` =
+backend reports nothing, `capped` = hit the token budget; None / not-measured on every older
+dump), and `SINDRI_DETECT_MAX_TOKENS` defaults to 2048 (a malformed value is REFUSED), recorded
+as `detect_max_tokens` against a FROZEN 1024 baseline. r6 (`r6control`, `r6controltest`) is the
+SHIPPING config: D1 plus the pre-read plain-rectangle drop (`fa1cb6f`, which r5 predates and
+`--reapply-policy` cannot reproduce); `r6d1` (dev only, `SINDRI_DROP_PLAIN_RECTS=0`) isolates D1.
+Attribute against r5 REAPPLIED under today's code; gate in terms of `capped`/`salvaged`.
+
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2
 plan refreshed, new-device checklist, gold must be re-ingested), then
