@@ -144,3 +144,7 @@ class ExtractionResult(BaseModel):
     views: Optional[List[Tuple[float, float, float, float]]] = None
     views_method: Optional[str] = None
     title_box: Optional[Tuple[float, float, float, float]] = None
+    # Per-run detect-tile parse outcomes (tiles/ok/salvaged/failed/empty/unknown,
+    # detect.detect_characteristics). None = not measured, as in every dump from
+    # before D1 -- never a plausible-looking zero.
+    detect_stats: Optional[dict] = None

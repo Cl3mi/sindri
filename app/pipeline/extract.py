@@ -390,7 +390,8 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
         image_for_detect = tb.mask_region(image_for_detect, tb_region)
 
     emit("detect", "Detecting characteristics")
-    detections = detect_characteristics(image_for_detect, backend)
+    detect_stats: dict = {}
+    detections = detect_characteristics(image_for_detect, backend, stats=detect_stats)
     detections = drop_plain_rectangle_detections(image, detections)
 
     # detect_only exists to price the train-split crop pass. Reads are ~41-80
@@ -424,7 +425,8 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
         # every detect-only dump would have been silently wrong and every
         # training crop cut from the wrong place.
         return ExtractionResult(characteristics=results,
-                                render_scale=render.scale)
+                                render_scale=render.scale,
+                                detect_stats=detect_stats)
 
     known_positions = ({n.pos for n in notes_obj.notes if n.parent_pos is None}
                        if notes_obj is not None else None)
@@ -528,4 +530,4 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
                             title_block=title_fields, marks=marks_obj,
                             render_scale=render.scale,
                             views=views, views_method=views_method,
-                            title_box=title_box)
+                            title_box=title_box, detect_stats=detect_stats)

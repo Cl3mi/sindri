@@ -177,36 +177,73 @@ def merge_adjacent(detections, x_tol: int = 20, y_gap: int = 20, max_lines: int 
 _KINDS = {"dimension", "gdt", "surface", "note", "material", "theoretical"}
 
 
-def parse_detections(raw: str):
-    """Parse the VLM's JSON detection output defensively. Tolerates code fences
-    and surrounding prose; drops any malformed item; returns [] on total
-    failure (never raises)."""
-    if not raw:
-        return []
-    start, end = raw.find("["), raw.rfind("]")
-    if start == -1 or end == -1 or end < start:
-        return []
+def _detection_from_item(it):
+    """One validated Detection, or None for an item with no usable box. Shared by
+    the whole-array path and the salvage path so both judge an item identically."""
     try:
-        data = json.loads(raw[start:end + 1])
+        b = it["box"]
+        box = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            return None
+        kind = it.get("kind", "dimension")
+        if kind not in _KINDS:
+            kind = "dimension"
+        conf = float(it.get("conf", 1.0))
+        return Detection(box=box, kind=kind, conf=conf)
     except Exception:
-        return []
-    if not isinstance(data, list):
-        return []
-    out = []
-    for it in data:
+        return None
+
+
+def _salvage_items(raw: str, start: int):
+    """Complete leading items of an array that was cut off. The generation cap
+    ends a dense tile's list mid-item, and slicing to `rfind("]")` then either
+    finds no bracket or one inside an item's own box, so the old parser threw the
+    whole tile away. raw_decode takes items one at a time and stops at the first
+    that does not parse, which is exactly the cut."""
+    dec = json.JSONDecoder()
+    i, n, items = start + 1, len(raw), []
+    while i < n:
+        while i < n and (raw[i].isspace() or raw[i] == ","):
+            i += 1
+        if i >= n or raw[i] == "]":
+            break
         try:
-            b = it["box"]
-            box = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
-            if box[2] <= box[0] or box[3] <= box[1]:
-                continue
-            kind = it.get("kind", "dimension")
-            if kind not in _KINDS:
-                kind = "dimension"
-            conf = float(it.get("conf", 1.0))
-            out.append(Detection(box=box, kind=kind, conf=conf))
+            obj, i = dec.raw_decode(raw, i)
+        except ValueError:
+            break
+        items.append(obj)
+    return items
+
+
+def parse_detections_status(raw: str):
+    """Parse the VLM's detection output defensively; never raises.
+
+    Returns (detections, status): "ok" (the array parsed whole), "salvaged"
+    (cut off; the complete leading items were kept), "empty" (no array at all) or
+    "failed" (an array opened but nothing in it was recoverable). The status is
+    what lets a run count how many tiles lost items to the token cap."""
+    if not raw:
+        return [], "empty"
+    start, end = raw.find("["), raw.rfind("]")
+    if start == -1:
+        return [], "empty"
+    data, status = None, "ok"
+    if end > start:
+        try:
+            data = json.loads(raw[start:end + 1])
         except Exception:
-            continue
-    return out
+            data = None
+    if not isinstance(data, list):
+        data = _salvage_items(raw, start)
+        status = "salvaged" if data else "failed"
+    out = [d for d in (_detection_from_item(it) for it in data) if d is not None]
+    return out, status
+
+
+def parse_detections(raw: str):
+    """Detections only; see parse_detections_status. A truncated list now yields
+    its complete items instead of []."""
+    return parse_detections_status(raw)[0]
 
 
 # CV box sub-type -> detector kind. note_ref folds into the existing notes path.
@@ -233,22 +270,37 @@ def merge_boxes(vlm_dets, box_dets, iou_thresh: float = 0.5):
     return kept_vlm + kept_cv
 
 
-def detect_characteristics(image, backend, tile: int = None, overlap: float = None):
+def detect_characteristics(image, backend, tile: int = None, overlap: float = None,
+                           stats: dict = None):
     """Run the detector over overlapping tiles, map detections to page space,
     then merge stacked callouts and dedupe overlaps. A tile whose detection call
     fails is logged and skipped — never fatal. Tile size/overlap default to the
-    smaller grid (env-overridable via VLM_TILE / VLM_TILE_OVERLAP)."""
+    smaller grid (env-overridable via VLM_TILE / VLM_TILE_OVERLAP).
+
+    `stats`, when given, is filled with per-tile parse outcomes (tiles, ok,
+    salvaged, failed, empty, unknown). A backend that does not report
+    `last_detect_status` (tesseract, stubs) counts as "unknown", never as a
+    healthy tile."""
     tile, overlap = _resolve_tiling(tile, overlap)
     width, height = image.size
     acc = []
+    if stats is not None:
+        stats.update(tiles=0, ok=0, salvaged=0, failed=0, empty=0, unknown=0)
     for (tx0, ty0, tx1, ty1) in tile_grid(width, height, tile, overlap):
         tile_img = image.crop((tx0, ty0, tx1, ty1))
+        if stats is not None:
+            stats["tiles"] += 1
         try:
             dets = backend.detect_regions(tile_img)
         except Exception as e:
             print(f"[sindri.detect] tile ({tx0},{ty0}) failed: {e!r}",
                   file=sys.stderr, flush=True)
+            if stats is not None:
+                stats["failed"] += 1
             continue
+        if stats is not None:
+            st = getattr(backend, "last_detect_status", None)
+            stats[st if st in ("ok", "salvaged", "failed", "empty") else "unknown"] += 1
         for d in dets:
             acc.append(Detection(
                 box=(d.box[0] + tx0, d.box[1] + ty0, d.box[2] + tx0, d.box[3] + ty0),

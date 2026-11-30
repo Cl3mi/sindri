@@ -454,7 +454,7 @@ class VLMBackend:
         return ids
 
     def detect_regions(self, image: Image.Image):
-        from app.pipeline.detect import parse_detections
+        from app.pipeline.detect import parse_detections_status
         messages = [{"role": "user", "content": [
             {"type": "image", "image": image.convert("RGB")},
             {"type": "text", "text": detect_prompt()},
@@ -469,4 +469,7 @@ class VLMBackend:
             )
         trimmed = out[0][inputs["input_ids"].shape[1]:]
         text = self.processor.decode(trimmed, skip_special_tokens=True).strip()
-        return parse_detections(text)
+        # Kept on the backend so detect_characteristics can count tiles that lost
+        # items to the token cap without changing detect_regions' return shape.
+        items, self.last_detect_status = parse_detections_status(text)
+        return items

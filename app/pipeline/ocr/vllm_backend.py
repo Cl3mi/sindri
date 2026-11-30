@@ -361,7 +361,8 @@ class VLLMBackend:
         `extract()` maps them to the page by that scale -- downscaling here
         would shrink every box against a page that did not shrink. The
         transformers path does not cap it either."""
-        from app.pipeline.detect import parse_detections
+        from app.pipeline.detect import parse_detections_status
         text, _ = self._generate("detect", detect_prompt(),
                                  image.convert("RGB"), 1024)
-        return parse_detections(text)
+        items, self.last_detect_status = parse_detections_status(text)
+        return items
