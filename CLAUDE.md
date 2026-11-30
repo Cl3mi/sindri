@@ -189,7 +189,7 @@ pos-reversed control separate the two. The cluster fallback fragments
 it never ran on real drawings. Measured with the operator CLI
 `numbering_check.py` plus `feedback/f1/measure.sh` (git-ignored); the
 agent-side feedback-marks numbers in the registration were seen first and are
-diagnostic only.
+diagnostic only. **F1.2 KEPT (2026-12-01; rule `views-spiral-v2`: hull layers, satellite folding, grid-line barriers, next-balloon rank metric).** hard_steps v1 → v2 dev 160 → 152, test 121 → 103 (banded 273 / 177); identity and reversal 0.0; operator: "the logic worked great" (`docs/plans/2026-11-29-f1.2-numbering-registration.md` §7). What remains is in `docs/plans/2026-12-01-feedback-round2-plan.md`: F2b coordinate frame, D1 detect truncation, B3 table/duplicate drops, F1.3, F3 placement.
 
 **Read `docs/plans/2026-11-05-h4-h9-hardening-note.md` (newest: H4-H9 and H8 merged) and
 `docs/plans/2026-10-30-session-handoff.md` first (H2/H3 merged, phase 2

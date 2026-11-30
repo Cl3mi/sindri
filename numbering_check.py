@@ -1,5 +1,6 @@
-"""Measure F1's numbering rule on stored runs and the feedback drawings
-(docs/plans/2026-11-29-f1-numbering-registration.md).
+"""Measure F1/F1.2's numbering rules on stored runs and the feedback drawings
+(docs/plans/2026-11-29-f1-numbering-registration.md, and for F1.2
+docs/plans/2026-11-29-f1.2-numbering-registration.md).
 
 Operator tool: it renders client drawings to find their views, so it is NOT
 in the agent allowlist. Run it from your own terminal:
@@ -9,10 +10,18 @@ in the agent allowlist. Run it from your own terminal:
 For each `*.pred.json` of each `--run` (default r5-control, r5-controltest) and
 of each run `feedback/out/class-check.json` names for a feedback part, it
 rebuilds the rows with export_share.refresh_result (views included), takes the
-NEW order from the rows it returns and the OLD order from the banded rule on
-those same rows, and counts long jumps and path length for both against one
-diagonal. Output is counts and closed words keyed by SALTED doc id, to
-feedback/out/numbering-check.json (git-ignored); the terminal gets totals only.
+v2 order (today's rule) from the rows it returns, the BANDED order from the
+banded rule and the v1 order from the frozen F1 rule (app/eval/numbering_v1.py,
+same points, views and title box) on those same rows, and counts long jumps,
+path length and the next-balloon rank (mean, p90, hard_steps) for all three
+against one diagonal. F1's `old`/`new` keys stay: old = banded, new = v2.
+`views_f1` is the view count of the F1 detection (no grid barriers, no
+satellite folding) on the same page; the docs where it differs from `views`
+are listed by salted id (`view_count_changed`) and join the share manifest, so
+the visual check covers exactly where F1.2 changed the views.
+Output is counts and closed words keyed by SALTED doc id, to
+feedback/out/numbering-check.json (git-ignored); the terminal gets totals and
+the changed salted ids only.
 
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
 every dump unchanged except `pos` on its stored rows (renumbered by the new
@@ -39,6 +48,7 @@ _PRED = ".pred.json"
 _DRAWING = ".p" + "df"   # kept out of command strings the guard scans
 DEFAULT_RUNS = ("r5-control", "r5-controltest")
 N_DEV_PICKS = 3
+N_CHANGED_PICKS = 5
 
 
 def _client_root():
@@ -53,7 +63,8 @@ def _measure(dump_path: Path, originals: Path):
     import math
 
     from app.eval.dump import load_dump
-    from app.eval.numbering_metrics import jump_stats
+    from app.eval import numbering_v1
+    from app.eval.numbering_metrics import jump_stats, rank_stats
     from app.pipeline import numbering
     from export_share import ScaleMismatch, refresh_result
 
@@ -66,7 +77,7 @@ def _measure(dump_path: Path, originals: Path):
         return None, dump, None, "no_drawing"
     res = dump.result
     scale = res.render_scale or dump.scale
-    vo = {}
+    vo, f1 = {}, {}
     try:
         # Copies: refresh_result renumbers and re-places in place, and the
         # source dump must stay as stored for _renumbered. Confirmed rows
@@ -76,7 +87,7 @@ def _measure(dump_path: Path, originals: Path):
             [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
             drawing, scale,
             suggestions=[c.model_copy(deep=True) for c in res.suggestions],
-            strict=True, views_out=vo)
+            strict=True, views_out=vo, f1_views_out=f1)
     except ScaleMismatch:
         return None, dump, None, "scale_mismatch"
     except Exception:   # the type alone is enough; its text may hold a value
@@ -85,12 +96,25 @@ def _measure(dump_path: Path, originals: Path):
         return None, dump, None, "refresh_failed"
     x0, y0, x1, y1 = dump.page_rect
     diag = math.hypot(x1 - x0, y1 - y0) * scale
-    new = [numbering.point_of(r) for r in rows]
-    old = [numbering.point_of(r) for r in numbering.order(rows, None, None)]
-    return {"n": len(rows), "views": len(vo["views"] or []),
-            "views_method": vo["views_method"] or "none",
-            "title_box": vo["title_box"] is not None,
-            "old": jump_stats(old, diag), "new": jump_stats(new, diag)}, dump, vo, None
+    pts = [numbering.point_of(r) for r in rows]
+    ids = [r.id or "" for r in rows]
+    orders = {
+        # `rows` is already in v2 order (refresh_result renumbered them).
+        "v2": pts,
+        # The banded fallback is the same code in every rule version.
+        "banded": [numbering.point_of(r) for r in numbering.order(rows, None, None)],
+        "v1": [pts[i] for i in numbering_v1.order_indices(pts, ids, vo["views"],
+                                                          vo["title_box"])],
+    }
+    counts = {"n": len(rows), "views": len(vo["views"] or []),
+              "views_f1": len(f1.get("views") or []),
+              "views_method": vo["views_method"] or "none",
+              "title_box": vo["title_box"] is not None}
+    for name, o in orders.items():
+        counts[name] = {"jump": jump_stats(o, diag), "rank": rank_stats(o)}
+    # F1's keys stay readable: old = banded, new = today's rule (v2).
+    counts["old"], counts["new"] = counts["banded"]["jump"], counts["v2"]["jump"]
+    return counts, dump, vo, None
 
 
 def _renumbered(dump, vo):
@@ -116,27 +140,52 @@ def _reversed(dump):
     return out
 
 
+ORDERS = ("banded", "v1", "v2")
+
+
 class _Totals(dict):
     def __init__(self):
         super().__init__(docs=0, skipped=0, copied_unchanged=0, n=0, views=0,
                          old_long_jumps=0, new_long_jumps=0,
+                         docs_view_count_changed=0, view_count_changed=[],
+                         long_jumps=dict.fromkeys(ORDERS, 0),
+                         hard_steps=dict.fromkeys(ORDERS, 0),
                          methods={"ink": 0, "clusters": 0, "none": 0})
         self._ratios = []
+        self._rank = {o: [0, 0] for o in ORDERS}    # sum of ranks, steps
 
-    def add(self, c):
+    def add(self, c, h):
         self["docs"] += 1
+        if c["views_f1"] != c["views"]:      # barriers or folding moved the views
+            self["docs_view_count_changed"] += 1
+            self["view_count_changed"].append(h)
         self["n"] += c["n"]
         self["views"] += c["views"]
         self["methods"][c["views_method"]] = self["methods"].get(c["views_method"], 0) + 1
         self["old_long_jumps"] += c["old"]["long_jumps"]
         self["new_long_jumps"] += c["new"]["long_jumps"]
+        for o in ORDERS:
+            self["long_jumps"][o] += c[o]["jump"]["long_jumps"]
+            self["hard_steps"][o] += c[o]["rank"]["hard_steps"]
+            r = c[o]["rank"]
+            self._rank[o][0] += r["rank_sum"]
+            self._rank[o][1] += r["steps"]
         if c["n"]:
             self._ratios.append(c["views"] / c["n"])
 
     def done(self):
         self["views_per_balloon"] = (round(sum(self._ratios) / len(self._ratios), 3)
                                      if self._ratios else None)
+        # Pooled over every step of every doc, not a mean of per-doc means.
+        self["rank_mean"] = {o: (round(s / n, 3) if n else None)
+                             for o, (s, n) in self._rank.items()}
         return dict(self)
+
+    def line(self):
+        lj, hs = self["long_jumps"], self["hard_steps"]
+        return (f"docs {self['docs']} skipped {self['skipped']} "
+                f"long_jumps banded/v1/v2 {lj['banded']}/{lj['v1']}/{lj['v2']} "
+                f"hard_steps banded/v1/v2 {hs['banded']}/{hs['v1']}/{hs['v2']}")
 
 
 def main(argv=None) -> int:
@@ -215,7 +264,7 @@ def _main(argv) -> int:
                 save_dump(make(), d, expect_parent=d)
 
     result = {"kind": "numbering-check", "runs": {}, "feedback": {}}
-    bad, dev_candidates, feedback_picks = 0, [], {}
+    bad, dev_candidates, feedback_picks, changed = 0, [], {}, []
     for run in run_names:
         docs, totals = {}, _Totals()
         for path in sorted((runs_root / run).glob("*" + _PRED)):
@@ -231,12 +280,16 @@ def _main(argv) -> int:
                     write_twins(run, path, dump, None)
                 continue
             docs[h] = {"run": run, **counts}
-            totals.add(counts)
+            totals.add(counts, h)
+            if counts["views_f1"] != counts["views"]:
+                changed.append((run, h))
             write_twins(run, path, dump, vo)
             if run == run_names[0] and counts["views_method"] != "none":
                 dev_candidates.append((counts["n"], h))
         result["runs"][run] = {"docs": docs, "totals": totals.done()}
-        print(f"{run}: {result['runs'][run]['totals']}")
+        print(f"{run}: {totals.line()}")
+        for h in totals["view_count_changed"]:
+            print(f"view_count_changed {h} {run}")
 
     cc = Path(a.class_check)
     if not cc.is_file():
@@ -263,11 +316,18 @@ def _main(argv) -> int:
             print(f"SKIP feedback {h}: {reason}", file=sys.stderr)
             continue
         result["feedback"][h] = {"run": info["run"], **counts}
-        ftotals.add(counts)
+        ftotals.add(counts, h)
+        if counts["views_f1"] != counts["views"]:
+            changed.append((info["run"], h))
         feedback_picks.setdefault(info["run"], []).append(h)
-        print(f"feedback {h}: long jumps {counts['old']['long_jumps']} -> "
-              f"{counts['new']['long_jumps']}")
+        print(f"feedback {h}: long_jumps banded/v1/v2 "
+              + "/".join(str(counts[o]["jump"]["long_jumps"]) for o in ORDERS)
+              + " hard_steps banded/v1/v2 "
+              + "/".join(str(counts[o]["rank"]["hard_steps"]) for o in ORDERS))
     result["feedback_totals"] = ftotals.done()
+    print(f"feedback: {ftotals.line()}")
+    for h in ftotals["view_count_changed"]:
+        print(f"view_count_changed {h} feedback")
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
@@ -280,6 +340,14 @@ def _main(argv) -> int:
         for run, hs in feedback_picks.items():
             cur = by_run.setdefault(run, [])
             cur.extend(h for h in hs if h not in cur)
+        # Then the docs barriers or folding changed (up to N_CHANGED_PICKS), so the
+        # visual check covers exactly where F1.2's views differ from F1's.
+        added = 0
+        for run, h in changed:
+            cur = by_run.setdefault(run, [])
+            if h not in cur and added < N_CHANGED_PICKS:
+                cur.append(h)
+                added += 1
         Path(a.manifest_out).write_text(json.dumps(
             {"runs": [{"run": r, "hashes": hs} for r, hs in by_run.items()]}, indent=1),
             encoding="utf-8")

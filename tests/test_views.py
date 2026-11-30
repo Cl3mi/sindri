@@ -3,7 +3,7 @@ frame and title block stripped, callout clusters as the fallback, never
 raising. Synthetic rasters only."""
 from PIL import Image, ImageDraw
 
-from app.pipeline.views import cluster_views, detect_views
+from app.pipeline.views import cluster_views, detect_views, fold_satellites
 
 SCALE = 300 / 72.0          # px per pt
 MM = SCALE * 72 / 25.4      # px per mm
@@ -111,3 +111,167 @@ def test_ink_is_unusable_when_fewer_than_half_the_anchors_fall_in_a_view():
     anchors = [(90 * MM, 90 * MM), (300 * MM, 200 * MM), (310 * MM, 210 * MM)]
     views, method = detect_views(im, None, anchors, SCALE)
     assert method == "clusters"
+
+
+# --- F1.2: grid lines are barriers; satellites fold into parts --------------
+
+def anchors_in(cx, cy, n=3):
+    return [((cx + 8 * k) * MM, (cy + 5 * k) * MM) for k in range(n)]
+
+
+def test_a_2x2_grid_of_cells_is_four_views():
+    # Lines spanning the frame interior join every cell into one island unless
+    # a long straight run is a barrier (it is: 400 mm of a 420 mm page).
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 10, 10, 410, 287)
+    d.line([210 * MM, 10 * MM, 210 * MM, 287 * MM], fill=0, width=3)
+    d.line([10 * MM, 148 * MM, 410 * MM, 148 * MM], fill=0, width=3)
+    anchors = []
+    # Each part stops 10 mm short of the grid lines: inside the 2 x 6 mm
+    # dilation, so the lines bridge the cells exactly as they do on a table.
+    for x0, y0, x1, y1 in ((30, 30, 200, 138), (220, 30, 400, 138),
+                           (30, 158, 200, 270), (220, 158, 400, 270)):
+        rect(d, x0, y0, x1, y1)
+        anchors += anchors_in(x0 + 20, y0 + 20)
+    views, method = detect_views(im, None, anchors, SCALE)
+    assert method == "ink" and len(views) == 4
+
+
+def test_a_long_part_outline_does_not_split_into_two_parts_of_balloons():
+    # A 0.6-page-wide outline: its long edges are barrier-length, so the two
+    # sides separate -- but the hatching and anchors between them must
+    # not leave two views that BOTH hold three or more anchors.
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 100, 292, 160)                 # 252 mm = 0.6 of 420
+    for x in range(48, 292, 8):                # section hatching, 8 mm apart
+        d.line([x * MM, 100 * MM, x * MM, 160 * MM], fill=0, width=3)
+    anchors = anchors_in(60, 110, 3) + anchors_in(200, 110, 3)
+    views, method = detect_views(im, None, anchors, SCALE)
+    assert method == "ink"
+    heavy = [v for v in views if sum(v[0] <= a[0] <= v[2] and v[1] <= a[1] <= v[3]
+                                     for a in anchors) >= 3]
+    assert len(heavy) <= 1
+
+
+def test_fold_keeps_only_parts_when_one_exists():
+    big, small = [0, 0, 100, 100], [200, 0, 220, 20]
+    anchors = [(10, 10), (20, 20), (30, 30), (40, 40), (50, 50), (210, 10)]
+    assert fold_satellites([big, small], anchors) == [big]
+
+
+def test_fold_keeps_every_view_with_anchors_when_none_is_a_part():
+    a, b = [0, 0, 100, 100], [200, 0, 300, 100]
+    anchors = [(10, 10), (20, 20), (210, 10), (220, 20)]
+    assert fold_satellites([a, b], anchors) == [a, b]
+
+
+def test_fold_drops_a_view_with_no_anchors_when_another_has_some():
+    a, b = [0, 0, 100, 100], [200, 0, 300, 100]
+    assert fold_satellites([a, b], [(10, 10)]) == [a]
+
+
+def test_fold_returns_the_views_unchanged_without_anchors():
+    a, b = [0, 0, 100, 100], [200, 0, 300, 100]
+    assert fold_satellites([a, b], []) == [a, b]
+
+
+def test_fold_counts_by_smallest_containing_view_ties_to_the_lower_index():
+    big, small = [0, 0, 100, 100], [10, 10, 50, 50]
+    # Three anchors inside both: all count for `small`. Equal boxes go to index 0.
+    anchors = [(20, 20), (30, 30), (40, 40)]
+    assert fold_satellites([big, small], anchors) == [small]
+    twin = [0, 0, 100, 100]
+    assert fold_satellites([big, twin], [(20, 20), (30, 30), (40, 40)]) == [big]
+
+
+# --- review fixes: a barrier runs frame to frame, a centreline does not -----
+
+def _shaft(centreline: bool):
+    """A stepped 250 mm shaft on an A3, dimensions above and below, and an
+    optional dash-dot centreline overshooting the outline by 12 mm."""
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 10, 10, 410, 287)
+    rect(d, 80, 130, 180, 170)
+    rect(d, 180, 120, 280, 180)
+    rect(d, 280, 135, 330, 165)
+    if centreline:
+        x = 68
+        while x < 342:     # 6 mm dash, gap, dot, gap: ~1 mm cells fill the gaps
+            d.line([x * MM, 150 * MM, min(x + 6, 342) * MM, 150 * MM], fill=0, width=2)
+            x += 6.75
+            d.line([x * MM, 150 * MM, (x + 0.15) * MM, 150 * MM], fill=0, width=2)
+            x += 0.9
+    anchors = [(100 * MM, 126 * MM), (200 * MM, 116 * MM), (300 * MM, 131 * MM),
+               (110 * MM, 174 * MM), (220 * MM, 184 * MM), (300 * MM, 169 * MM)]
+    for ax, ay in anchors:
+        d.line([(ax - 5 * MM, ay), (ax + 5 * MM, ay)], fill=0, width=3)
+    return im, anchors
+
+
+def test_a_long_centreline_through_a_part_does_not_split_it():
+    # The centreline is a 274 mm straight run (0.65 of the page) at ~1 mm
+    # cells, but it stops a few mm past the part, nowhere near a frame, so it
+    # is no barrier. Without that rule the shaft splits into two views of
+    # three anchors each.
+    im, anchors = _shaft(centreline=True)
+    views, method = detect_views(im, None, anchors, SCALE)
+    assert method == "ink" and len(views) == 1
+
+
+def test_the_same_shaft_without_a_centreline_is_one_view():
+    im, anchors = _shaft(centreline=False)
+    views, method = detect_views(im, None, anchors, SCALE)
+    assert method == "ink" and len(views) == 1
+
+
+def test_grid_lines_that_stop_at_the_title_block_clearance_still_separate():
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 10, 10, 410, 287)
+    title = (150 * MM, 237 * MM, 270 * MM, 287 * MM)
+    d.rectangle(title, outline=0, width=3)
+    d.line([210 * MM, 10 * MM, 210 * MM, 237 * MM], fill=0, width=3)   # stops at the title
+    d.line([10 * MM, 148 * MM, 410 * MM, 148 * MM], fill=0, width=3)
+    anchors = []
+    for x0, y0, x1, y1 in ((30, 30, 200, 138), (220, 30, 400, 138),
+                           (30, 158, 200, 228), (220, 158, 400, 228)):
+        rect(d, x0, y0, x1, y1)
+        anchors += anchors_in(x0 + 20, y0 + 20)
+    views, method = detect_views(im, title, anchors, SCALE)
+    assert method == "ink" and len(views) == 4
+
+
+# --- the F1-era detection stays reachable, for the measurement ---------------
+
+def _grid_page():
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 10, 10, 410, 287)
+    d.line([210 * MM, 10 * MM, 210 * MM, 287 * MM], fill=0, width=3)
+    d.line([10 * MM, 148 * MM, 410 * MM, 148 * MM], fill=0, width=3)
+    anchors = []
+    for x0, y0, x1, y1 in ((30, 30, 200, 138), (220, 30, 400, 138),
+                           (30, 158, 200, 270), (220, 158, 400, 270)):
+        rect(d, x0, y0, x1, y1)
+        anchors += anchors_in(x0 + 20, y0 + 20)
+    return im, anchors
+
+
+def test_without_barriers_a_grid_is_one_view_as_before_f12():
+    im, anchors = _grid_page()
+    assert len(detect_views(im, None, anchors, SCALE)[0]) == 4
+    views, method = detect_views(im, None, anchors, SCALE, barriers=False, fold=False)
+    assert method == "ink" and len(views) == 1
+
+
+def test_without_folding_an_island_with_no_anchors_stays_a_view():
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 330, 150)                  # nobody balloons this one
+    anchors = anchors_in(60, 60) + anchors_in(80, 100)
+    assert len(detect_views(im, None, anchors, SCALE)[0]) == 1
+    assert len(detect_views(im, None, anchors, SCALE, fold=False)[0]) == 2
