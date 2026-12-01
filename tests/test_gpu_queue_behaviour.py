@@ -687,3 +687,49 @@ def test_the_r6_shipping_stages_keep_the_plain_rect_filter_on(tmp_path):
     for stage, run in (("r6control", "r6-control"), ("r6controltest", "r6-controltest")):
         assert _run(tmp_path, env, stage).returncode == 0
         assert "SINDRI_DROP_PLAIN_RECTS" not in _podman_line(calls, run)
+
+
+def _with_podman_gpu(tmp_path, env):
+    """Install a stub ~/bin/podman-gpu that records its argv.
+
+    Since 2026-11-10 the host's /etc/cdi holds only a stale spec and its podman
+    4.9 cannot parse the correct /var/run/cdi one, so `--device nvidia.com/gpu=N`
+    is unresolvable and every stage died in under a second (r6, 2026-12-01).
+    ~/bin/podman-gpu (see ~/GPU-PODMAN-FIX.md on the host) turns a spec generated
+    as this user into plain --device/-v flags: `podman-gpu DEVICE <run args>`."""
+    bindir = tmp_path / "bin"
+    wcalls = tmp_path / "podman-gpu-calls"
+    w = bindir / "podman-gpu"
+    w.write_text("#!/usr/bin/env bash\n"
+                 f'echo "$@" >> "{wcalls}"\n'
+                 "exit 0\n")
+    w.chmod(0o755)
+    return wcalls
+
+
+def test_a_stage_launches_through_podman_gpu_when_the_host_has_it(tmp_path):
+    """The wrapper replaces CDI entirely: it is given the card INDEX first (the
+    same index nvidia-smi checked for occupancy), never a CDI device name, and
+    plain podman is not called at all."""
+    env, calls = _stub_env(tmp_path)
+    wcalls = _with_podman_gpu(tmp_path, env)
+    r = _run_on(tmp_path, env, "1", "r6controltest")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not calls.exists(), "plain podman must not run in wrapper mode"
+    line = wcalls.read_text().strip()
+    assert line.split()[0] == "1", line
+    assert "nvidia.com/gpu" not in line, line
+    assert line.split()[1] == "--rm", line
+    assert "sindri-gpu-nf4 python -m app.eval.runner predict" in line, line
+    assert "--out /data/runs/r6-controltest" in line, line
+
+
+def test_a_two_card_stage_is_refused_in_podman_gpu_mode(tmp_path):
+    """podman-gpu takes ONE device. Its only multi-card name is `all`, which
+    would silently grant every card on a shared host; refuse before any load."""
+    env, calls = _stub_env(tmp_path)
+    wcalls = _with_podman_gpu(tmp_path, env)
+    r = _run_on(tmp_path, env, "0,1", "hybrid")
+    assert r.returncode == 2
+    assert "podman-gpu" in r.stderr, r.stderr
+    assert not calls.exists() and not wcalls.exists()

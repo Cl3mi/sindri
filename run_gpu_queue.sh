@@ -82,6 +82,16 @@ IFS=, read -r -a GPUS <<< "$GPU_INDEX"
 DEVICE_ARGS=()
 for g in "${GPUS[@]}"; do DEVICE_ARGS+=(--device "nvidia.com/gpu=$g"); done
 
+# Since 2026-11-10 this host's /etc/cdi holds only a stale spec, and podman 4.9
+# cannot parse the correct one in /var/run/cdi, so `nvidia.com/gpu=N` is
+# unresolvable and every stage dies in under a second. ~/bin/podman-gpu (host
+# doc: ~/GPU-PODMAN-FIX.md) skips CDI: `podman-gpu DEVICE <podman run args>`
+# turns a spec generated as this user into plain --device/-v flags. It is used
+# whenever present, ahead of the CDI overlay below, which needed the very
+# /etc/cdi/nvidia.yaml that is gone.
+PODMAN_GPU="${PODMAN_GPU:-$HOME/bin/podman-gpu}"
+[ -x "$PODMAN_GPU" ] || PODMAN_GPU=""
+
 mkdir -p "$LOGDIR"
 
 # stage -> run name : split : image : extra env : extra predict args
@@ -237,6 +247,13 @@ for s in "${STAGES[@]}"; do
         exit 2
     fi
 done
+# The wrapper takes ONE device; its only multi-card name is `all`, which on a
+# shared host would grant every card rather than the ones this queue checked.
+if [ -n "$PODMAN_GPU" ] && [ ${#GPUS[@]} -gt 1 ]; then
+    echo "podman-gpu ($PODMAN_GPU) serves one card per container; a" >&2
+    echo "multi-card queue ($GPU_INDEX) cannot run through it." >&2
+    exit 2
+fi
 
 # Writes to stdout AND the current stage log. Deliberately NOT `{ ... } | tee`
 # around the loop body: that runs the body in a SUBSHELL, so `FAILED+=()`,
@@ -302,7 +319,12 @@ for stage in "${STAGES[@]}"; do
         --pdfs /data/corpus/originals --out "/data/runs/$run"
         --splits /data/meta/splits.json --split "$split")
     fi
-    RUNCMD=(podman run --rm "${DEVICE_ARGS[@]}"
+    if [ -n "$PODMAN_GPU" ]; then
+      LAUNCH=("$PODMAN_GPU" "${GPUS[0]}")
+    else
+      LAUNCH=(podman run "${DEVICE_ARGS[@]}")
+    fi
+    RUNCMD=("${LAUNCH[@]}" --rm
       $(stage_backend "$stage") $(stage_env "$stage")
       -v sindri-models:/models
       -v "$RROOT":/data:Z
@@ -315,7 +337,7 @@ for stage in "${STAGES[@]}"; do
     # runs on CPU. The container's own output is teed to the stage log because
     # `podman run --rm` destroys it on exit, and the per-document timings in it
     # are the only record of how long the run actually took.
-    if [ -f "$HOME/cdi/nvidia.yaml" ]; then
+    if [ -z "$PODMAN_GPU" ] && [ -f "$HOME/cdi/nvidia.yaml" ]; then
       podman unshare -- bash -c '
         set -euo pipefail
         for _ in 1 2 3 4 5; do umount "$2" 2>/dev/null || break; done
