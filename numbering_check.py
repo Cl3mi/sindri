@@ -87,7 +87,10 @@ def _measure(dump_path: Path, originals: Path):
             [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
             drawing, scale,
             suggestions=[c.model_copy(deep=True) for c in res.suggestions],
-            strict=True, views_out=vo, f1_views_out=f1)
+            strict=True, views_out=vo, f1_views_out=f1,
+            # Pinned: every recorded F1/F1.2 measurement ran with the boxed
+            # drop on; the product default turned off at r6 must not move them.
+            drop_boxed=True)
     except ScaleMismatch:
         return None, dump, None, "scale_mismatch"
     except Exception:   # the type alone is enough; its text may hold a value
