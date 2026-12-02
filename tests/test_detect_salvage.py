@@ -229,3 +229,35 @@ def test_the_hybrid_backend_proxies_the_detect_backends_telemetry():
     assert h.last_detect_status == "salvaged" and h.last_detect_capped is True
     h.detect_backend = object()
     assert h.last_detect_status is None and h.last_detect_capped is None
+
+
+def test_a_detection_entirely_off_the_page_is_dropped_not_fatal(tmp_path):
+    """r6, 2026-12-01: three documents failed whole with ValueError from
+    `image.crop` in `_prep_crop`. The detector can return coordinates outside
+    the tile it was shown (a runaway list cut by the token cap, now kept by the
+    salvage), so a box can lie wholly past the page's right or bottom edge.
+    `_clamp` clips each edge on its own, leaving x0 > x1; the read pad rescues
+    an overshoot under 24 px and anything more crashed the document. A box with
+    no area on the page can be neither read nor ballooned: drop it, keep the
+    rest of the drawing."""
+    import fitz
+    from app.pipeline.detect import Detection
+    from app.pipeline.extract import extract
+    from tests.conftest import StubVLMBackend
+
+    path = tmp_path / ("sheet" + ".p" + "df")
+    doc = fitz.open()
+    doc.new_page(width=842, height=595)          # 842 x 595 px at 72 dpi
+    doc.save(path)
+    doc.close()
+    on_page = Detection(box=(100, 100, 220, 140), kind="dimension", conf=0.9)
+    off_right = Detection(box=(900, 100, 960, 140), kind="dimension", conf=0.9)
+    off_below = Detection(box=(100, 700, 220, 740), kind="dimension", conf=0.9)
+    backend = StubVLMBackend(detections=[on_page, off_right, off_below])
+
+    result = extract(path, tmp_path / "work", dpi=72, backend=backend)
+
+    rows = [*result.characteristics, *result.suggestions]
+    assert len(rows) == 1, [c.target_region for c in rows]
+    x0, y0, x1, y1 = rows[0].target_region
+    assert x1 > x0 and y1 > y0 and x1 <= 842 and y1 <= 595
