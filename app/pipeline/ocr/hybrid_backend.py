@@ -167,6 +167,16 @@ class HybridBackend:
     def detect_regions(self, image):
         return self._for("detect").detect_regions(image)
 
+    # D1 telemetry lives on the backend that ran the detect call; without these
+    # the hybrid arm would report every tile as "unknown".
+    @property
+    def last_detect_status(self):
+        return getattr(self.detect_backend, "last_detect_status", None)
+
+    @property
+    def last_detect_capped(self):
+        return getattr(self.detect_backend, "last_detect_capped", None)
+
     def read_region(self, image):
         return self._for("read").read_region(image)
 

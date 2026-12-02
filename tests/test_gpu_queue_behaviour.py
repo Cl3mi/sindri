@@ -646,3 +646,93 @@ def test_predict_stages_are_unchanged_by_the_verify_branch(tmp_path):
     assert _run(tmp_path, env, "r5control").returncode == 0
     line = _podman_line(calls, "r5-control")
     assert "app.eval.runner predict" in line, line
+
+
+def test_r6control_is_current_code_on_dev(tmp_path):
+    """D1: no knob is set, because the new detect cap (2048) is the default."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6control").returncode == 0
+    line = _podman_line(calls, "r6-control")
+    assert "--split dev" in line, line
+    assert "VLM_MODEL_ID=Qwen/Qwen2.5-VL-72B-Instruct-AWQ" in line, line
+    for knob in _NO_KNOBS:
+        assert knob not in line, line
+    assert "SINDRI_DETECT_MAX_TOKENS" not in line, line
+    assert line.count("--device") == 1, line
+
+
+def test_r6controltest_is_the_only_r6_stage_on_test(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6controltest").returncode == 0
+    line = _podman_line(calls, "r6-controltest")
+    assert "--split test" in line and "--split dev" not in line, line
+
+
+def test_r6d1_is_the_dev_only_attribution_arm_without_the_plain_rect_filter(tmp_path):
+    """r6-d1 = D1 with the pre-read plain-rectangle drop OFF, so r6-d1 vs the
+    reapplied r5 isolates D1 and r6-control vs r6-d1 isolates the filter (which
+    r5 predates and --reapply-policy cannot reproduce)."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6d1").returncode == 0
+    line = _podman_line(calls, "r6-d1")
+    assert "SINDRI_DROP_PLAIN_RECTS=0" in line, line
+    assert "--split dev" in line and "--split test" not in line, line
+    assert "SINDRI_DETECT_MAX_TOKENS" not in line, line
+    for knob in _NO_KNOBS:
+        assert knob not in line, line
+
+
+def test_the_r6_control_stages_switch_the_plain_rect_filter_on_explicitly(tmp_path):
+    """The filter is off by default since r6's result; r6-control and
+    r6-controltest were predicted with it ON, so a resume must say so or its
+    RunConfig no longer matches the dumps and every document is redone."""
+    env, calls = _stub_env(tmp_path)
+    for stage, run in (("r6control", "r6-control"), ("r6controltest", "r6-controltest")):
+        assert _run(tmp_path, env, stage).returncode == 0
+        assert "SINDRI_DROP_PLAIN_RECTS=1" in _podman_line(calls, run)
+
+
+def _with_podman_gpu(tmp_path, env):
+    """Install a stub ~/bin/podman-gpu that records its argv.
+
+    Since 2026-11-10 the host's /etc/cdi holds only a stale spec and its podman
+    4.9 cannot parse the correct /var/run/cdi one, so `--device nvidia.com/gpu=N`
+    is unresolvable and every stage died in under a second (r6, 2026-12-01).
+    ~/bin/podman-gpu (see ~/GPU-PODMAN-FIX.md on the host) turns a spec generated
+    as this user into plain --device/-v flags: `podman-gpu DEVICE <run args>`."""
+    bindir = tmp_path / "bin"
+    wcalls = tmp_path / "podman-gpu-calls"
+    w = bindir / "podman-gpu"
+    w.write_text("#!/usr/bin/env bash\n"
+                 f'echo "$@" >> "{wcalls}"\n'
+                 "exit 0\n")
+    w.chmod(0o755)
+    return wcalls
+
+
+def test_a_stage_launches_through_podman_gpu_when_the_host_has_it(tmp_path):
+    """The wrapper replaces CDI entirely: it is given the card INDEX first (the
+    same index nvidia-smi checked for occupancy), never a CDI device name, and
+    plain podman is not called at all."""
+    env, calls = _stub_env(tmp_path)
+    wcalls = _with_podman_gpu(tmp_path, env)
+    r = _run_on(tmp_path, env, "1", "r6controltest")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not calls.exists(), "plain podman must not run in wrapper mode"
+    line = wcalls.read_text().strip()
+    assert line.split()[0] == "1", line
+    assert "nvidia.com/gpu" not in line, line
+    assert line.split()[1] == "--rm", line
+    assert "sindri-gpu-nf4 python -m app.eval.runner predict" in line, line
+    assert "--out /data/runs/r6-controltest" in line, line
+
+
+def test_a_two_card_stage_is_refused_in_podman_gpu_mode(tmp_path):
+    """podman-gpu takes ONE device. Its only multi-card name is `all`, which
+    would silently grant every card on a shared host; refuse before any load."""
+    env, calls = _stub_env(tmp_path)
+    wcalls = _with_podman_gpu(tmp_path, env)
+    r = _run_on(tmp_path, env, "0,1", "hybrid")
+    assert r.returncode == 2
+    assert "podman-gpu" in r.stderr, r.stderr
+    assert not calls.exists() and not wcalls.exists()

@@ -55,11 +55,34 @@ def render_ballooned_pdf(src_pdf, rows, dpi: int = 300, out_path=None, page_inde
     doc = fitz.open(src_pdf)
     page = doc[page_index]
     rect = page.rect
+    # `render_page` rasterises the page as DISPLAYED (rotation applied, crop box
+    # at the pixmap origin) but draw_*/insert_text take UNROTATED page
+    # coordinates. Work in the visible frame (where the pixels and the leader
+    # geometry live), and derotate only at the drawing call.
+    derot = page.derotation_matrix
+    rot = page.rotation
 
-    def to_pt(x, y):
+    def to_visible(x, y):
         px = min(max(x / scale, rect.x0), rect.x1)
         py = min(max(y / scale, rect.y0), rect.y1)
         return fitz.Point(px, py)
+
+    # Why a shift is needed (PyMuPDF 1.24, measured against its renderer): the
+    # draw frame is page.transformation_matrix inverted. Unrotated, that matrix
+    # carries the crop box origin; for a rotated page it takes a branch that
+    # keeps only the flip -- (1, 0, 0, -1, 0, crop_height) -- so draw_* land at
+    # R(p + (-x0, crop_y1 - media_y1)) instead of R(p), with x0/y1 the crop box
+    # edges as `page.cropbox` reports them (x absolute, y measured down from
+    # the MediaBox top) and R the page rotation. Pre-shift by the opposite.
+    # remove_rotation() was tried instead and rejected: on any page with a crop
+    # box it changes what renders. Never applied at rotation 0, so unrotated
+    # pages keep the exact pre-F2b drawing; tests pin every box shape.
+    cb, mb = page.cropbox, page.mediabox
+    shift = fitz.Point(cb.x0, cb.y1 - mb.y1) if rot else fitz.Point(0, 0)
+
+    def to_page(p):
+        # No arithmetic at all for rotation 0: the pre-F2b drawing, exactly.
+        return p * derot + shift if rot else p
 
     # One style for the whole page: placement reserved space for exactly this
     # balloon (place.py asks balloon_style for the same page). page.rect is the
@@ -69,18 +92,20 @@ def render_ballooned_pdf(src_pdf, rows, dpi: int = 300, out_path=None, page_inde
         if not c.balloon_xy or not c.target_region:
             continue
         bx, by = c.balloon_xy
-        b_pt = to_pt(bx, by)
-        box_pt = [v / scale for v in c.target_region]
+        b_pt = to_visible(bx, by)
+        tx0, ty0, tx1, ty1 = c.target_region
+        box_pt = [tx0 / scale, ty0 / scale, tx1 / scale, ty1 / scale]
         seg = _leader_segment(b_pt, box_pt, style.radius_pt, _MARGIN)
         if seg:
-            page.draw_line(seg[0], seg[1], color=_BLUE, width=style.leader_pt)
-        page.draw_circle(b_pt, style.radius_pt, color=_BLUE, width=style.circle_pt)
+            page.draw_line(to_page(seg[0]), to_page(seg[1]), color=_BLUE, width=style.leader_pt)
+        page.draw_circle(to_page(b_pt), style.radius_pt, color=_BLUE, width=style.circle_pt)
         # Centred by measured width: the old fixed -5/+4 offset sat off-centre
         # for two-digit numbers and would drift further as the font scales.
         label = str(c.pos)
         tw = fitz.get_text_length(label, fontsize=style.font_pt)
-        page.insert_text(fitz.Point(b_pt.x - tw / 2, b_pt.y + style.font_pt * 0.35),
-                         label, fontsize=style.font_pt, color=_BLUE)
+        # rotate= keeps the number upright in the displayed frame.
+        page.insert_text(to_page(fitz.Point(b_pt.x - tw / 2, b_pt.y + style.font_pt * 0.35)),
+                         label, fontsize=style.font_pt, color=_BLUE, rotate=rot)
 
     doc.save(out_path)
     doc.close()

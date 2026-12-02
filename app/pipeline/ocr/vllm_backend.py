@@ -261,6 +261,9 @@ class VLLMBackend:
         # same reason `VLMBackend` holds `self.torch`.
         self.sampling_params_cls = SamplingParams
         self.max_new_tokens = max_new_tokens
+        # Resolved once, before the engine builds: see VLMBackend.__init__.
+        from app.pipeline.detect import resolve_detect_max_tokens
+        self.detect_max_tokens = resolve_detect_max_tokens()
         # Resolved BEFORE the engine is built: resolve_adapter refuses an
         # unknown name, and finding that out after a ~10 min 72B load wastes
         # the load.
@@ -325,6 +328,9 @@ class VLLMBackend:
                           else None),
             use_tqdm=False,
         )[0].outputs[0]
+        # What detect_regions needs to say whether the budget cut the answer.
+        self.last_generation = (getattr(out, "finish_reason", None),
+                                len(getattr(out, "token_ids", None) or ()))
         return out.text.strip(), out.logprobs
 
     def _read(self, pass_name: str, prompt: str, image: Image.Image,
@@ -361,7 +367,12 @@ class VLLMBackend:
         `extract()` maps them to the page by that scale -- downscaling here
         would shrink every box against a page that did not shrink. The
         transformers path does not cap it either."""
-        from app.pipeline.detect import parse_detections
+        from app.pipeline.detect import (parse_detections_status,
+                                         resolve_detect_max_tokens)
+        cap = getattr(self, "detect_max_tokens", None) or resolve_detect_max_tokens()
         text, _ = self._generate("detect", detect_prompt(),
-                                 image.convert("RGB"), 1024)
-        return parse_detections(text)
+                                 image.convert("RGB"), cap)
+        reason, n_tokens = self.last_generation
+        self.last_detect_capped = reason == "length" or n_tokens >= cap
+        items, self.last_detect_status = parse_detections_status(text)
+        return items

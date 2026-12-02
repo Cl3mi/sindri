@@ -62,6 +62,37 @@ def _resolve_merge(x_tol=None, y_gap=None, max_lines=None, env=None):
             pick("SINDRI_MERGE_MAX_LINES", max_lines, _DEFAULT_MAX_LINES))
 
 
+# Generation budget of one detect call. 1024 was the budget every dump before D1
+# ran at, and a dense tile's JSON list outgrows it (the list is cut mid-item).
+# Like the crop knobs, the FROZEN baseline is what is compared against, not the
+# current default: a run at today's 2048 must record itself, and
+# SINDRI_DETECT_MAX_TOKENS=1024 must reproduce the old config exactly, or
+# `_reusable_dump` would reuse old dumps across the change.
+_BASELINE_DETECT_MAX_TOKENS = 1024
+_DEFAULT_DETECT_MAX_TOKENS = 2048
+
+
+def resolve_detect_max_tokens(env=None) -> int:
+    """SINDRI_DETECT_MAX_TOKENS, else the default. A malformed or non-positive
+    value is REFUSED, like the crop knobs: falling back to the default would
+    serve the control configuration under a treatment arm's run name, and the
+    result would read as 'the cap made no difference'."""
+    env = os.environ if env is None else env
+    raw = env.get("SINDRI_DETECT_MAX_TOKENS")
+    if raw is None or str(raw).strip() == "":
+        return _DEFAULT_DETECT_MAX_TOKENS
+    try:
+        value = int(raw)
+    except (ValueError, TypeError):
+        value = 0
+    if value <= 0:
+        raise ValueError(
+            f"SINDRI_DETECT_MAX_TOKENS={raw!r} is not a positive integer. "
+            f"Refusing to fall back to {_DEFAULT_DETECT_MAX_TOKENS}: that serves "
+            f"the control configuration under an arm's run name.")
+    return value
+
+
 def active_knobs(env=None) -> dict:
     """Every detection knob actually in effect, for RunConfig.extra.
 
@@ -72,8 +103,12 @@ def active_knobs(env=None) -> dict:
     only thing distinguishing one arm's dumps from another's."""
     tile, overlap = _resolve_tiling(None, None, env=env)
     x_tol, y_gap, max_lines = _resolve_merge(env=env)
-    return {"tile": tile, "tile_overlap": overlap, "merge_x_tol": x_tol,
-            "merge_y_gap": y_gap, "merge_max_lines": max_lines}
+    knobs = {"tile": tile, "tile_overlap": overlap, "merge_x_tol": x_tol,
+             "merge_y_gap": y_gap, "merge_max_lines": max_lines}
+    cap = resolve_detect_max_tokens(env)
+    if cap != _BASELINE_DETECT_MAX_TOKENS:
+        knobs["detect_max_tokens"] = cap
+    return knobs
 
 from app.pipeline.geom import _iou, _x_aligned, _y_close, _union
 
@@ -177,36 +212,85 @@ def merge_adjacent(detections, x_tol: int = 20, y_gap: int = 20, max_lines: int 
 _KINDS = {"dimension", "gdt", "surface", "note", "material", "theoretical"}
 
 
-def parse_detections(raw: str):
-    """Parse the VLM's JSON detection output defensively. Tolerates code fences
-    and surrounding prose; drops any malformed item; returns [] on total
-    failure (never raises)."""
-    if not raw:
-        return []
-    start, end = raw.find("["), raw.rfind("]")
-    if start == -1 or end == -1 or end < start:
-        return []
+def _detection_from_item(it):
+    """One validated Detection, or None for an item with no usable box. Shared by
+    the whole-array path and the salvage path so both judge an item identically."""
     try:
-        data = json.loads(raw[start:end + 1])
+        b = it["box"]
+        box = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            return None
+        kind = it.get("kind", "dimension")
+        if kind not in _KINDS:
+            kind = "dimension"
+        conf = float(it.get("conf", 1.0))
+        return Detection(box=box, kind=kind, conf=conf)
     except Exception:
-        return []
-    if not isinstance(data, list):
-        return []
-    out = []
-    for it in data:
+        return None
+
+
+def _salvage_items(raw: str, start: int):
+    """(items, closed): the leading items of an array opened at `start`, and
+    whether the scan stopped at the array's own closing `]`. The generation cap
+    ends a dense tile's list mid-item, and slicing to `rfind("]")` then either
+    finds no bracket or one inside an item's own box, so the old parser threw the
+    whole tile away. raw_decode takes items one at a time and stops at the first
+    that does not parse, which is exactly the cut."""
+    dec = json.JSONDecoder()
+    i, n, items = start + 1, len(raw), []
+    while i < n:
+        while i < n and (raw[i].isspace() or raw[i] == ","):
+            i += 1
+        if i >= n:
+            break
+        if raw[i] == "]":
+            return items, True
         try:
-            b = it["box"]
-            box = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
-            if box[2] <= box[0] or box[3] <= box[1]:
+            obj, i = dec.raw_decode(raw, i)
+        except ValueError:
+            break
+        items.append(obj)
+    return items, False
+
+
+def parse_detections_status(raw: str):
+    """Parse the VLM's detection output defensively; never raises.
+
+    Returns (detections, status): "ok" (an array closed properly), "salvaged"
+    (cut off; the complete leading items were kept), "empty" (no `[` at all) or
+    "failed" (a `[` was there but no usable array in it). Each `[` is tried in
+    turn, so a bracket in leading prose ("see [1]") cannot hide the real array,
+    and text AFTER the array -- a note with its own `]` -- cannot make a closed
+    array look truncated, which would overcount `salvaged`."""
+    if not raw:
+        return [], "empty"
+    dec = json.JSONDecoder()
+    start = raw.find("[")
+    if start == -1:
+        return [], "empty"
+    while start != -1:
+        try:
+            data, _ = dec.raw_decode(raw, start)
+        except ValueError:
+            data = None
+        if isinstance(data, list) and all(isinstance(it, dict) for it in data):
+            status = "ok"
+        else:
+            data, closed = _salvage_items(raw, start)
+            if not any(isinstance(it, dict) for it in data):
+                start = raw.find("[", start + 1)
                 continue
-            kind = it.get("kind", "dimension")
-            if kind not in _KINDS:
-                kind = "dimension"
-            conf = float(it.get("conf", 1.0))
-            out.append(Detection(box=box, kind=kind, conf=conf))
-        except Exception:
-            continue
-    return out
+            status = "ok" if closed else "salvaged"
+        out = [d for d in (_detection_from_item(it) for it in data
+                           if isinstance(it, dict)) if d is not None]
+        return out, status
+    return [], "failed"
+
+
+def parse_detections(raw: str):
+    """Detections only; see parse_detections_status. A truncated list now yields
+    its complete items instead of []."""
+    return parse_detections_status(raw)[0]
 
 
 # CV box sub-type -> detector kind. note_ref folds into the existing notes path.
@@ -233,22 +317,48 @@ def merge_boxes(vlm_dets, box_dets, iou_thresh: float = 0.5):
     return kept_vlm + kept_cv
 
 
-def detect_characteristics(image, backend, tile: int = None, overlap: float = None):
+_PARSE_STATUSES = ("ok", "salvaged", "failed", "empty")
+# `tiles` == sum of the partition (parse statuses + unknown + error); `capped`
+# is an overlay on it, not a member.
+DETECT_PARTITION_KEYS = _PARSE_STATUSES + ("unknown", "error")
+DETECT_STAT_KEYS = ("tiles",) + DETECT_PARTITION_KEYS + ("capped",)
+
+
+def detect_characteristics(image, backend, tile: int = None, overlap: float = None,
+                           stats: dict = None):
     """Run the detector over overlapping tiles, map detections to page space,
     then merge stacked callouts and dedupe overlaps. A tile whose detection call
     fails is logged and skipped — never fatal. Tile size/overlap default to the
-    smaller grid (env-overridable via VLM_TILE / VLM_TILE_OVERLAP)."""
+    smaller grid (env-overridable via VLM_TILE / VLM_TILE_OVERLAP).
+
+    `stats`, when given, is filled with per-tile outcomes: tiles, and the
+    partition ok / salvaged / failed / empty / unknown / error (error = the
+    backend raised; unknown = it reports no `last_detect_status`, e.g. tesseract
+    or a stub, which is never counted as a healthy tile). `capped` is NOT part
+    of that partition: tiles whose generation hit the token budget, from a
+    backend's `last_detect_capped`."""
     tile, overlap = _resolve_tiling(tile, overlap)
     width, height = image.size
     acc = []
+    if stats is not None:
+        stats.update({k: 0 for k in DETECT_STAT_KEYS})
     for (tx0, ty0, tx1, ty1) in tile_grid(width, height, tile, overlap):
         tile_img = image.crop((tx0, ty0, tx1, ty1))
+        if stats is not None:
+            stats["tiles"] += 1
         try:
             dets = backend.detect_regions(tile_img)
         except Exception as e:
             print(f"[sindri.detect] tile ({tx0},{ty0}) failed: {e!r}",
                   file=sys.stderr, flush=True)
+            if stats is not None:
+                stats["error"] += 1
             continue
+        if stats is not None:
+            st = getattr(backend, "last_detect_status", None)
+            stats[st if st in _PARSE_STATUSES else "unknown"] += 1
+            if getattr(backend, "last_detect_capped", None) is True:
+                stats["capped"] += 1
         for d in dets:
             acc.append(Detection(
                 box=(d.box[0] + tx0, d.box[1] + ty0, d.box[2] + tx0, d.box[3] + ty0),

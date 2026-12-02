@@ -1,0 +1,550 @@
+{
+ "kind": "run-summary-digest",
+ "run": "r6-controltest",
+ "split": "test",
+ "splits_hash": "6d174d5e4f1b9228",
+ "n_docs": 11,
+ "n_gold": 292,
+ "n_pred": 296,
+ "mean_review_cost": 141.45454545454547,
+ "micro_recall": 0.6027397260273972,
+ "micro_precision": 0.5945945945945946,
+ "escaped_rate": 0.003424657534246575,
+ "taxonomy": {
+  "flagged_correct": 36,
+  "flagged_error": 115,
+  "missed": 116,
+  "false_detection": 120,
+  "correct": 24,
+  "escaped_error": 1
+ },
+ "auto_accept": {
+  "n_auto": 25,
+  "correct": 24,
+  "escaped": 1,
+  "precision": 0.96,
+  "rate": 0.0822,
+  "false_unflagged": 0,
+  "false_unflagged_not_measured": 0,
+  "n_delivered": 25,
+  "delivered_precision": 0.96
+ },
+ "reapplied_policy": null,
+ "error_causes": {
+  "misread": 100,
+  "misparse": 16
+ },
+ "error_cause_crosstab": {
+  "misread": {
+   "total": 100,
+   "misplaced": 42,
+   "on_target": 58,
+   "escaped": 0,
+   "flagged": 100
+  },
+  "misparse": {
+   "total": 16,
+   "misplaced": 3,
+   "on_target": 13,
+   "escaped": 1,
+   "flagged": 15
+  }
+ },
+ "misplaced_matches": 47,
+ "field_failures": {
+  "field:upper_tol": 80,
+  "field:lower_tol": 84,
+  "field:nominal": 99,
+  "field:char_type": 56
+ },
+ "field_failure_signatures": {
+  "fields:char_type+nominal+upper_tol+lower_tol": 39,
+  "fields:char_type+nominal": 7,
+  "fields:nominal+upper_tol+lower_tol": 25,
+  "fields:nominal": 19,
+  "fields:upper_tol": 1,
+  "fields:nominal+lower_tol": 5,
+  "fields:lower_tol": 1,
+  "fields:char_type+nominal+lower_tol": 2,
+  "fields:char_type+upper_tol+lower_tol": 4,
+  "fields:upper_tol+lower_tol": 8,
+  "fields:char_type+upper_tol": 1,
+  "fields:nominal+upper_tol": 1,
+  "fields:char_type+nominal+upper_tol": 1,
+  "fields:char_type": 2
+ },
+ "field_failure_modes": {
+  "wrong:char_type": 56,
+  "wrong:nominal": 91,
+  "missing:upper_tol": 35,
+  "missing:lower_tol": 35,
+  "spurious:nominal": 3,
+  "spurious:upper_tol": 16,
+  "spurious:lower_tol": 18,
+  "wrong:lower_tol": 31,
+  "wrong:upper_tol": 29,
+  "missing:nominal": 5
+ },
+ "field_failure_modes_not_measured": 0,
+ "char_type_confusion": {
+  "chartype:Distance->Note": 2,
+  "chartype:unmapped(Material)->Note": 1,
+  "chartype:Distance->Diameter": 11,
+  "chartype:Distance->Position": 2,
+  "chartype:Diameter->Note": 7,
+  "chartype:unmapped(Diameter)->Distance": 4,
+  "chartype:Distance->Angle": 1,
+  "chartype:Distance->Radius": 3,
+  "chartype:Angle->Distance": 2,
+  "chartype:Diameter->Distance": 6,
+  "chartype:Flatness->Position": 1,
+  "chartype:Radius->Distance": 2,
+  "chartype:unmapped(Position)->Distance": 3,
+  "chartype:unmapped(Flatness)->Note": 1,
+  "chartype:Distance->Theoretical": 1,
+  "chartype:Radius->Flatness": 1,
+  "chartype:Angle->Diameter": 1,
+  "chartype:unmapped(Parallelism)->Distance": 1,
+  "chartype:Diameter->Radius": 1,
+  "chartype:unmapped(Material)->Diameter": 1,
+  "chartype:unmapped(Distance)->Diameter": 1,
+  "chartype:Angle->Position": 1,
+  "chartype:unmapped(Diameter)->Radius": 1,
+  "chartype:unmapped(none)->Position": 1
+ },
+ "char_type_confusion_not_measured": 0,
+ "confidence_by_taxonomy": {
+  ">=0.8": {
+   "flagged_correct": 33,
+   "flagged_error": 61,
+   "correct": 24,
+   "escaped_error": 1
+  },
+  "0.6-0.8": {
+   "flagged_error": 46,
+   "flagged_correct": 3
+  },
+  "0.4-0.6": {
+   "flagged_error": 5
+  },
+  "<0.2": {
+   "flagged_error": 3
+  }
+ },
+ "confidence_not_measured": 0,
+ "dropped_tolerances": {
+  "rows": 37,
+  "not_measured": 0,
+  "docs": [
+   {
+    "doc": "ef4c0de1",
+    "rows": 9,
+    "distinct": 4
+   },
+   {
+    "doc": "a0d5ed7c",
+    "rows": 8,
+    "distinct": 3
+   },
+   {
+    "doc": "a46a1ade",
+    "rows": 5,
+    "distinct": 1
+   },
+   {
+    "doc": "b670d22a",
+    "rows": 4,
+    "distinct": 4
+   },
+   {
+    "doc": "dc48d088",
+    "rows": 4,
+    "distinct": 3
+   },
+   {
+    "doc": "69872454",
+    "rows": 3,
+    "distinct": 2
+   },
+   {
+    "doc": "106c200d",
+    "rows": 2,
+    "distinct": 2
+   },
+   {
+    "doc": "9a66aa77",
+    "rows": 2,
+    "distinct": 2
+   }
+  ]
+ },
+ "clamped_docs": [],
+ "clamped_vs_unclamped": {
+  "clamped": {
+   "n": 0,
+   "macro_mean_recall": null,
+   "mean_review_cost": null,
+   "missed_isolated": 0
+  },
+  "unclamped": {
+   "n": 11,
+   "macro_mean_recall": 0.5642,
+   "mean_review_cost": 141.45,
+   "missed_isolated": 35
+  },
+  "unknown_dpi": {
+   "n": 0,
+   "macro_mean_recall": null,
+   "mean_review_cost": null,
+   "missed_isolated": 0
+  }
+ },
+ "pred_kinds": {
+  "dimension": 229,
+  "note": 37,
+  "surface": 6,
+  "gdt": 19,
+  "material": 1,
+  "theoretical": 4
+ },
+ "false_detections_by_kind": {
+  "surface": 3,
+  "gdt": 13,
+  "dimension": 74,
+  "note": 26,
+  "material": 1,
+  "theoretical": 3
+ },
+ "matched_by_pred_kind": {
+  "dimension": 155,
+  "note": 11,
+  "gdt": 6,
+  "theoretical": 1,
+  "surface": 3
+ },
+ "frame_mismatch": {
+  "n_docs_affected": 0,
+  "n_docs_frames_agree": 11,
+  "n_docs_not_measured": 0,
+  "max_frac": 0.0,
+  "micro_recall_frames_agree": 0.6027,
+  "micro_recall_frames_differ": null,
+  "docs": []
+ },
+ "missed_diagnosis": {
+  "contended": 50,
+  "isolated": 35,
+  "unlocated": 31
+ },
+ "false_diagnosis": {
+  "categories": {
+   "near_matched_gold": 69,
+   "far_numeric": 22,
+   "inside_matched": 10,
+   "empty_read": 8,
+   "same_value_as_matched": 11
+  },
+  "by_kind": {
+   "surface": {
+    "near_matched_gold": 3
+   },
+   "gdt": {
+    "near_matched_gold": 12,
+    "inside_matched": 1
+   },
+   "dimension": {
+    "near_matched_gold": 44,
+    "inside_matched": 6,
+    "far_numeric": 12,
+    "same_value_as_matched": 11,
+    "empty_read": 1
+   },
+   "note": {
+    "far_numeric": 8,
+    "near_matched_gold": 9,
+    "inside_matched": 2,
+    "empty_read": 7
+   },
+   "material": {
+    "near_matched_gold": 1
+   },
+   "theoretical": {
+    "far_numeric": 2,
+    "inside_matched": 1
+   }
+  },
+  "total": 120,
+  "not_measured_docs": 0
+ },
+ "gold_coverage": {
+  "not_measured": 0,
+  "unlocated_gold": 32,
+  "carried_by_value": 1
+ },
+ "read_accuracy_by_crop_height": {
+  "buckets": [
+   {
+    "range": "<28",
+    "n": 31,
+    "field_acc": 0.0968,
+    "kinds": {
+     "dimension": 27,
+     "gdt": 1,
+     "note": 3
+    }
+   },
+   {
+    "range": "28-40",
+    "n": 15,
+    "field_acc": 0.0667,
+    "kinds": {
+     "dimension": 11,
+     "note": 3,
+     "theoretical": 1
+    }
+   },
+   {
+    "range": "40-80",
+    "n": 74,
+    "field_acc": 0.4324,
+    "kinds": {
+     "dimension": 66,
+     "gdt": 2,
+     "note": 4,
+     "surface": 2
+    }
+   },
+   {
+    "range": "80-120",
+    "n": 20,
+    "field_acc": 0.15,
+    "kinds": {
+     "dimension": 16,
+     "gdt": 2,
+     "note": 1,
+     "surface": 1
+    }
+   },
+   {
+    "range": "120-200",
+    "n": 16,
+    "field_acc": 0.625,
+    "kinds": {
+     "dimension": 15,
+     "gdt": 1
+    }
+   },
+   {
+    "range": ">=200",
+    "n": 20,
+    "field_acc": 0.55,
+    "kinds": {
+     "dimension": 20
+    }
+   }
+  ],
+  "not_measured": 0
+ },
+ "read_accuracy_by_kind": {
+  "kinds": [
+   {
+    "kind": "dimension",
+    "n": 155,
+    "field_acc": 0.3871,
+    "escaped_error": 1,
+    "wrong_fields": {
+     "fields:nominal+upper_tol+lower_tol": 23,
+     "fields:nominal": 19,
+     "fields:char_type+nominal+upper_tol+lower_tol": 25,
+     "fields:upper_tol": 1,
+     "fields:nominal+lower_tol": 5,
+     "fields:lower_tol": 1,
+     "fields:char_type+nominal+lower_tol": 1,
+     "fields:char_type+upper_tol+lower_tol": 4,
+     "fields:upper_tol+lower_tol": 8,
+     "fields:char_type+nominal": 5,
+     "fields:nominal+upper_tol": 1,
+     "fields:char_type+nominal+upper_tol": 1,
+     "fields:char_type": 1
+    },
+    "char_type_only_confusion": {
+     "chartype:unmapped(Diameter)->Distance": 1
+    }
+   },
+   {
+    "kind": "note",
+    "n": 11,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 8,
+     "fields:char_type+nominal": 2,
+     "fields:char_type+nominal+lower_tol": 1
+    },
+    "char_type_only_confusion": {}
+   },
+   {
+    "kind": "gdt",
+    "n": 6,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 4,
+     "fields:char_type+upper_tol": 1,
+     "fields:char_type": 1
+    },
+    "char_type_only_confusion": {
+     "chartype:unmapped(none)->Position": 1
+    }
+   },
+   {
+    "kind": "surface",
+    "n": 3,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 1,
+     "fields:nominal+upper_tol+lower_tol": 2
+    },
+    "char_type_only_confusion": {}
+   },
+   {
+    "kind": "theoretical",
+    "n": 1,
+    "field_acc": 0.0,
+    "escaped_error": 0,
+    "wrong_fields": {
+     "fields:char_type+nominal+upper_tol+lower_tol": 1
+    },
+    "char_type_only_confusion": {}
+   }
+  ],
+  "not_measured": 0
+ },
+ "detect_stats": {
+  "tiles": 452,
+  "ok": 450,
+  "salvaged": 2,
+  "failed": 0,
+  "empty": 0,
+  "unknown": 0,
+  "error": 0,
+  "capped": 2
+ },
+ "detect_not_measured": 0,
+ "config": {
+  "model_id": "Qwen/Qwen2.5-VL-72B-Instruct-AWQ",
+  "dpi": 300,
+  "git_sha": "unknown",
+  "prompt_sha256": "aa7659f1929184ea",
+  "extra": {
+   "tile": 1024,
+   "tile_overlap": 0.15,
+   "merge_x_tol": 20,
+   "merge_y_gap": 20,
+   "merge_max_lines": 2,
+   "detect_max_tokens": 2048,
+   "read_prompt": "base",
+   "detect_prompt": "base",
+   "numbering": "views-spiral-v2",
+   "review_low_conf": 0.8,
+   "flag_rules": [
+    "nondim_kind",
+    "no_tolerance",
+    "limit_filled",
+    "material_core"
+   ],
+   "drop_rules": [
+    "contained_duplicate",
+    "conf_below_099",
+    "material_kind",
+    "tight_cluster",
+    "count_multiplier",
+    "theoretical_no_nominal",
+    "note_number_list"
+   ],
+   "detect_filters": [
+    "plain_rect"
+   ],
+   "conventions": [
+    "angle_type",
+    "edge_break",
+    "single_tolerance",
+    "min_limit",
+    "max_limit",
+    "surface_profile"
+   ],
+   "balloon_style": {
+    "radius_pt": 9.0,
+    "circle_pt": 1.75,
+    "leader_pt": 1.25,
+    "font_pt": 10.0,
+    "ref_format": "A3",
+    "scaling": "sqrt"
+   },
+   "crop_pad": 24,
+   "crop_min_h": 40,
+   "crop_max_upscale": 3.0
+  }
+ },
+ "weights": {
+  "miss": 10.0,
+  "escaped": 5.0,
+  "false": 2.0,
+  "flag": 1.0
+ },
+ "match_params": {
+  "max_geo_frac": 0.1,
+  "value_bonus": 0.35,
+  "misplaced_frac": 0.04,
+  "mode": "geometry",
+  "value_sim_min": 0.6,
+  "score_kinds": [
+   "dimension"
+  ],
+  "reconcile_frames": "none",
+  "assignment": "greedy"
+ },
+ "worst_docs": [
+  {
+   "doc": "70545598",
+   "review_cost": 293.0
+  },
+  {
+   "doc": "9a66aa77",
+   "review_cost": 209.0
+  },
+  {
+   "doc": "ef4c0de1",
+   "review_cost": 172.0
+  },
+  {
+   "doc": "b670d22a",
+   "review_cost": 153.0
+  },
+  {
+   "doc": "69872454",
+   "review_cost": 148.0
+  },
+  {
+   "doc": "0dcb770f",
+   "review_cost": 142.0
+  },
+  {
+   "doc": "a0d5ed7c",
+   "review_cost": 134.0
+  },
+  {
+   "doc": "106c200d",
+   "review_cost": 114.0
+  },
+  {
+   "doc": "a46a1ade",
+   "review_cost": 86.0
+  },
+  {
+   "doc": "dc48d088",
+   "review_cost": 53.0
+  }
+ ]
+}

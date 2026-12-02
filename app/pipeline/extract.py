@@ -1,5 +1,6 @@
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from typing import Tuple
@@ -62,6 +63,24 @@ def _best_read(backend, crop: Image.Image, vertical: bool) -> Tuple[str, float, 
 def _clamp(box, w, h):
     x0, y0, x1, y1 = box
     return (max(0, int(x0)), max(0, int(y0)), min(w, int(x1)), min(h, int(y1)))
+
+
+def _drop_off_page(detections, w, h):
+    """Detections with some area left once clamped to the page.
+
+    The detector can return coordinates outside the tile it was shown, so a box
+    can lie wholly past the page's edge; `_clamp` then inverts it and the read
+    crop raised, failing the whole document (r6: 3 of 39). Such a box can be
+    neither read nor ballooned. Counted on stderr, never named."""
+    kept = []
+    for d in detections:
+        x0, y0, x1, y1 = _clamp(d.box, w, h)
+        if x1 > x0 and y1 > y0:
+            kept.append(d)
+    if len(kept) < len(detections):
+        print(f"[sindri.extract] dropped {len(detections) - len(kept)} "
+              f"off-page detection(s)", file=sys.stderr, flush=True)
+    return kept
 
 
 # Read-crop normalization: give the reader a little context around the (tight)
@@ -149,12 +168,15 @@ def resolve_crop_knobs(env=None):
 
 
 def drop_plain_rectangles_enabled(env=None) -> bool:
-    """Boxed callouts in a square-cornered single-cell rectangle (note numbers,
-    datum letters, basic dimensions) are not ballooned -- the client's call,
-    2026-10-20. `SINDRI_DROP_PLAIN_RECTS=0` restores them, which a like-for-like
-    comparison against dumps taken before this existed needs."""
+    """Drop boxed callouts in a square-cornered single-cell rectangle (note
+    numbers, datum letters, basic dimensions) before the reads? Built for the
+    client's call of 2026-10-20 and on by default until r6 measured it: on dev
+    it dropped 15 boxed callouts gold DOES balloon (missed +11, escaped_error +2)
+    for 63 fewer false balloons that were mostly flagged already
+    (docs/plans/2026-12-01-d1-result.md). OFF by default since; only
+    `SINDRI_DROP_PLAIN_RECTS=1` turns it on, as an arm."""
     env = os.environ if env is None else env
-    return env.get("SINDRI_DROP_PLAIN_RECTS", "1") != "0"
+    return env.get("SINDRI_DROP_PLAIN_RECTS", "0") == "1"
 
 
 def drop_plain_rectangle_detections(image, detections):
@@ -390,7 +412,9 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
         image_for_detect = tb.mask_region(image_for_detect, tb_region)
 
     emit("detect", "Detecting characteristics")
-    detections = detect_characteristics(image_for_detect, backend)
+    detect_stats: dict = {}
+    detections = detect_characteristics(image_for_detect, backend, stats=detect_stats)
+    detections = _drop_off_page(detections, render.width, render.height)
     detections = drop_plain_rectangle_detections(image, detections)
 
     # detect_only exists to price the train-split crop pass. Reads are ~41-80
@@ -424,7 +448,8 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
         # every detect-only dump would have been silently wrong and every
         # training crop cut from the wrong place.
         return ExtractionResult(characteristics=results,
-                                render_scale=render.scale)
+                                render_scale=render.scale,
+                                detect_stats=detect_stats)
 
     known_positions = ({n.pos for n in notes_obj.notes if n.parent_pos is None}
                        if notes_obj is not None else None)
@@ -528,4 +553,4 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
                             title_block=title_fields, marks=marks_obj,
                             render_scale=render.scale,
                             views=views, views_method=views_method,
-                            title_box=title_box)
+                            title_box=title_box, detect_stats=detect_stats)

@@ -281,6 +281,9 @@ class DocScore(_Versioned):
     # it fooled this author once already. 0.0 means measured and agreeing.
     frame_origin_frac: Optional[float] = None
     frame_extent_frac: Optional[float] = None
+    # Detect-tile parse outcomes copied from the dump (D1). None = the dump
+    # predates the telemetry; a zero dict would claim "no tile was truncated".
+    detect_stats: Optional[Dict[str, int]] = None
     review_cost: float = 0.0
     recall: float = 0.0
     precision: float = 0.0
