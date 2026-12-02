@@ -682,11 +682,14 @@ def test_r6d1_is_the_dev_only_attribution_arm_without_the_plain_rect_filter(tmp_
         assert knob not in line, line
 
 
-def test_the_r6_shipping_stages_keep_the_plain_rect_filter_on(tmp_path):
+def test_the_r6_control_stages_switch_the_plain_rect_filter_on_explicitly(tmp_path):
+    """The filter is off by default since r6's result; r6-control and
+    r6-controltest were predicted with it ON, so a resume must say so or its
+    RunConfig no longer matches the dumps and every document is redone."""
     env, calls = _stub_env(tmp_path)
     for stage, run in (("r6control", "r6-control"), ("r6controltest", "r6-controltest")):
         assert _run(tmp_path, env, stage).returncode == 0
-        assert "SINDRI_DROP_PLAIN_RECTS" not in _podman_line(calls, run)
+        assert "SINDRI_DROP_PLAIN_RECTS=1" in _podman_line(calls, run)
 
 
 def _with_podman_gpu(tmp_path, env):

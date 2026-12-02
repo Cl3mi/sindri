@@ -168,12 +168,15 @@ def resolve_crop_knobs(env=None):
 
 
 def drop_plain_rectangles_enabled(env=None) -> bool:
-    """Boxed callouts in a square-cornered single-cell rectangle (note numbers,
-    datum letters, basic dimensions) are not ballooned -- the client's call,
-    2026-10-20. `SINDRI_DROP_PLAIN_RECTS=0` restores them, which a like-for-like
-    comparison against dumps taken before this existed needs."""
+    """Drop boxed callouts in a square-cornered single-cell rectangle (note
+    numbers, datum letters, basic dimensions) before the reads? Built for the
+    client's call of 2026-10-20 and on by default until r6 measured it: on dev
+    it dropped 15 boxed callouts gold DOES balloon (missed +11, escaped_error +2)
+    for 63 fewer false balloons that were mostly flagged already
+    (docs/plans/2026-12-01-d1-result.md). OFF by default since; only
+    `SINDRI_DROP_PLAIN_RECTS=1` turns it on, as an arm."""
     env = os.environ if env is None else env
-    return env.get("SINDRI_DROP_PLAIN_RECTS", "1") != "0"
+    return env.get("SINDRI_DROP_PLAIN_RECTS", "0") == "1"
 
 
 def drop_plain_rectangle_detections(image, detections):

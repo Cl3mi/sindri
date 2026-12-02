@@ -199,6 +199,11 @@ stage_env()    { case "$1" in
                    # (salvage + cap 2048) as the only detection change vs r5.
                    r6d1)
                      echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=0" ;;
+                   # The filter is OFF by default since r6's result; these two
+                   # were predicted with it ON, so a resume must say so or its
+                   # RunConfig no longer matches their dumps.
+                   r6control|r6controltest)
+                     echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=1" ;;
                    *) echo "-e VLM_MODEL_ID=$MODEL" ;; esac; }
 stage_why()    { case "$1" in
     trainpredict) echo "60 train documents -> the boxes Rung 3's training crops come from. Never scored: train is the training split." ;;

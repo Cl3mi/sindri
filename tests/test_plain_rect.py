@@ -52,7 +52,7 @@ def test_in_plain_rectangle_needs_near_coincidence():
 
 
 def test_extract_drops_boxed_detections_only(monkeypatch):
-    monkeypatch.delenv("SINDRI_DROP_PLAIN_RECTS", raising=False)
+    monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "1")
     img = _page()
     d = ImageDraw.Draw(img)
     _sharp(d, [40, 40, 140, 84])
@@ -64,20 +64,29 @@ def test_extract_drops_boxed_detections_only(monkeypatch):
     assert [k.box for k in kept] == [dets[1].box, dets[2].box]
 
 
-def test_env_switch_restores_boxed(monkeypatch):
-    monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "0")
+def test_the_filter_is_off_by_default(monkeypatch):
+    """r6 (2026-12-02, docs/plans/2026-12-01-d1-result.md): on dev the filter
+    dropped 15 boxed callouts gold DOES balloon (matched note 9 -> 2, theoretical
+    11 -> 3): missed +11, escaped_error +2, matched precision 0.875 -> 0.840,
+    for 63 fewer false balloons that were mostly flagged already. Operator
+    decision: off by default, kept as an arm (SINDRI_DROP_PLAIN_RECTS=1)."""
+    monkeypatch.delenv("SINDRI_DROP_PLAIN_RECTS", raising=False)
     img = _page()
     _sharp(ImageDraw.Draw(img), [40, 40, 140, 84])
     dets = [Detection(box=(40, 40, 141, 85), kind="theoretical", conf=0.8)]
     assert drop_plain_rectangle_detections(img, dets) == dets
 
 
-def test_policy_records_the_filter(monkeypatch):
+def test_policy_records_the_filter_only_when_on(monkeypatch):
+    """Unset records nothing, so a default run's RunConfig equals r6-d1's
+    (which ran with =0) and that run stays the matched dev control."""
     from app.pipeline.review import active_review_policy
     monkeypatch.delenv("SINDRI_DROP_PLAIN_RECTS", raising=False)
-    assert active_review_policy()["detect_filters"] == ["plain_rect"]
+    assert "detect_filters" not in active_review_policy()
     monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "0")
     assert "detect_filters" not in active_review_policy()
+    monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "1")
+    assert active_review_policy()["detect_filters"] == ["plain_rect"]
 
 
 def test_export_share_drops_boxed_rows_and_renumbers(tmp_path):
