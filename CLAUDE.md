@@ -191,7 +191,23 @@ it never ran on real drawings. Measured with the operator CLI
 agent-side feedback-marks numbers in the registration were seen first and are
 diagnostic only. **F1.2 KEPT (2026-12-01; rule `views-spiral-v2`: hull layers, satellite folding, grid-line barriers, next-balloon rank metric).** hard_steps v1 → v2 dev 160 → 152, test 121 → 103 (banded 273 / 177); identity and reversal 0.0; operator: "the logic worked great" (`docs/plans/2026-11-29-f1.2-numbering-registration.md` §7). What remains is in `docs/plans/2026-12-01-feedback-round2-plan.md`: F2b coordinate frame, D1 detect truncation, B3 table/duplicate drops, F1.3, F3 placement.
 
-**F2b + D1 BUILT (2026-12-01, `docs/plans/2026-12-01-f2b-d1-plan.md`; D1 registration `2026-12-01-d1-registration.md`; r6 NOT yet run).**
+**D1 SHIPPED, PLAIN-RECT FILTER OFF (2026-12-02, r6 MEASURED, `docs/plans/2026-12-01-d1-result.md`).**
+The registered shipping gate FAILED on dev (missed 106 → 115) and the attribution says why:
+D1 alone (`r6-d1`) passes (missed 106 → 104, escaped 6 → 6, 13 of 15 dev docs bit-identical),
+and the plain-rectangle filter (`fa1cb6f`, default-on since 2026-10-20, never measured before)
+drops 15 boxed callouts gold DOES balloon (missed +11, escaped +2, matched precision 0.875 →
+0.840). Operator: ship D1, filter **OFF by default** (`SINDRI_DROP_PLAIN_RECTS=1` turns it on;
+recorded as `detect_filters` only when on). **Dev control is now `r6-d1`** (= the shipped
+config); **test has no measured run of it** (`r6-controltest` has the filter on), so test
+compares against `r6base-reapply-test` (DERIVED) until a predict run is made. Salvage is real
+but rare (4 of 1056 / 2 of 452 tiles); the cap still binds on 2 tiles per split. Also from r6:
+the detector can return boxes wholly OFF the page, which crashed 3 documents in `_prep_crop`;
+`extract._drop_off_page` drops them (0 degenerate rows in all 59 dumps, so the crashed docs
+were resumed, not re-run). **The GPU host's CDI is broken since 2026-11-10; the queue uses
+`~/bin/podman-gpu`** (`0cf5082`). `predict` exits 0 when single documents fail, so a
+`.complete` marker does not mean every document has a dump: grep the log for `FAILED`.
+Below, the as-built note.
+**F2b + D1 BUILT (2026-12-01, `docs/plans/2026-12-01-f2b-d1-plan.md`; D1 registration `2026-12-01-d1-registration.md`).**
 F2b: `ballooned_pdf.py` drew balloons at render-pixel/scale as if that were PyMuPDF's
 draw frame, but `render_page` rasterises the page as DISPLAYED, so on a `/Rotate` page
 every balloon was rotated about the page. Now it works in the visible frame and derotates
