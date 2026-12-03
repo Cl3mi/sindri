@@ -161,7 +161,9 @@ arm A's exact inner-box read in every variant, since their box is already tight.
 1. **`tight`**: the stored detector box padded by 3 px, no upscaling, read with the
    scan tool's full staged rotation search (`rotation_read.read_best_rotation`).
 2. **`twopass`** (the operator's idea): pass 1 runs Paddle's line DETECTION on the
-   arm-A crop (the box with the dump's own pad); the lines that belong to the
+   WINDOW = the detector box padded by the dump's own pad, clamped to the page and
+   NOT upscaled (so line coordinates map straight back to the page; pinned before
+   any measurement); the lines that belong to the
    callout are kept — every detected line whose centre lies inside the UNPADDED
    detector box, or if none, the single line whose centre is nearest the box
    centre (so stacked tolerances stay together). Pass 2 crops the union of the kept
