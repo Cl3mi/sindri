@@ -1,10 +1,14 @@
 // Global keyboard shortcuts that aren't already handled in viewer.js.
 
-import { undo, redo } from './state.js';
+import { undo, redo, state, apply, on, opBulkReview, opConfirmSuggestions,
+         isVisibleRow } from './state.js';
 import { acceptRows } from './table.js';
 import { openHelp } from './ui.js';
+import { selectAndCenter } from './viewer.js';
+import { navList, stepId, nextAfter, acceptPlan, keyAction, statusText } from './reviewloop.js';
 
 export function initShortcuts() {
+  initReviewLoop();
   window.addEventListener('keydown', (e) => {
     if (isEditing(e.target)) return;
 
@@ -60,4 +64,57 @@ function isEditing(el) {
   if (el.isContentEditable) return true;
   const t = el.tagName;
   return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT';
+}
+
+// Review loop (docs/plans/2026-12-03-review-loop-design.md): ↓/↑ and J/K step
+// through the rows the table shows, Enter accepts and moves on, E/F2 edits the
+// nominal. Delete lives in viewer.js, Alt+arrow nudging too.
+function initReviewLoop() {
+  window.addEventListener('keydown', (e) => {
+    const act = keyAction(e, { editing: isEditing(e.target),
+                               onButton: e.target?.tagName === 'BUTTON' });
+    if (!act || act === 'nudge' || !state.rows.length) return;
+    e.preventDefault();
+    if (act === 'next' || act === 'prev') return step(act === 'next' ? 1 : -1);
+    const row = state.rows.find((r) => r.id === state.selectedId);
+    if (!row) return step(1);              // nothing selected: start the loop
+    if (act === 'edit') return editNominal(row.id);
+    acceptAndAdvance(row);
+  });
+  on('select', updateLoopStatus);
+  on('change', updateLoopStatus);
+}
+
+function step(dir) {
+  const visible = new Set(navList(state.rows, isVisibleRow));
+  const to = stepId(state.rows.map((r) => r.id), visible, state.selectedId, dir);
+  if (to && to !== state.selectedId) selectAndCenter(to);
+  else updateLoopStatus(dir > 0 ? ' · last' : ' · first');
+}
+
+function acceptAndAdvance(row) {
+  const before = navList(state.rows, isVisibleRow);
+  const plan = acceptPlan(row, state.filter);
+  if (plan === 'confirm') apply(opConfirmSuggestions([row.id]));
+  if (plan === 'review') apply(opBulkReview([row.id], true));
+  const now = state.rows.find((r) => r.id === row.id);
+  selectAndCenter(nextAfter(before, row.id) ?? (now && isVisibleRow(now) ? row.id : null));
+}
+
+function editNominal(id) {
+  const td = document.querySelector(`td[data-id="${CSS.escape(id)}"][data-field="nominal"]`);
+  if (!td) return;
+  td.focus();
+  const range = document.createRange();
+  range.selectNodeContents(td);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function updateLoopStatus(suffix) {
+  const el = document.getElementById('loop-status');
+  if (!el) return;
+  const tail = typeof suffix === 'string' ? suffix : '';
+  el.textContent = statusText(navList(state.rows, isVisibleRow), state.selectedId) + tail;
 }

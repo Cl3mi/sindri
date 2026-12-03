@@ -311,6 +311,7 @@
         </div>
 
         <div class="spacer"></div>
+        <span id="loop-status" class="mono" title="Review loop: ↓/↑ or J/K step, Enter accept, E edit, Del delete"></span>
 
         <button class="btn ghost" id="bulk-accept" title="Mark visible rows reviewed (Y)" disabled>
           <svg class="icon"><use href="#i-check"/></svg>
@@ -458,8 +459,11 @@
       </div>
       <div class="group">
         <h3>Selection &amp; editing</h3>
-        <div class="row"><span>Nudge selected marker</span><span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Shift</kbd> ×10</span></div>
-        <div class="row"><span>Delete selected</span><span><kbd>Del</kbd></span></div>
+        <div class="row"><span>Next / previous value (current filter)</span><span><kbd>↓</kbd><kbd>↑</kbd> · <kbd>J</kbd><kbd>K</kbd></span></div>
+        <div class="row"><span>Accept value and go to next</span><span><kbd>Enter</kbd></span></div>
+        <div class="row"><span>Edit value (Tab: next field)</span><span><kbd>E</kbd> · <kbd>F2</kbd></span></div>
+        <div class="row"><span>Nudge selected marker</span><span><kbd>Alt</kbd> + <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Shift</kbd> ×10</span></div>
+        <div class="row"><span>Delete selected, then next (digit = reason)</span><span><kbd>Del</kbd></span></div>
         <div class="row"><span>Undo / Redo</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span></div>
         <div class="row"><span>Accept visible rows (suggestions only in their own filter)</span><span><kbd>Y</kbd></span></div>
       </div>
