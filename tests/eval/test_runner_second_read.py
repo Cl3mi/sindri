@@ -90,6 +90,59 @@ def test_second_read_check_needs_pdfs(tmp_path, capsys):
     assert not (tmp_path / "r.report.json").exists()    # refused before scoring
 
 
+def test_variants_are_the_registered_four():
+    from app.eval.second_read import VARIANTS
+    assert VARIANTS == ("pipeline", "tight", "twopass", "lineselect")
+
+
+def test_tight_variant_is_accepted_and_recorded(tmp_path):
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    out = tmp_path / "sr.json"
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-check", "--second-read-variant", "tight",
+                  "--second-read-out", str(out)) == 0
+    r = json.loads(out.read_text())
+    assert r["variant"] == "tight" and r["parse_mode"] == "scan"
+
+
+def test_default_variant_keeps_arm_as_pipeline_parse(tmp_path):
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    out = tmp_path / "sr.json"
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-check", "--second-read-out", str(out)) == 0
+    r = json.loads(out.read_text())
+    assert r["variant"] == "pipeline" and r["parse_mode"] == "pipeline"
+
+
+def test_line_variants_are_refused_for_a_reader_without_detect_lines(
+        tmp_path, capsys):
+    """Tesseract has no detect_lines; twopass/lineselect would raise per row
+    and read as an empty arm. Refused before any data loads."""
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    for variant in ("twopass", "lineselect"):
+        out = tmp_path / f"sr-{variant}.json"
+        assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                      "--second-read-check", "--second-read-variant", variant,
+                      "--second-read-out", str(out)) == 1
+        assert "--second-read-variant" in capsys.readouterr().err
+        assert not out.exists() and not (tmp_path / "r.report.json").exists()
+
+
+def test_variant_without_the_check_is_refused(tmp_path, capsys):
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-variant", "tight") == 1
+    assert "--second-read-variant" in capsys.readouterr().err
+    assert not (tmp_path / "r.report.json").exists()
+
+
+def test_an_unknown_variant_is_refused_by_argparse(tmp_path):
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    with pytest.raises(SystemExit):
+        _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+               "--second-read-check", "--second-read-variant", "bogus")
+
+
 _SWAPPED = "not the one OCR_BACKEND names"
 
 
