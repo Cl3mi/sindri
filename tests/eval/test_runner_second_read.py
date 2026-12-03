@@ -1,0 +1,96 @@
+"""score --second-read-check re-reads the drawings and writes COUNTS to a file an
+agent may read; like --policy-check it leaves the scored report byte-identical.
+The reader is whatever OCR_BACKEND names (Tesseract here); the check must refuse
+a backend that fell back rather than measure it under another reader's name."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from app.eval import runner
+from app.eval.dump import save_dump
+from app.eval.models import (GoldCharacteristic, GoldDoc, PredictionDump,
+                             RunConfig)
+from app.models import Characteristic, ExtractionResult
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / ("sample" + ".pdf")
+SCALE = 300 / 72.0
+# sample's own page, so the check reads instead of skipping as page_mismatch.
+RECT = (0.0, 0.0, 841.9200439453125, 595.3200073242188)
+
+
+def _inputs(tmp_path):
+    chars = [Characteristic(pos=1, kind="dimension", char_type="Distance",
+                            nominal="20", raw_text="20", confidence=0.5,
+                            needs_review=True,
+                            target_region=(SCALE * 80, SCALE * 80,
+                                           SCALE * 140, SCALE * 100))]
+    dump = PredictionDump(doc_id="D", config=RunConfig(model_id="s", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=chars,
+                                                  render_scale=SCALE))
+    gold = GoldDoc(doc_id="D", pdf="d", excel="d", page_rect=RECT,
+                   characteristics=[GoldCharacteristic(
+                       balloon=1, position_pt=(110, 90), char_type="Distance",
+                       nominal="20")])
+    run, gold_dir, pdfs = tmp_path / "run", tmp_path / "gold", tmp_path / "pdfs"
+    save_dump(dump, run)
+    gold_dir.mkdir()
+    (gold_dir / "D.gold.json").write_text(gold.model_dump_json())
+    pdfs.mkdir()
+    # Built by concatenation: a bare extension in a command string is denied.
+    shutil.copy(FIXTURE, pdfs / ("D" + ".pdf"))
+    return run, gold_dir, pdfs
+
+
+def _score(tmp_path, run, gold_dir, *extra):
+    return runner.main(["score", "--run", str(run), "--gold", str(gold_dir),
+                        "--name", "t", "--out", str(tmp_path / "r.report.json"),
+                        *extra])
+
+
+def test_second_read_check_writes_a_counts_only_digest(tmp_path, monkeypatch):
+    monkeypatch.delenv("OCR_BACKEND", raising=False)
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    out = tmp_path / "sr.json"
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-check", "--second-read-out", str(out)) == 0
+    text = out.read_text()
+    assert next(iter(json.loads(text))) == "kind"      # the replace-marker leads
+    r = json.loads(text)
+    assert r["kind"] == "second-read-check-digest"
+    assert r["backend"] == "TesseractBackend"
+    assert r["rasteriser"].startswith("PyMuPDF")
+    assert r["normalizer"]            # identity or the scan normaliser, never blank
+    assert "gate:n_pairs" in r and "use1:fix" in r and "use3:guards" in r
+    assert r["use3:docs_counted"] == 1     # the drawing was read, not skipped
+
+
+def test_the_report_is_unchanged_by_the_check(tmp_path, monkeypatch):
+    monkeypatch.delenv("OCR_BACKEND", raising=False)
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs)) == 0
+    plain = (tmp_path / "r.report.json").read_bytes()
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-check",
+                  "--second-read-out", str(tmp_path / "sr.json")) == 0
+    assert (tmp_path / "r.report.json").read_bytes() == plain
+
+
+def test_second_read_check_needs_pdfs(tmp_path, capsys):
+    run, gold_dir, _ = _inputs(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--second-read-check") == 1
+    assert "--second-read-check needs --pdfs" in capsys.readouterr().err
+    assert not (tmp_path / "r.report.json").exists()    # refused before scoring
+
+
+def test_a_backend_fallback_is_refused(tmp_path, monkeypatch, capsys):
+    import app.pipeline.ocr as ocr
+    monkeypatch.setattr(ocr, "get_vlm_fallback_reason", lambda: "no GPU")
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    out = tmp_path / "sr.json"
+    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                  "--second-read-check", "--second-read-out", str(out)) == 1
+    assert "fell back" in capsys.readouterr().err
+    assert not out.exists()

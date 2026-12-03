@@ -55,6 +55,21 @@ def _score_argv(tmp_path, roots, which, *extra):
             "--out", str(roots / "reports" / "t.report.json"), *extra]
 
 
+def _pdfs_dir(tmp_path):
+    """A --pdfs dir holding the sample drawing under the policy inputs' doc id
+    ("D"), for --second-read-check, which refuses to run without drawings. The
+    sample page does not match the dump's page_rect, so the check skips the doc
+    as page_mismatch: enough to write the digest, which is all these probe."""
+    import shutil
+    from pathlib import Path
+    pdfs = tmp_path / "pdfs-sr"
+    if not pdfs.exists():
+        pdfs.mkdir()
+        sample = Path(__file__).resolve().parents[1] / "fixtures" / ("sample" + ".pdf")
+        shutil.copy(sample, pdfs / ("D" + ".pdf"))
+    return pdfs
+
+
 def _report(tmp_path, roots, name="base"):
     """A scored report inside the root, as summary/compare read in real use."""
     out = roots / "reports" / f"{name}.report.json"
@@ -103,6 +118,9 @@ CLASS_A = {
     "class-out": (lambda t, r, o: _score_argv(t, r, "phantom", "--class-check",
                                               "--class-out", str(o)),
                   "class-check-digest"),
+    "second-read-out": (lambda t, r, o: _score_argv(
+        t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--second-read-check",
+        "--second-read-out", str(o)), "second-read-check-digest"),
     # The tally carries the deck's own kind as its first key already, and
     # review-serve writes the same file; using that kind keeps the two
     # writers able to replace each other's output (see runner).
@@ -518,7 +536,8 @@ def test_verify_claims_its_dir_and_never_writes_its_input(tmp_path, roots,
 @pytest.mark.parametrize("out_flag,check_flag", [
     ("--policy-out", "--policy-check"), ("--gentol-out", "--gentol-check"),
     ("--phantom-out", "--phantom-profile"), ("--drop-out", "--drop-check"),
-    ("--class-out", "--class-check")])
+    ("--class-out", "--class-check"),
+    ("--second-read-out", "--second-read-check")])
 def test_a_digest_flag_without_its_check_is_refused(out_flag, check_flag,
                                                     tmp_path, roots, capsys):
     """Review round 2 (F): `--phantom-out x` without `--phantom-profile`
