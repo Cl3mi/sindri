@@ -400,7 +400,8 @@ function bindMouse() {
       const m = del.closest('.marker');
       const id = m?.dataset.id;
       // Applied at once; the card stays for a late pick (reasons.js).
-      if (id) {
+      // Read-only: apply refuses the delete, so the selection must not move.
+      if (id && !state.readOnly) {
         // Same landing as the Delete key (review loop).
         const before = navList(state.rows, isVisibleRow);
         openReason('delete', (reason) => opDeleteRow(id, reason), del, reasonIO).commit();

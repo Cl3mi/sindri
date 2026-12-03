@@ -54,7 +54,13 @@ export function initModal() {
   const close = () => { backdrop.dataset.open = 'false'; };
   document.getElementById('modal-close').addEventListener('click', close);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  // The Escape that closes the modal is consumed: this listener runs before
+  // viewer.js's, which would otherwise see the modal already closed and also
+  // clear the selection, losing the reviewer's place in the loop. With the
+  // modal closed Escape is untouched.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isHelpOpen()) { e.stopImmediatePropagation(); close(); }
+  });
 }
 export function openHelp()  { document.getElementById('modal-backdrop').dataset.open = 'true'; }
 export function isHelpOpen() { return document.getElementById('modal-backdrop').dataset.open === 'true'; }
