@@ -99,7 +99,9 @@ class PaddleBackend:
         for b, t, s in zip(boxes, texts, scores):
             t = t.strip()
             if t:
-                x0, y0, x1, y1 = (int(v) for v in b)
+                # Raw box values: read_region orders by them, and truncating
+                # here could move a line across its grouping boundary.
+                x0, y0, x1, y1 = b
                 # PP-OCR reads a printed Ø as U+2205 (empty set) or U+2300
                 # (diameter sign); parser.py only knows Ø, so those rows
                 # parsed as Distance.
@@ -109,8 +111,10 @@ class PaddleBackend:
 
     def detect_lines(self, image: Image.Image):
         """Per-line (box, text, score) in the image's pixel frame: what arm A2's
-        two-pass read uses to find the callout's own lines in a padded window."""
-        return self._predict(image)[3]
+        two-pass read uses to find the callout's own lines in a padded window.
+        Scores may be NaN; consumers must guard (CLAUDE.md §5)."""
+        return [(tuple(int(v) for v in b), t, s)
+                for b, t, s in self._predict(image)[3]]
 
     def read_region(self, image: Image.Image) -> OcrResult:
         (w, h), n_detected, raw, kept = self._predict(image)

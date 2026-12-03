@@ -244,3 +244,20 @@ def test_detect_lines_maps_diameter_look_alikes_like_read_region():
 def test_detect_lines_reraises_a_failing_predict():
     with pytest.raises(RuntimeError):
         PaddleBackend(engine=_Boom()).detect_lines(_img())
+
+
+def test_detect_lines_returns_int_boxes_for_float_input_boxes():
+    eng = _Engine(["7"], [0.9], [[0.4, 0.6, 40.7, 20.2]])
+    box = PaddleBackend(engine=eng).detect_lines(_img())[0][0]
+    assert box == (0, 0, 40, 20)
+    assert all(type(v) is int for v in box)
+
+
+def test_read_region_orders_by_the_raw_float_boxes_not_truncated_ones():
+    """Truncating 19.9 -> 19 would put 'b' on the first line's grouping
+    boundary differently; read_region must keep ordering by the raw values."""
+    eng = _Engine(["b", "a"], [0.9, 0.9],
+                  [[60.0, 9.9, 90.0, 19.9], [0.0, 0.2, 40.0, 10.2]])
+    r = PaddleBackend(engine=eng).read_region(_img())
+    assert r.text == "a b"
+    assert r.confidence == pytest.approx(0.9)
