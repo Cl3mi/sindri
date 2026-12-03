@@ -96,7 +96,7 @@ def test_loop_keys_do_nothing_on_the_work_list(page):
     hidden drawing (and j / Delete stepped or deleted there too). The loop
     keys must act only while a drawing is open for review."""
     doc_url = page.url
-    _select(page, "r6")
+    _select(page, "r4")
     page.evaluate("() => { location.hash = '#/'; }")
     page.wait_for_function(
         "() => document.getElementById('review-bar-nav').hidden"
@@ -106,14 +106,52 @@ def test_loop_keys_do_nothing_on_the_work_list(page):
     page.keyboard.press("Delete")
     page.wait_for_timeout(300)
     page.goto(doc_url)
-    page.wait_for_selector('.marker[data-id="r6"]')
-    assert page.locator('.marker[data-id="r6"]').count() == 1
-    assert "reviewed" not in page.locator('tr[data-id="r6"]').get_attribute("class")
+    page.wait_for_selector('.marker[data-id="r4"]')
+    assert page.locator('.marker[data-id="r4"]').count() == 1
+    assert "reviewed" not in page.locator('tr[data-id="r4"]').get_attribute("class")
     # Returning via the hash keeps the in-memory session, so the checks above
     # never touch the SERVER journal. Wait past the journal's 500 ms flush
     # backoff so any pending event has been sent, then reload from the server.
     page.wait_for_timeout(1000)
     page.reload()
+    page.wait_for_selector('.marker[data-id="r4"]', timeout=30000)
+    assert page.locator('.marker[data-id="r4"]').count() == 1
+    assert "reviewed" not in page.locator('tr[data-id="r4"]').get_attribute("class")
+
+
+def test_undo_does_nothing_on_the_work_list(page):
+    """The undo stack survives leaving a drawing, so Ctrl+Z on the work list
+    used to retract the last op on a drawing nobody could see. r6 is accepted
+    here and by no other test (r4 / r3 are used by the neighbours, which never
+    change them), so the test does not depend on order."""
+    doc_url = page.url
+    _select(page, "r6")
+    page.keyboard.press("Enter")
+    page.wait_for_function(
+        "() => document.querySelector('tr[data-id=\"r6\"]').classList.contains('reviewed')")
+    page.evaluate("() => { location.hash = '#/'; }")
+    page.wait_for_function(
+        "() => document.getElementById('review-bar-nav').hidden"
+        " || getComputedStyle(document.getElementById('review-bar-nav')).display === 'none'")
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(1000)               # past the journal's flush backoff
+    page.goto(doc_url)
+    page.reload()
     page.wait_for_selector('.marker[data-id="r6"]', timeout=30000)
-    assert page.locator('.marker[data-id="r6"]').count() == 1
-    assert "reviewed" not in page.locator('tr[data-id="r6"]').get_attribute("class")
+    assert "reviewed" in page.locator('tr[data-id="r6"]').get_attribute("class")
+
+
+def test_delete_does_nothing_behind_the_help_modal(page):
+    """The help modal owns the keyboard: Delete behind it used to remove the
+    selected balloon unseen. r3 is only ever selected by the other tests."""
+    _select(page, "r3")
+    page.keyboard.press("?")
+    page.wait_for_function(
+        "() => document.getElementById('modal-backdrop').dataset.open === 'true'")
+    page.keyboard.press("Delete")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Escape")             # the modal closes itself
+    page.wait_for_function(
+        "() => document.getElementById('modal-backdrop').dataset.open !== 'true'")
+    assert page.locator('.marker[data-id="r3"]').count() == 1
+    assert _selected(page) == "r3"

@@ -71,6 +71,18 @@ export function reviewScreenActive() {
   return !!bar && !bar.hidden;
 }
 
+// The ONE gate for every key that acts on rows or the drawing: a drawing is
+// open for review AND no overlay owns the keyboard (help modal, Ctrl+K jump
+// palette, region-removal preview card). Overlays close themselves on Escape,
+// so they never depend on the gated handlers; without this gate Delete behind
+// the help modal removed a balloon the reviewer could not see being removed.
+export function reviewKeysBlocked() {
+  if (!reviewScreenActive() || isHelpOpen()) return true;
+  const jump = document.getElementById('jump-backdrop');
+  if (jump && !jump.hidden) return true;
+  return !!document.querySelector('.region-card');
+}
+
 // ===== Splitter =======================================================
 export function initSplitter() {
   const handle = document.getElementById('split-handle');

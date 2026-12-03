@@ -3,7 +3,7 @@
 import { undo, redo, state, apply, on, opBulkReview, opConfirmSuggestions,
          isVisibleRow } from './state.js';
 import { acceptRows } from './table.js';
-import { openHelp, isHelpOpen, reviewScreenActive } from './ui.js';
+import { openHelp, reviewScreenActive, reviewKeysBlocked } from './ui.js';
 import { selectAndCenter } from './viewer.js';
 import { navList, stepId, nextAfter, acceptPlan, keyAction, statusText } from './reviewloop.js';
 
@@ -13,13 +13,18 @@ export function initShortcuts() {
     if (typeof e.key !== 'string') return;
     if (isEditing(e.target)) return;
 
-    // Undo / Redo
+    // Undo / Redo -- only on the review screen: the undo stack survives
+    // leaving a drawing, so Ctrl+Z on the work list used to retract an op on
+    // a hidden, possibly approved, drawing. (Not reviewKeysBlocked: undo
+    // behind an overlay was never harmful, and the help modal is read-only.)
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (!reviewScreenActive()) return;
       e.preventDefault();
       if (e.shiftKey) redo(); else undo();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      if (!reviewScreenActive()) return;
       e.preventDefault();
       redo();
       return;
@@ -48,7 +53,7 @@ export function initShortcuts() {
 
     // Accept visible -- the same rule as the Accept button: suggestions are
     // confirmed only inside the Suggestions filter (key 4).
-    if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey && !loopBlocked()) {
+    if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey && !reviewKeysBlocked()) {
       e.preventDefault();
       acceptRows([]);
     }
@@ -72,9 +77,11 @@ function isEditing(el) {
 // nominal. Delete lives in viewer.js, Alt+arrow nudging too.
 function initReviewLoop() {
   window.addEventListener('keydown', (e) => {
-    if (loopBlocked()) return;
+    if (reviewKeysBlocked()) return;
+    // Enter on any focused control activates it: buttons, links (the review
+    // bar's "Work list" is an <a href>), summaries.
     const act = keyAction(e, { editing: isEditing(e.target),
-                               onButton: e.target?.tagName === 'BUTTON' });
+                               onButton: !!e.target?.closest?.('button, a[href], summary, [role="button"]') });
     if (!act || act === 'nudge' || !state.rows.length) return;
     // A read-only tab must not journal: navigation stays, Enter and E do not.
     if (state.readOnly && (act === 'accept' || act === 'edit')) return;
@@ -93,16 +100,6 @@ function initReviewLoop() {
   document.getElementById('filter-pills')?.addEventListener('click', () => updateLoopStatus());
   document.getElementById('search-input')?.addEventListener('input', () => updateLoopStatus());
   document.getElementById('search-clear')?.addEventListener('click', () => updateLoopStatus());
-}
-
-// Keys that act on rows only while a drawing is open for review (leaving one
-// keeps state.rows) and no overlay owns the keyboard: the help modal, the
-// Ctrl+K palette, or the region-removal card.
-function loopBlocked() {
-  if (!reviewScreenActive() || isHelpOpen()) return true;
-  const jump = document.getElementById('jump-backdrop');
-  if (jump && !jump.hidden) return true;
-  return !!document.querySelector('.region-card');
 }
 
 function step(dir) {

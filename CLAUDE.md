@@ -472,16 +472,17 @@ phase 2's keys; since batch 3 the card opens while editing, has an X, never hold
 and a late pick swaps the still-top op via `state.replaceTop`; plain digits pick only outside
 an editor, Alt+digit anywhere). Balloon and
 anchor drags need 3 screen px before anything is journaled, so a click is
-never graded as a correction.
+never graded as a correction. A table re-render now keeps the cell being
+edited (`table.js`), or the keystroke after a reason prompt was lost.
 **Review loop (2026-12-03, `docs/plans/2026-12-03-review-loop-design.md`):** ↓/↑ and J/K step
 through the table's rows under the current filter, Enter accepts and moves on, E/F2 edits the
 nominal, Delete moves on (a digit labels it, optional); balloon nudging is Alt+arrows. Rules in
 `reviewloop.js` (pure, node-tested); existing ops only, so journal/replay/grading are unchanged.
-**Every review key is gated on `ui.reviewScreenActive()`** (`#review-bar-nav` shown): leaving a
-drawing does NOT clear `state.rows`, and before the gate Enter on the work list journaled an
-accept on the hidden drawing (`tests/browser/test_review_loop.py` pins it).
-A table re-render now keeps the cell being
-edited (`table.js`), or the keystroke after a reason prompt was lost.
+**Every review key is gated on `ui.reviewKeysBlocked()`** (review screen shown, `#review-bar-nav`,
+AND no help modal, Ctrl+K palette or region-removal card), and undo/redo on
+`reviewScreenActive()`: leaving a drawing does NOT clear `state.rows` or the undo stack, and
+before the gate Enter / Ctrl+Z on the work list journaled on the hidden drawing
+(`tests/browser/test_review_loop.py` pins both).
 **Journal events added after C1** (`docs/plans/2026-10-28-review-ux-and-scan-logging-plan.md`):
 `flag` (Move to Review: a persistent manual flag, `needs_review` + reason `manual`,
 blocks Approve; Move to OK is the existing `accept`), the delete reason

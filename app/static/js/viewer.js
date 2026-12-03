@@ -20,7 +20,7 @@ import { navList, nextAfter, keyAction } from './reviewloop.js';
 import { readRegion } from './api.js';
 import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
 import { openReason, settleReasonPrompt } from './reasons.js';
-import { toast, reviewScreenActive } from './ui.js';
+import { toast, reviewKeysBlocked } from './ui.js';
 import { scanEvent } from './scanlog.js';
 import { leaderSegment, leadersToDraw } from './leader.js';
 import { markerTitle } from './marker.js';
@@ -400,7 +400,12 @@ function bindMouse() {
       const m = del.closest('.marker');
       const id = m?.dataset.id;
       // Applied at once; the card stays for a late pick (reasons.js).
-      if (id) openReason('delete', (reason) => opDeleteRow(id, reason), del, reasonIO).commit();
+      if (id) {
+        // Same landing as the Delete key (review loop).
+        const before = navList(state.rows, isVisibleRow);
+        openReason('delete', (reason) => opDeleteRow(id, reason), del, reasonIO).commit();
+        selectAndCenter(nextAfter(before, id));
+      }
       e.stopPropagation();
       return;
     }
@@ -417,8 +422,9 @@ function bindMouse() {
 function bindKeys() {
   window.addEventListener('keydown', (e) => {
     if (typeof e.key !== 'string') return;
-    // Not on a hidden drawing: Delete/nudge/mode keys would edit it unseen.
-    if (!reviewScreenActive()) return;
+    // Not on a hidden drawing, not behind an overlay: Delete/nudge/mode keys
+    // would edit it unseen. Escape closes overlays itself, not through here.
+    if (reviewKeysBlocked()) return;
     if (isEditingText(e.target)) return;
     if (e.key === ' ' && !spaceDown) {
       spaceDown = true; viewport.classList.add('space-down');
@@ -439,6 +445,8 @@ function bindKeys() {
     if (e.key === 'Escape' && regionMode && !regionPreview) { setMode(null); }
     if (e.key === 'Escape' && state.selectedId) { clearSelection(); }
     if (e.key === 'Delete' || e.key === 'Backspace') {
+      // A read-only tab journals nothing: no card, no selection move.
+      if (state.readOnly) return;
       if (state.selectedId) {
         // Captured now: the selection can move while the prompt is open.
         const id = state.selectedId;
@@ -456,8 +464,11 @@ function bindKeys() {
     }
     // nudge selected: Alt+arrows (Shift = x10). Plain arrows step through the
     // values now (review loop, shortcuts.js).
-    if (state.selectedId && keyAction(e) === 'nudge') {
+    if (keyAction(e) === 'nudge') {
+      // Always swallowed: Alt+←/→ is browser Back/Forward, and with nothing
+      // selected it would leave the drawing.
       e.preventDefault();
+      if (!state.selectedId) return;
       const step = (e.shiftKey ? 10 : 1) / zoom;     // step in plan pixels
       const row = state.rows.find((r) => r.id === state.selectedId);
       if (!row || !row.balloon_xy) return;
