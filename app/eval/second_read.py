@@ -57,6 +57,9 @@ class SecondRead:
     degenerate: bool = False
     # Earlier scored rows that shared this row's `pos` (kept: the last one).
     duplicates: int = 0
+    # A VLM row whose box is vertical (extract._is_vertical). A2's pass 1 runs
+    # with textline orientation off, so its results are reported split by this.
+    vertical: bool = False
 
 
 _TAXA = ("flagged_correct", "flagged_error", "correct", "escaped_error")
@@ -331,9 +334,13 @@ def _read_variant(variant, counting, page, box, w, h, env):
     uy0 = min(l[0][1] for l in kept) + wy0
     ux1 = max(l[0][2] for l in kept) + wx0
     uy1 = max(l[0][3] for l in kept) + wy0
-    crop = page.crop(_clamp((ux0 - _TIGHT_PAD, uy0 - _TIGHT_PAD,
-                             ux1 + _TIGHT_PAD, uy1 + _TIGHT_PAD), w, h))
-    return read_best_rotation(counting, crop).text
+    union = _clamp((ux0 - _TIGHT_PAD, uy0 - _TIGHT_PAD,
+                    ux1 + _TIGHT_PAD, uy1 + _TIGHT_PAD), w, h)
+    if union[2] <= union[0] or union[3] <= union[1]:
+        # A line reported off the page clamps to nothing; reading that would
+        # raise outside any reader and abort the document, so it reads empty.
+        return ""
+    return read_best_rotation(counting, page.crop(union)).text
 
 
 def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline"):
@@ -386,9 +393,11 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline")
             t0 = time.perf_counter()
             text = _read_variant(variant, counting, page, box,
                                  render.width, render.height, env)
+            # twopass times both passes; lineselect pass 1 only (it has no other).
             out[c.pos] = SecondRead(text=text or "", seconds=time.perf_counter() - t0,
                                     error=counting.errors > before,
-                                    duplicates=dups.get(c.pos, 0))
+                                    duplicates=dups.get(c.pos, 0),
+                                    vertical=_is_vertical(box))
             continue
         read_box = cv_read_box(box) if cv else box
         crop = _prep_crop(page, read_box, render.width, render.height,
@@ -401,5 +410,6 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline")
             text, _, _ = _best_read(counting, crop, _is_vertical(read_box))
         out[c.pos] = SecondRead(text=text or "", seconds=time.perf_counter() - t0,
                                 error=counting.errors > before,
-                                duplicates=dups.get(c.pos, 0))
+                                duplicates=dups.get(c.pos, 0),
+                                vertical=(not cv) and _is_vertical(read_box))
     return out, "ok"

@@ -172,6 +172,14 @@ arm A's exact inner-box read in every variant, since their box is already tight.
    recognised text of the kept lines in reading order — no second read. Tells
    whether the re-read matters.
 
+**Vertical callouts (note added before any measurement).** Pass 1 recognises
+lines with textline orientation off, so on a vertical callout (a) `lineselect`'s
+text is mostly unrotated garbage, and a `lineselect`-vs-`twopass` difference there
+mixes "the re-read matters" with "rotation matters"; (b) a vertical line
+recognised as empty is dropped, so the nearest-line fallback may keep a neighbour
+or return an empty read. Results are therefore also reported split by vertical /
+horizontal box (`extract._is_vertical`; diagnostic, no keep rule).
+
 ## Parsing (all three new variants; `pipeline` unchanged)
 
 `normalize_scan_text`, then `split_count` (a count such as "(2x)" is removed, not
