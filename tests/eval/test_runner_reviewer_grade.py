@@ -243,7 +243,8 @@ def test_reviewer_grade_refuses_show_ids(tmp_path, env, capsys):
 @pytest.mark.parametrize("flags", [
     ["--run", "x"], ["--review-deck", "x"], ["--policy-check"],
     ["--reapply-policy"], ["--gentol-check"], ["--phantom-profile"],
-    ["--drop-check"], ["--reparse-check"], ["--splits", "s.json"],
+    ["--drop-check"], ["--second-read-check"], ["--second-read-out", "s.json"],
+    ["--reparse-check"], ["--splits", "s.json"],
     ["--split", "test"], ["--split", "dev"], ["--policy-out", "p.json"], ["--gentol-out", "g.json"],
     ["--phantom-out", "x.json"], ["--drop-out", "d.json"], ["--pdfs", "dir"],
     ["--max-pages", "1"], ["--exclude-clamped"], ["--weights", "w.json"],

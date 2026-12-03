@@ -696,6 +696,7 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("reapply_policy", False), ("gentol_check", False),
     ("phantom_profile", False), ("drop_check", False),
     ("class_check", False), ("class_out", None),
+    ("second_read_check", False), ("second_read_out", None),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
@@ -704,6 +705,42 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("drop_family", "phantom"), ("class_rules", ""), ("class_diagnostic", False),
     # grade_campaign runs with the default MatchParams; these would not reach it.
     ("assignment", "greedy"), ("reconcile_frames", "none"), ("dpi", 300))
+
+
+# The reader class each OCR_BACKEND value must yield. get_backend() falls back
+# to Tesseract on a load failure (reported) AND for any name it does not know,
+# or a checkout without that backend (not reported), so the class is checked
+# against what was asked for, not only the fallback flag.
+_OCR_BACKEND_CLASSES = {"tesseract": "TesseractBackend", "paddle": "PaddleBackend",
+                        "vlm": "VLMBackend", "vllm": "VLLMBackend",
+                        "hybrid": "HybridBackend"}
+
+
+def _resolve_second_reader():
+    """(reader, normalize, normalizer_name) for --second-read-check, or None
+    after printing a fixed refusal. Measuring a swapped reader, or Paddle text
+    that was never normalised, under arm A's name would be a silent lie."""
+    import os
+    from app.pipeline.ocr import get_backend, get_vlm_fallback_reason
+    choice = os.getenv("OCR_BACKEND", "tesseract").lower()
+    reader = get_backend()
+    if (get_vlm_fallback_reason()
+            or _OCR_BACKEND_CLASSES.get(choice) != type(reader).__name__):
+        print("ERROR: the OCR backend in use is not the one OCR_BACKEND names; "
+              "refusing to measure it as the requested one.", file=sys.stderr)
+        return None
+    try:
+        from app.pipeline.scan_text import normalize_scan_text as normalize
+        return reader, normalize, "scan_text.normalize_scan_text"
+    except ImportError:
+        if choice == "paddle":
+            print("ERROR: --second-read-check with OCR_BACKEND=paddle needs the "
+                  "scan normaliser (app.pipeline.scan_text), which cannot be "
+                  "imported; refusing to read un-normalised text.",
+                  file=sys.stderr)
+            return None
+        # Recorded, not hidden: a digest read later says which text it parsed.
+        return reader, (lambda t: t), "identity"
 
 
 def _write_checked(target: Path, text: str, mode: int) -> None:
@@ -723,13 +760,16 @@ _SCORE_DIGEST_FLAGS = (("policy_out", "policy-check-digest"),
                        ("gentol_out", "gentol-check-digest"),
                        ("phantom_out", "phantom-profile-digest"),
                        ("drop_out", "drop-check-digest"),
-                       ("class_out", "class-check-digest"))
+                       ("class_out", "class-check-digest"),
+                       ("second_read_out", "second-read-check-digest"))
 # The flag that fills each of those digests, in the same order.
 _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--gentol-out", "gentol_check", "--gentol-check"),
                        ("--phantom-out", "phantom_profile", "--phantom-profile"),
                        ("--drop-out", "drop_check", "--drop-check"),
-                       ("--class-out", "class_check", "--class-check"))
+                       ("--class-out", "class_check", "--class-check"),
+                       ("--second-read-out", "second_read_check",
+                        "--second-read-check"))
 
 
 def _inputs(args, *names):
@@ -968,6 +1008,19 @@ def _cmd_score(args):
             # Checked before scoring, like --drop-configs.
             print(f"ERROR: unknown class rule(s) {unknown}; known: "
                   f"{list(known)}", file=sys.stderr)
+            return 1
+    if getattr(args, "second_read_check", False) and not getattr(args, "pdfs", None):
+        # Fixed sentence, before anything loads: the crops are cut from the
+        # drawings, and a check that ran without them could only report zeros.
+        print("ERROR: --second-read-check needs --pdfs: it re-reads the drawings.",
+              file=sys.stderr)
+        return 1
+    second_reader = None
+    if getattr(args, "second_read_check", False):
+        # Resolved and vetted BEFORE gold, dumps or the report are touched: a
+        # refused run loads no client data and leaves no report behind.
+        second_reader = _resolve_second_reader()
+        if second_reader is None:
             return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
@@ -1219,6 +1272,41 @@ def _cmd_score(args):
                               "class-check-digest", cr)
         print(f"class-check: {len(cr['rules'])} rule(s) "
               f"diagnostic_only={cr['diagnostic_only']}")
+    # The second-reader check (arm A, 2026-12-03): reads the SCORED dumps (after
+    # --reapply-policy if given) because it holds the score's own pairs fixed;
+    # the report itself is untouched, like every other diagnostic here.
+    if getattr(args, "second_read_check", False):
+        from app.eval.reparse import _dump_conventions
+        from app.eval.second_read import (rasteriser_version, read_rows,
+                                          second_read_report)
+        from app.pipeline import conventions as conv
+        reader, normalize, norm_name = second_reader
+        # reader/normalize/norm_name were resolved and checked up front.
+        drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
+        reads, statuses = {}, {}
+        for d in doc_ids:
+            if d in drawings:
+                reads[d], statuses[d] = read_rows(dumps[d], drawings[d], reader,
+                                                  normalize)
+            else:
+                statuses[d] = "no_drawing"
+        # The control was parsed under ACTIVE conventions when --reapply-policy
+        # re-derived it, else under the dump's own (reparse's rule).
+        conventions_for = ((lambda _d: conv.ACTIVE)
+                           if getattr(args, "reapply_policy", False)
+                           else _dump_conventions)
+        sr = second_read_report(dumps, gold, scores, reads, statuses,
+                                conventions_for=conventions_for,
+                                backend=type(reader).__name__,
+                                normalizer=norm_name,
+                                rasteriser=rasteriser_version())
+        if "second_read_out" in digest_targets:
+            write_json_digest(digest_targets["second_read_out"],
+                              "second-read-check-digest", sr)
+        print(f"second-read: pairs={sr['gate:n_pairs']} identical={sr['gate:identical']} "
+              f"errors={sr['gate:paddle_error']} use1 fix={sr['use1:fix']} "
+              f"break={sr['use1:break']} use3 caught={sr['use3:caught_escaped']} "
+              f"cost={sr['use3:cost_correct']}")
     # The review deck holds client text, so it goes to a file inside a
     # protected root and only its row COUNT is printed -- this stdout may be an
     # agent's context.
@@ -1540,6 +1628,12 @@ def main(argv=None) -> int:
                         "only, no price -- run BEFORE registering predictions")
     p.add_argument("--class-out", default=None,
                    help="write the --class-check JSON here (counts only)")
+    p.add_argument("--second-read-check", action="store_true",
+                   help="DIAGNOSTIC: re-read every scored row's crop with the "
+                        "OCR_BACKEND reader (arm A: PaddleOCR) and count what the "
+                        "three registered uses would do; needs --pdfs; counts only")
+    p.add_argument("--second-read-out", default=None,
+                   help="write the --second-read-check JSON here (counts only)")
     p.add_argument("--reapply-policy", action="store_true",
                    help="score as if today's parser and ACTIVE policy rules "
                         "had produced the dumps -- DERIVED, exact for "
