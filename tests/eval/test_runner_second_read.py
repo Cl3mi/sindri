@@ -93,9 +93,20 @@ def test_second_read_check_needs_pdfs(tmp_path, capsys):
 def test_variants_are_the_registered_four():
     from app.eval.second_read import VARIANTS
     assert VARIANTS == ("pipeline", "tight", "twopass", "lineselect")
+    assert runner._SECOND_READ_VARIANTS == VARIANTS
 
 
-def test_tight_variant_is_accepted_and_recorded(tmp_path):
+def test_tight_variant_is_accepted_and_recorded(tmp_path, monkeypatch):
+    from app.eval import second_read
+    seen = []
+    real = second_read.read_rows
+
+    def spy(*args, **kwargs):
+        # The digest's "variant" comes from the report call; only this proves
+        # the reads themselves were cut that way.
+        seen.append(kwargs.get("variant"))
+        return real(*args, **kwargs)
+    monkeypatch.setattr(second_read, "read_rows", spy)
     run, gold_dir, pdfs = _inputs(tmp_path)
     out = tmp_path / "sr.json"
     assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
@@ -103,6 +114,7 @@ def test_tight_variant_is_accepted_and_recorded(tmp_path):
                   "--second-read-out", str(out)) == 0
     r = json.loads(out.read_text())
     assert r["variant"] == "tight" and r["parse_mode"] == "scan"
+    assert seen == ["tight"]
 
 
 def test_default_variant_keeps_arm_as_pipeline_parse(tmp_path):

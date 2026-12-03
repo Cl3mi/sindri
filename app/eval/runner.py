@@ -1448,12 +1448,14 @@ class _QuietParser(argparse.ArgumentParser):
         self.exit(2, "ERROR: bad arguments (see --help)\n")
 
 
+# Duplicated from second_read.VARIANTS so the runner stays lazy about that
+# module's heavy imports; a test pins the two together.
+_SECOND_READ_VARIANTS = ("pipeline", "tight", "twopass", "lineselect")
+
+
 def main(argv=None) -> int:
-    # One source for the choices, so a new variant cannot be readable by
-    # second_read yet refused by the CLI (or the reverse).
-    from app.eval.second_read import VARIANTS as SECOND_READ_VARIANTS
     ap = _QuietParser(prog="python -m app.eval.runner")
-    sub =ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--show-ids", action="store_true",
@@ -1656,7 +1658,7 @@ def main(argv=None) -> int:
                    help="DIAGNOSTIC: re-read every scored row's crop with the "
                         "OCR_BACKEND reader (arm A: PaddleOCR) and count what the "
                         "three registered uses would do; needs --pdfs; counts only")
-    p.add_argument("--second-read-variant", choices=SECOND_READ_VARIANTS,
+    p.add_argument("--second-read-variant", choices=_SECOND_READ_VARIANTS,
                    default="pipeline",
                    help="with --second-read-check (arm A2): how the second read is "
                         "cut and parsed; twopass/lineselect need a reader with "
