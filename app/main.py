@@ -26,6 +26,8 @@ from app.campaign import policy as campaign_policy
 from app.models import Characteristic
 from app.pipeline.extract import extract
 from app.pipeline.ocr import get_backend, backend_status
+from app.pipeline.scan_text import (
+    find_limit, normalize_scan_text, printed_nominal, scan_hint, split_count)
 from app.pipeline.parser import parse_value
 from app.pipeline import policy_rules as pr
 from app.pipeline.review import review_flags
@@ -973,7 +975,16 @@ def read_region(req: ReadRegionRequest):
     # is poor (rotation_read.py). A failing backend is an empty read there.
     read = read_best_rotation(_BACKEND, crop)
     text, conf = read.text, read.confidence
-    c = parse_value(text)
+    norm, count = split_count(normalize_scan_text(text))
+    c = parse_value(norm, hint=scan_hint(norm))
+    # The export has no column for a MIN/MAX word or a count (operator,
+    # 2026-12-03), so they ride in the nominal as printed; the tolerance
+    # columns keep the client's own MIN/MAX rule.
+    c.nominal = printed_nominal(c.char_type, c.nominal, find_limit(norm), count)
+    # What the reader actually returned, letters and all: the columns drop some
+    # of it by design (R -> Radius, MIN -> a tolerance 0, a "(2x)" count), and
+    # the table shows this so the reviewer can see what was read.
+    c.raw_text = text
     c.id = uuid.uuid4().hex
     c.source = "manual"
     c.target_region = box
