@@ -97,7 +97,11 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
         out["tray:rows"] += len(dump.result.suggestions)
         doc_reads = reads.get(score.doc_id, {})
         names = conventions_for(dump)
-        preds = {c.pos: c for c in dump.result.characteristics}
+        # First wins on a shared pos, exactly as read_rows keeps the first row's
+        # read: a dict comprehension would pair that read with the LAST row.
+        preds = {}
+        for c in dump.result.characteristics:
+            preds.setdefault(c.pos, c)
         gold_by_num = {g.balloon: g for g in gold.characteristics}
         counts = score.counts
         base["correct"] += counts.get("correct", 0)

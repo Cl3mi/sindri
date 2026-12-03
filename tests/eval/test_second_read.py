@@ -244,6 +244,27 @@ def test_duplicate_positions_are_summed_into_the_gate():
     assert r["gate:duplicate_pos"] == 2
 
 
+def test_a_duplicate_pos_resolves_first_wins_like_read_rows():
+    """read_rows keeps the FIRST row of a shared pos; the report must pair that
+    same row's text, not the last one's, or the second read is judged against a
+    row it never read."""
+    first = _row(1, 100, 100, "21", "21", False)
+    second = _row(1, 900, 900, "99", "99", False)
+    # score_doc pairs by position, so the first row is the one that matches gold.
+    score, _ = _case([first], [((100, 100), "21")], {})
+    dump = PredictionDump(doc_id="D", config=RunConfig(model_id="stub", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=[first, second]))
+    gold = GoldDoc(doc_id="D", pdf="d.pdf", excel="d.xlsx", page_rect=RECT,
+                   characteristics=[GoldCharacteristic(balloon=1, position_pt=(100, 100),
+                                                       char_type="Distance", nominal="21")])
+    r = second_read_report({"D": dump}, {"D": gold}, [score],
+                           {"D": {1: SecondRead(text="21")}}, {"D": "ok"})
+    # With last-wins the read "21" would be compared with "99": a phantom
+    # disagreement that prices a correct unflagged row as a use-3 cost.
+    assert r["gate:n_pairs"] == 1 and r["use3:cost_correct"] == 0
+
+
 def test_a_page_mismatch_doc_is_skipped_and_counted():
     rows = [_row(1, 100, 100, "21", "21", True)]
     score, _ = _case(rows, [((100, 100), "21")], {})
