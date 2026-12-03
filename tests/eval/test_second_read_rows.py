@@ -163,3 +163,164 @@ def test_duplicate_positions_are_counted_and_the_last_row_is_read(sample_pdf):
     reads, status = read_rows(_dump(rows), sample_pdf, rec)
     assert status == "ok" and reads[1].duplicates == 1
     assert rec.sizes == [(150 + 2 * 6, 40 + 2 * 6)]
+
+
+# --- arm A2 variants (docs/plans/2026-12-03-paddle-second-read-registration.md) ---
+
+class Lines(Recorder):
+    """A reader that also detects lines: `detect_lines` returns the given
+    (box, text, score) in the WINDOW's frame and records the window size."""
+    def __init__(self, lines=(), text="21", fail_detect=False):
+        super().__init__(text=text)
+        self.lines, self.windows, self.fail_detect = list(lines), [], fail_detect
+
+    def detect_lines(self, image):
+        self.windows.append(image.size)
+        if self.fail_detect:
+            raise RuntimeError("boom")
+        return list(self.lines)
+
+
+BOX = (200.0, 200.0, 300.0, 240.0)   # 100 x 40 px; dump pad 6 -> window (194,194,306,246)
+# In window coords the unpadded box is (6, 6, 106, 46).
+TOP = ((10, 8, 60, 24), "12", 0.9)        # centre (35, 16): inside
+BOTTOM = ((10, 28, 90, 44), "+0.1", 0.9)  # centre (50, 36): inside
+OUTSIDE = ((70, 46, 110, 52), "X", 0.9)   # centre (90, 49): below the box
+
+
+def test_the_default_variant_is_pipeline():
+    import inspect
+    assert inspect.signature(read_rows).parameters["variant"].default == "pipeline"
+
+
+def test_an_unknown_variant_is_refused(sample_pdf):
+    import pytest
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension")]
+    with pytest.raises(ValueError, match="unknown second-read variant"):
+        read_rows(_dump(rows), sample_pdf, Recorder(), variant="loose")
+
+
+def test_tight_reads_the_box_plus_3px_without_upscaling(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension"),
+            # 20 px tall: the pipeline variant would upscale this toward min_h 40
+            Characteristic(pos=2, target_region=(400.0, 400.0, 500.0, 420.0), kind="dimension")]
+    rec = Recorder()
+    reads, status = read_rows(_dump(rows), sample_pdf, rec, variant="tight")
+    assert status == "ok" and reads[1].text == "21" and not reads[1].error
+    assert rec.sizes == [(106, 46), (106, 26)]
+
+
+def test_every_variant_leaves_cv_rows_on_their_inner_box(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=(200.0, 200.0, 240.0, 320.0),
+                           kind="gdt", subtype="gdt")]
+    for variant in ("tight", "twopass", "lineselect"):
+        rec = Lines([TOP])
+        reads, _ = read_rows(_dump(rows, extra={"crop_pad": 24, "crop_min_h": 40,
+                                                "crop_max_upscale": 3.0}),
+                             sample_pdf, rec, variant=variant)
+        assert rec.sizes == [(32, 112)] and rec.windows == []
+        assert not reads[1].vertical          # only VLM rows carry the split
+
+
+PAGE_W, PAGE_H = 1754, 1241   # the sample page rendered at 150 dpi
+
+
+def test_twopass_maps_lines_from_a_window_clamped_at_the_top_left(sample_pdf):
+    """The window's origin is the CLAMPED one: at the page edge it is (0, 0),
+    not box - pad, and every line coordinate is relative to it."""
+    rows = [Characteristic(pos=1, target_region=(2.0, 2.0, 102.0, 42.0), kind="dimension")]
+    rec = Lines([((10, 8, 60, 24), "12", 0.9)])
+    read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert rec.windows == [(108, 48)]
+    assert rec.sizes == [(56, 22)]        # page (10,8,60,24) +3 -> (7,5,63,27)
+    # A line touching the window's corner: its +3 px margin clamps at the page
+    # edge only if the origin is right (box - pad would give 49 x 19).
+    rec = Lines([((0, 0, 50, 20), "12", 0.9)])
+    read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert rec.sizes == [(53, 23)]        # page (0,0,50,20) +3 -> (0,0,53,23)
+
+
+def test_twopass_clamps_the_window_and_the_read_at_the_bottom_right(sample_pdf):
+    box = (PAGE_W - 104.0, PAGE_H - 104.0, PAGE_W - 4.0, PAGE_H - 4.0)
+    rows = [Characteristic(pos=1, target_region=box, kind="dimension")]
+    # window (1644,1131) .. page edge: 110 x 110, the box is (6,6,106,106) in it
+    rec = Lines([((50, 90, 110, 110), "12", 0.9)])
+    read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert rec.windows == [(110, 110)]
+    # page (1694,1221,1754,1241) +3 -> clamped (1691,1218,1754,1241)
+    assert rec.sizes == [(63, 23)]
+
+
+def test_twopass_reads_empty_when_the_kept_lines_clamp_to_nothing(sample_pdf):
+    box = (PAGE_W - 104.0, PAGE_H - 104.0, PAGE_W - 4.0, PAGE_H - 4.0)
+    rows = [Characteristic(pos=1, target_region=box, kind="dimension")]
+    rec = Lines([((120, 120, 130, 130), "12", 0.9)])     # wholly past the page
+    reads, _ = read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert reads[1].text == "" and not reads[1].error and rec.sizes == []
+
+
+def test_vlm_rows_record_whether_their_box_is_vertical(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension"),
+            Characteristic(pos=2, target_region=(400.0, 400.0, 440.0, 520.0), kind="dimension")]
+    for variant in ("pipeline", "tight", "twopass", "lineselect"):
+        reads, _ = read_rows(_dump(rows), sample_pdf, Lines([TOP]), variant=variant)
+        assert not reads[1].vertical and reads[2].vertical
+
+
+def test_twopass_reads_the_union_of_the_lines_inside_the_box(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension")]
+    rec = Lines([TOP, OUTSIDE, BOTTOM])
+    reads, _ = read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert rec.windows == [(112, 52)]          # box + dump pad 6, not upscaled
+    # union (10,8,90,44) -> page (204,202,284,238), +3 px -> (201,199,287,241)
+    assert rec.sizes == [(86, 42)]
+    assert reads[1].text == "21" and not reads[1].error
+
+
+def test_twopass_keeps_the_nearest_line_when_none_is_inside(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension")]
+    far = ((0, 0, 4, 4), "Y", 0.9)            # centre (2, 2): further from (56, 26)
+    rec = Lines([far, OUTSIDE])
+    read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    # OUTSIDE (70,46,110,52) -> page (264,240,304,246), +3 px -> (261,237,307,249)
+    assert rec.sizes == [(46, 12)]
+
+
+def test_twopass_with_no_lines_is_an_empty_read_not_an_error(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension")]
+    rec = Lines([])
+    reads, _ = read_rows(_dump(rows), sample_pdf, rec, variant="twopass")
+    assert reads[1].text == "" and not reads[1].error and rec.sizes == []
+
+
+def test_lineselect_joins_the_kept_lines_in_reading_order_without_a_read(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension")]
+    top = ((10, 8, 60, 24), "∅12", 0.9)
+    rec = Lines([BOTTOM, OUTSIDE, top])
+    reads, _ = read_rows(_dump(rows), sample_pdf, rec, variant="lineselect",
+                         normalize=lambda t: t.replace("∅", "Ø"))
+    assert reads[1].text == "Ø12 +0.1" and not reads[1].error
+    assert rec.sizes == [] and rec.windows == [(112, 52)]
+
+
+def test_a_raising_detect_lines_is_an_error_for_that_row_only(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=BOX, kind="dimension"),
+            Characteristic(pos=2, target_region=(400.0, 400.0, 500.0, 440.0),
+                           kind="gdt", subtype="gdt")]
+    for variant in ("twopass", "lineselect"):
+        reads, status = read_rows(_dump(rows), sample_pdf, Lines(fail_detect=True),
+                                  variant=variant)
+        assert status == "ok"
+        assert reads[1].error and reads[1].text == ""
+        assert not reads[2].error and reads[2].text == "21"
+
+
+def test_variants_keep_the_degenerate_and_duplicate_semantics(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=(300.0, 300.0, 300.0, 340.0), kind="dimension"),
+            Characteristic(pos=2, target_region=BOX, kind="dimension"),
+            Characteristic(pos=2, target_region=BOX, kind="dimension")]
+    for variant in ("tight", "twopass", "lineselect"):
+        rec = Lines([TOP])
+        reads, _ = read_rows(_dump(rows), sample_pdf, rec, variant=variant)
+        assert reads[1].degenerate and reads[2].duplicates == 1
+        assert len(rec.windows) == (0 if variant == "tight" else 1)

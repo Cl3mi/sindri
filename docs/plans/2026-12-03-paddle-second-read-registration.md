@@ -140,3 +140,70 @@ Paddle read disagrees with the VLM's, or is empty, gets flagged.
 Shipping any use needs a Paddle build in the GPU image (or Paddle on the host),
 priced separately; a predict run on current code confirms it. Arm B (page
 proposals into the suggestion tray) is registered separately, after this.
+
+---
+
+# Arm A2 — Paddle read the way the scan tool reads it (registered 2026-12-03)
+
+Registered AFTER arm A's result (`2026-12-03-paddle-second-read-result.md`) and
+BEFORE any A2 measurement. Arm A measured Paddle under the VLM's read conditions;
+the operator then showed in the frontend that the crop PADDING is the largest
+quality loss (Paddle returns every text line in its crop, joined, so a padded crop
+mixes in neighbouring text). A2 measures Paddle with the scan tool's conditions,
+including the operator's two-pass idea. Same tool (`score --second-read-check`), a
+new `--second-read-variant` option; `pipeline` reproduces arm A exactly.
+
+## Variants (operator decision: measure all three)
+
+Rows the detector found by VLM. CV rows (subtype gdt / theoretical / note_ref) keep
+arm A's exact inner-box read in every variant, since their box is already tight.
+
+1. **`tight`**: the stored detector box padded by 3 px, no upscaling, read with the
+   scan tool's full staged rotation search (`rotation_read.read_best_rotation`).
+2. **`twopass`** (the operator's idea): pass 1 runs Paddle's line DETECTION on the
+   WINDOW = the detector box padded by the dump's own pad, clamped to the page and
+   NOT upscaled (so line coordinates map straight back to the page; pinned before
+   any measurement); the lines that belong to the
+   callout are kept — every detected line whose centre lies inside the UNPADDED
+   detector box, or if none, the single line whose centre is nearest the box
+   centre (so stacked tolerances stay together). Pass 2 crops the union of the kept
+   lines' boxes plus 3 px and reads only that, with the full rotation search.
+3. **`lineselect`**: pass 1 as in `twopass`, but the result is pass 1's own
+   recognised text of the kept lines in reading order — no second read. Tells
+   whether the re-read matters.
+
+**Vertical callouts (note added before any measurement).** Pass 1 recognises
+lines with textline orientation off, so on a vertical callout (a) `lineselect`'s
+text is mostly unrotated garbage, and a `lineselect`-vs-`twopass` difference there
+mixes "the re-read matters" with "rotation matters"; (b) a vertical line
+recognised as empty is dropped, so the nearest-line fallback may keep a neighbour
+or return an empty read. Results are therefore also reported split by vertical /
+horizontal box (`extract._is_vertical`; diagnostic, no keep rule).
+
+## Parsing (all three new variants; `pipeline` unchanged)
+
+`normalize_scan_text`, then `split_count` (a count such as "(2x)" is removed, not
+read as the nominal), then `parse_value` with the row's kind hint, or
+`scan_hint` when the kind gives none. The scan tool's display rule
+`printed_nominal` ("18 MIN", "R6 (2x)" in the nominal cell) is NOT applied: the
+pipeline never does that for auto rows and gold does not hold it.
+
+## Measurement and rules
+
+* Gate: arm A's consolidated gate list, per split and per variant (`backend`
+  PaddleBackend, `normalizer` scan_text, every gate count 0, `identical == n_pairs`,
+  `base_reconciles`), plus the digest records `variant`.
+* The three uses and their keep rules are arm A's, unchanged, computed per variant.
+* **Selection on train:** among variants whose Use passes on train, the one with the
+  largest `fix - break` (Use 1) / smallest rate loss (Use 3) is SELECTED; only the
+  selected variant is confirmed on dev and test (`fix > break`; Use 3 guards). The
+  other variants' dev/test numbers, if run, are diagnostic and cannot be adopted.
+* **Reported, no keep rule:** per variant, the share of matched rows Paddle reads
+  fully right next to the VLM's (the replacement view, a separate product
+  decision); and a per-field breakdown — for each of nominal, the tolerances and the
+  characteristic type, how often the VLM / Paddle field equals gold — so a read
+  failure can be told from a parse or labelling failure.
+* Registered expectation: `twopass` or `tight` reads markedly better than arm A's
+  28.7% (train); whether that is enough to beat the VLM's 47.8% on the rows the VLM
+  misreads (Use 1's `fix`) is the open question. If all three variants still fail
+  Use 1, the remaining Paddle route is the scan tool and arm B.

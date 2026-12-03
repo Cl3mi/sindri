@@ -697,6 +697,7 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("phantom_profile", False), ("drop_check", False),
     ("class_check", False), ("class_out", None),
     ("second_read_check", False), ("second_read_out", None),
+    ("second_read_variant", "pipeline"),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
@@ -1015,12 +1016,26 @@ def _cmd_score(args):
         print("ERROR: --second-read-check needs --pdfs: it re-reads the drawings.",
               file=sys.stderr)
         return 1
+    if (getattr(args, "second_read_variant", "pipeline") != "pipeline"
+            and not getattr(args, "second_read_check", False)):
+        # A variant given alone would silently do nothing and read as applied.
+        print("ERROR: --second-read-variant only means something with "
+              "--second-read-check.", file=sys.stderr)
+        return 1
     second_reader = None
     if getattr(args, "second_read_check", False):
         # Resolved and vetted BEFORE gold, dumps or the report are touched: a
         # refused run loads no client data and leaves no report behind.
         second_reader = _resolve_second_reader()
         if second_reader is None:
+            return 1
+        if (args.second_read_variant in ("twopass", "lineselect")
+                and not hasattr(second_reader[0], "detect_lines")):
+            # Without it every row would raise inside the variant and the arm
+            # would read as "second reader finds nothing" rather than as unrun.
+            print("ERROR: --second-read-variant twopass/lineselect needs a reader "
+                  "with detect_lines (OCR_BACKEND=paddle); refusing.",
+                  file=sys.stderr)
             return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
@@ -1284,10 +1299,11 @@ def _cmd_score(args):
         # reader/normalize/norm_name were resolved and checked up front.
         drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
         reads, statuses = {}, {}
+        variant = args.second_read_variant
         for d in doc_ids:
             if d in drawings:
                 reads[d], statuses[d] = read_rows(dumps[d], drawings[d], reader,
-                                                  normalize)
+                                                  normalize, variant=variant)
             else:
                 statuses[d] = "no_drawing"
         # The control was parsed under ACTIVE conventions when --reapply-policy
@@ -1299,11 +1315,16 @@ def _cmd_score(args):
                                 conventions_for=conventions_for,
                                 backend=type(reader).__name__,
                                 normalizer=norm_name,
-                                rasteriser=rasteriser_version())
+                                rasteriser=rasteriser_version(),
+                                # Arm A parsed with the pipeline's parser; every A2
+                                # variant reads like the scan tool and parses so.
+                                variant=variant,
+                                parse_mode=("pipeline" if variant == "pipeline"
+                                            else "scan"))
         if "second_read_out" in digest_targets:
             write_json_digest(digest_targets["second_read_out"],
                               "second-read-check-digest", sr)
-        print(f"second-read: pairs={sr['gate:n_pairs']} identical={sr['gate:identical']} "
+        print(f"second-read[{variant}]: pairs={sr['gate:n_pairs']} identical={sr['gate:identical']} "
               f"errors={sr['gate:paddle_error']} use1 fix={sr['use1:fix']} "
               f"break={sr['use1:break']} use3 caught={sr['use3:caught_escaped']} "
               f"cost={sr['use3:cost_correct']}")
@@ -1425,6 +1446,11 @@ class _QuietParser(argparse.ArgumentParser):
 
     def error(self, message):
         self.exit(2, "ERROR: bad arguments (see --help)\n")
+
+
+# Duplicated from second_read.VARIANTS so the runner stays lazy about that
+# module's heavy imports; a test pins the two together.
+_SECOND_READ_VARIANTS = ("pipeline", "tight", "twopass", "lineselect")
 
 
 def main(argv=None) -> int:
@@ -1632,6 +1658,11 @@ def main(argv=None) -> int:
                    help="DIAGNOSTIC: re-read every scored row's crop with the "
                         "OCR_BACKEND reader (arm A: PaddleOCR) and count what the "
                         "three registered uses would do; needs --pdfs; counts only")
+    p.add_argument("--second-read-variant", choices=_SECOND_READ_VARIANTS,
+                   default="pipeline",
+                   help="with --second-read-check (arm A2): how the second read is "
+                        "cut and parsed; twopass/lineselect need a reader with "
+                        "detect_lines (PaddleBackend)")
     p.add_argument("--second-read-out", default=None,
                    help="write the --second-read-check JSON here (counts only)")
     p.add_argument("--reapply-policy", action="store_true",

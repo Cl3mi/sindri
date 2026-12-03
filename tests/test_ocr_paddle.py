@@ -224,3 +224,40 @@ def test_diameter_sign_look_alikes_are_normalised_to_the_one_the_parser_knows():
         r = PaddleBackend(engine=eng).read_region(_img())
         assert r.text == "Ø12 +0.1 0"
         assert parse_value(r.text).char_type == "Diameter"
+
+
+# --- per-line boxes for arm A2's two-pass read (2026-12-03) -------------------
+
+def test_detect_lines_returns_each_line_box_text_and_score():
+    """Arm A2's two-pass read needs WHERE each line is, not only the joined text."""
+    eng = _Engine(["12,5", "+0.1", ""], [0.9, 0.7, 0.5],
+                  [[0, 0, 40, 20], [50, 0, 90, 20], [0, 30, 10, 39]])
+    lines = PaddleBackend(engine=eng).detect_lines(_img())
+    assert lines == [((0, 0, 40, 20), "12,5", 0.9), ((50, 0, 90, 20), "+0.1", 0.7)]
+
+
+def test_detect_lines_maps_diameter_look_alikes_like_read_region():
+    eng = _Engine(["∅5"], [0.9], [[0, 0, 40, 20]])
+    assert PaddleBackend(engine=eng).detect_lines(_img())[0][1] == "Ø5"
+
+
+def test_detect_lines_reraises_a_failing_predict():
+    with pytest.raises(RuntimeError):
+        PaddleBackend(engine=_Boom()).detect_lines(_img())
+
+
+def test_detect_lines_returns_int_boxes_for_float_input_boxes():
+    eng = _Engine(["7"], [0.9], [[0.4, 0.6, 40.7, 20.2]])
+    box = PaddleBackend(engine=eng).detect_lines(_img())[0][0]
+    assert box == (0, 0, 40, 20)
+    assert all(type(v) is int for v in box)
+
+
+def test_read_region_orders_by_the_raw_float_boxes_not_truncated_ones():
+    """Truncating 19.9 -> 19 would put 'b' on the first line's grouping
+    boundary differently; read_region must keep ordering by the raw values."""
+    eng = _Engine(["b", "a"], [0.9, 0.9],
+                  [[60.0, 9.9, 90.0, 19.9], [0.0, 0.2, 40.0, 10.2]])
+    r = PaddleBackend(engine=eng).read_region(_img())
+    assert r.text == "a b"
+    assert r.confidence == pytest.approx(0.9)
