@@ -244,10 +244,24 @@ def test_duplicate_positions_are_summed_into_the_gate():
     assert r["gate:duplicate_pos"] == 2
 
 
-def test_a_duplicate_pos_resolves_first_wins_like_read_rows():
-    """read_rows keeps the FIRST row of a shared pos; the report must pair that
-    same row's text, not the last one's, or the second read is judged against a
-    row it never read."""
+def test_a_junk_read_is_neither_use1_fix_nor_break_but_is_a_use2_disagreement():
+    """Use 1 (registration): a flagged row takes the second value only when its
+    PARSED value differs AND is non-empty. "A" parses to no nominal, so on a
+    flagged VLM-right row it is no break -- the product rule would never apply
+    it. Use 2 keeps the raw semantics: an unparseable read still disagrees with
+    a flagged row, which is the signal a reviewer would want."""
+    _, r = _case([_row(1, 100, 100, "21", "21", True)], [((100, 100), "21")],
+                 {1: SecondRead(text="A")})
+    assert r["use1:fix"] == 0 and r["use1:break"] == 0
+    assert "kind:dimension:use1:break" not in r
+    assert r["use2:flagged_right_paddle_differs"] == 1
+
+
+def test_a_duplicate_pos_resolves_last_wins_like_the_scorer():
+    """score.py's pred_by_pos keeps the LAST row of a shared pos, so
+    pair.fields_correct describes that row; read_rows reads it and the report
+    must pair its text with it, or the second read is judged against a row the
+    pair never described."""
     first = _row(1, 100, 100, "21", "21", False)
     second = _row(1, 900, 900, "99", "99", False)
     # The score is built from a ONE-row dump on purpose: score_doc's pairs name
@@ -262,9 +276,10 @@ def test_a_duplicate_pos_resolves_first_wins_like_read_rows():
                    characteristics=[GoldCharacteristic(balloon=1, position_pt=(100, 100),
                                                        char_type="Distance", nominal="21")])
     r = second_read_report({"D": dump}, {"D": gold}, [score],
-                           {"D": {1: SecondRead(text="21")}}, {"D": "ok"})
-    # With last-wins the read "21" would be compared with "99": a phantom
-    # disagreement that prices a correct unflagged row as a use-3 cost.
+                           {"D": {1: SecondRead(text="99")}}, {"D": "ok"})
+    # The read "99" belongs to the LAST row (99). Under first-wins it would be
+    # compared with "21": a phantom disagreement that prices a correct unflagged
+    # row as a use-3 cost.
     assert r["gate:n_pairs"] == 1 and r["use3:cost_correct"] == 0
 
 

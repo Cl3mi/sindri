@@ -154,9 +154,12 @@ def test_rotations_are_chosen_on_the_normalised_text(sample_pdf):
     assert reads[1].text == "\u00d85"
 
 
-def test_duplicate_positions_are_counted(sample_pdf):
-    box = (200.0, 200.0, 300.0, 240.0)
-    rows = [Characteristic(pos=1, target_region=box, kind="dimension"),
-            Characteristic(pos=1, target_region=box, kind="dimension")]
-    reads, status = read_rows(_dump(rows), sample_pdf, Recorder())
+def test_duplicate_positions_are_counted_and_the_last_row_is_read(sample_pdf):
+    """The scorer's pred_by_pos keeps the LAST row of a shared pos, so that is
+    the row whose crop is read (the two boxes differ in width to tell them apart)."""
+    rows = [Characteristic(pos=1, target_region=(200.0, 200.0, 300.0, 240.0), kind="dimension"),
+            Characteristic(pos=1, target_region=(200.0, 200.0, 350.0, 240.0), kind="dimension")]
+    rec = Recorder()
+    reads, status = read_rows(_dump(rows), sample_pdf, rec)
     assert status == "ok" and reads[1].duplicates == 1
+    assert rec.sizes == [(150 + 2 * 6, 40 + 2 * 6)]

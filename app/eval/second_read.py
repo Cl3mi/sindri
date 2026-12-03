@@ -49,7 +49,7 @@ class SecondRead:
     # A box with no area once clamped is never read; it is its own count, not an
     # "empty read", or a geometry fault would pass for a reader that saw nothing.
     degenerate: bool = False
-    # Further scored rows that shared this row's `pos` (kept: the first one).
+    # Earlier scored rows that shared this row's `pos` (kept: the last one).
     duplicates: int = 0
 
 
@@ -97,11 +97,11 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
         out["tray:rows"] += len(dump.result.suggestions)
         doc_reads = reads.get(score.doc_id, {})
         names = conventions_for(dump)
-        # First wins on a shared pos, exactly as read_rows keeps the first row's
-        # read: a dict comprehension would pair that read with the LAST row.
-        preds = {}
-        for c in dump.result.characteristics:
-            preds.setdefault(c.pos, c)
+        # Last wins on a shared pos, like score.py's pred_by_pos (which also
+        # skips rows without a target_region): pair.fields_correct describes
+        # that row, and read_rows reads it.
+        preds = {c.pos: c for c in dump.result.characteristics
+                 if c.target_region is not None}
         gold_by_num = {g.balloon: g for g in gold.characteristics}
         counts = score.counts
         base["correct"] += counts.get("correct", 0)
@@ -146,9 +146,14 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             if pair.flagged:
                 def hit(key):
                     _bump(out, key); _bump(out, f"kind:{kind}:{key}")
-                if differs and not was_right and second_right:
+                # Use 1's registered rule: the PARSED value must differ and be
+                # non-empty. Junk text that parses to no nominal would never be
+                # applied by the product, so it is no break (Use 2/3 keep the
+                # raw semantics: an unparseable read is a disagreement).
+                applicable = differs and bool(second.nominal)
+                if applicable and not was_right and second_right:
                     hit("use1:fix")
-                if differs and was_right and not second_right:
+                if applicable and was_right and not second_right:
                     hit("use1:break")
                 if not was_right and second_right:
                     hit("use2:flagged_wrong_paddle_right")
@@ -266,7 +271,9 @@ def cv_read_box(box):
 def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
     """({pos: SecondRead}, status) for every scored row (characteristics with a
     target_region; tray rows are never scored). status 'scale_mismatch' when the
-    page no longer renders at the dump's scale -- nothing is read then."""
+    page no longer renders at the dump's scale, 'page_mismatch' when it renders
+    at the right scale but a different page rect (both read nothing), else 'ok'.
+    A shared pos reads its LAST row, like the scorer's pred_by_pos."""
     scale = dump.result.render_scale or dump.scale
     with tempfile.TemporaryDirectory() as tmp:
         render = render_page(pdf_path, dpi=scale * 72.0, out_dir=Path(tmp))
@@ -282,15 +289,19 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
     _, min_h, max_upscale = resolve_crop_knobs(env)
     counting = _Counting(reader, normalize)
     out = {}
+    # The scorer's pred_by_pos keeps the LAST row of a shared pos, so that is the
+    # row whose read the pairs' fields_correct describes; earlier ones only count.
+    last, dups = {}, {}
     for c in dump.result.characteristics:
         if c.target_region is None:
             continue
-        if c.pos in out:
-            out[c.pos].duplicates += 1
-            continue
+        if c.pos in last:
+            dups[c.pos] = dups.get(c.pos, 0) + 1
+        last[c.pos] = c
+    for c in last.values():
         box = _clamp(c.target_region, render.width, render.height)
         if box[2] <= box[0] or box[3] <= box[1]:
-            out[c.pos] = SecondRead(degenerate=True)
+            out[c.pos] = SecondRead(degenerate=True, duplicates=dups.get(c.pos, 0))
             continue
         # Boxed callouts (CV detections; VLM ones never carry a subtype) were read
         # on the frame-stripped inner box with no pad, and gdt frames upright only.
@@ -306,5 +317,6 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
         else:
             text, _, _ = _best_read(counting, crop, _is_vertical(read_box))
         out[c.pos] = SecondRead(text=text or "", seconds=time.perf_counter() - t0,
-                                error=counting.errors > before)
+                                error=counting.errors > before,
+                                duplicates=dups.get(c.pos, 0))
     return out, "ok"
