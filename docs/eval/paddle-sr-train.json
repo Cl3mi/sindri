@@ -1,0 +1,81 @@
+{
+ "kind": "second-read-check-digest",
+ "backend": "PaddleBackend",
+ "normalizer": "scan_text.normalize_scan_text",
+ "rasteriser": "PyMuPDF 1.24.14",
+ "gate:n_pairs": 774,
+ "gate:identical": 774,
+ "gate:paddle_error": 0,
+ "gate:not_read": 0,
+ "gate:scale_mismatch": 0,
+ "gate:no_drawing": 0,
+ "gate:page_mismatch": 0,
+ "gate:degenerate": 0,
+ "gate:duplicate_pos": 0,
+ "gate:n_phantoms": 449,
+ "gate:phantom_identical": 449,
+ "tray:rows": 305,
+ "use1:fix": 7,
+ "use1:break": 75,
+ "use2:flagged_wrong_paddle_right": 7,
+ "use2:flagged_right_paddle_differs": 88,
+ "use2:flagged_right_paddle_empty": 1,
+ "use3:caught_escaped": 4,
+ "use3:cost_correct": 79,
+ "use3:phantoms_flagged": 3,
+ "pairs:paddle_empty": 31,
+ "correct:vlm_R_paddle_R": 93,
+ "flagged_correct:vlm_R_paddle_R": 122,
+ "flagged_error:vlm_W_paddle_W": 391,
+ "flagged_correct:vlm_R_paddle_W": 76,
+ "kind:dimension:use1:break": 68,
+ "kind:dimension:use2:flagged_right_paddle_differs": 81,
+ "flagged_error:vlm_W_paddle_R": 7,
+ "kind:dimension:use1:fix": 7,
+ "kind:dimension:use2:flagged_wrong_paddle_right": 7,
+ "correct:vlm_R_paddle_W": 79,
+ "kind:dimension:use3:cost_correct": 79,
+ "false_detection:flagged:agree": 234,
+ "false_detection:flagged:differs": 178,
+ "escaped_error:vlm_W_paddle_W": 6,
+ "kind:dimension:use3:caught_escaped": 4,
+ "kind:gdt:use1:break": 7,
+ "kind:gdt:use2:flagged_right_paddle_differs": 7,
+ "false_detection:unflagged:agree": 13,
+ "false_detection:flagged:empty": 21,
+ "false_detection:unflagged:differs": 3,
+ "kind:dimension:use3:phantoms_flagged": 3,
+ "kind:dimension:use2:flagged_right_paddle_empty": 1,
+ "use3:base": {
+  "correct": 172,
+  "escaped": 6,
+  "false_unflagged": 16,
+  "n_gold": 1207
+ },
+ "use3:after": {
+  "correct": 93,
+  "escaped": 2,
+  "false_unflagged": 13,
+  "n_gold": 1207
+ },
+ "use3:docs_scored": 49,
+ "use3:docs_counted": 49,
+ "use3:base_reconciles": true,
+ "use3:guards": {
+  "base": {
+   "precision": 0.9663,
+   "delivered_precision": 0.8866,
+   "rate": 0.1425
+  },
+  "after": {
+   "precision": 0.9789,
+   "delivered_precision": 0.8611,
+   "rate": 0.0771
+  }
+ },
+ "timing": {
+  "n_reads": 1223,
+  "median_s": 0.2604,
+  "p95_s": 1.1658
+ }
+}
