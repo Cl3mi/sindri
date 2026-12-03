@@ -11,12 +11,26 @@ with pairings instead.
 
 Counts only; never a value. Keys avoid bare field names (the digest-key trap)."""
 import statistics
+import tempfile
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Dict, List
+
+from PIL import Image
 
 from app.eval.reparse import (_HINTS, _dump_conventions, _matches_gold,
                               _same_parse)
+# The read must be the pipeline's own: these are the functions extract.py read
+# with, imported rather than copied so the check cannot drift from them.
+from app.pipeline.extract import (_BASELINE_CROP_KNOBS, _best_read, _clamp,
+                                  _is_vertical, _prep_crop, crop_pad_for,
+                                  resolve_crop_knobs)
 from app.pipeline.parser import parse_value
+from app.pipeline.render import render_page
+
+# A render at the dump's scale reproduces it to float precision (export_share.py).
+_SCALE_TOL = 1e-6
 
 
 @dataclass
@@ -74,7 +88,7 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
         base["n_gold"] += sum(counts.get(k, 0) for k in (*_TAXA, "missed"))
         sums["correct"] += counts.get("correct", 0)
         sums["escaped"] += counts.get("escaped_error", 0)
-        sums["false_unflagged"] += score.false_unflagged or 0
+        sums["false_unflagged"] += score.false_unflagged
         sums["n_gold"] += score.n_gold
         for r in doc_reads.values():
             seconds.append(r.seconds)
@@ -167,3 +181,68 @@ def _guards(t) -> Dict:
     return {"precision": round(c / (c + e), 4) if c + e else None,
             "delivered_precision": round(c / (c + e + f), 4) if c + e + f else None,
             "rate": round(c / n, 4) if n else None}
+
+
+def crop_env(extra) -> Dict:
+    """The crop knobs the dump was READ with, as the env mapping extract.py's
+    resolvers take. Absent keys mean the frozen baseline 6 / 40 / 3.0, NOT
+    today's defaults: a pad-6 dump re-read at pad 24 would hand the second
+    reader more context than the first one had."""
+    extra = extra or {}
+    pad, min_h, upscale = _BASELINE_CROP_KNOBS
+    env = {"SINDRI_CROP_PAD": extra.get("crop_pad", pad),
+           "SINDRI_CROP_MIN_H": extra.get("crop_min_h", min_h),
+           "SINDRI_CROP_MAX_UPSCALE": extra.get("crop_max_upscale", upscale)}
+    if "crop_pad_tall" in extra:
+        env["SINDRI_CROP_PAD_TALL"] = extra["crop_pad_tall"]
+    if "crop_tall_h" in extra:
+        env["SINDRI_CROP_TALL_H"] = extra["crop_tall_h"]
+    return env
+
+
+class _Counting:
+    """extract._safe_read swallows a reader's exception into an empty read; this
+    counts it first, so a broken Paddle cannot pass for one that saw nothing."""
+    def __init__(self, reader):
+        self.reader, self.errors = reader, 0
+
+    def read_region(self, image):
+        try:
+            return self.reader.read_region(image)
+        except Exception:
+            self.errors += 1
+            raise
+
+
+def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
+    """({pos: SecondRead}, status) for every scored row (characteristics with a
+    target_region; tray rows are never scored). status 'scale_mismatch' when the
+    page no longer renders at the dump's scale -- nothing is read then."""
+    scale = dump.result.render_scale or dump.scale
+    with tempfile.TemporaryDirectory() as tmp:
+        render = render_page(pdf_path, dpi=scale * 72.0, out_dir=Path(tmp))
+        if abs(render.scale - scale) > _SCALE_TOL * scale:
+            return {}, "scale_mismatch"
+        with Image.open(render.png_path) as im:
+            page = im.convert("RGB")
+    env = crop_env(dump.config.extra)
+    _, min_h, max_upscale = resolve_crop_knobs(env)
+    counting = _Counting(reader)
+    out = {}
+    for c in dump.result.characteristics:
+        if c.target_region is None:
+            continue
+        box = _clamp(c.target_region, render.width, render.height)
+        if box[2] <= box[0] or box[3] <= box[1]:
+            out[c.pos] = SecondRead()
+            continue
+        crop = _prep_crop(page, box, render.width, render.height,
+                          pad=crop_pad_for(box[3] - box[1], env=env),
+                          min_h=min_h, max_upscale=max_upscale)
+        before = counting.errors
+        t0 = time.perf_counter()
+        text, _, _ = _best_read(counting, crop, _is_vertical(box))
+        out[c.pos] = SecondRead(text=normalize(text or ""),
+                                seconds=time.perf_counter() - t0,
+                                error=counting.errors > before)
+    return out, "ok"
