@@ -1208,6 +1208,16 @@ GPU days.
   proposals far from any gold. Even a perfect verifier caps at ≈ −3.6/doc.
   Built and reverted; the misses the VLM makes are misses tesseract makes too.
   Isolated misses stay a detector-WEIGHTS problem (Rung 3: 75 → 43).
+* **PaddleOCR as a second reader on the detector's boxes (arm A)** (2026-12-03,
+  `docs/plans/2026-12-03-paddle-second-read-result.md`, DERIVED, all gates pass).
+  On the same crops Paddle is fully right 28.7% / 36.2% / 24.8% (train/dev/test)
+  against the VLM's 47.8% / 48.3% / 33.9%; pre-filling flagged rows would fix 7 and
+  break 75 on train, a disagreement flag costs rate −0.065 and delivered precision.
+  All three registered uses rejected. **The box-framing finding holds for a third
+  reader**: Paddle reads well on human-drawn rectangles (the scan/add tool, where it
+  stays), not on detector boxes. `score --second-read-check` remains as the tool to
+  price any future second reader. Not closed: Paddle's PAGE detection as tray
+  proposals (arm B), a detection-recall question with its own gate.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any

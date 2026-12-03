@@ -1,0 +1,74 @@
+{
+ "kind": "second-read-check-digest",
+ "backend": "PaddleBackend",
+ "normalizer": "scan_text.normalize_scan_text",
+ "rasteriser": "PyMuPDF 1.24.14",
+ "gate:n_pairs": 165,
+ "gate:identical": 165,
+ "gate:paddle_error": 0,
+ "gate:not_read": 0,
+ "gate:scale_mismatch": 0,
+ "gate:no_drawing": 0,
+ "gate:page_mismatch": 0,
+ "gate:degenerate": 0,
+ "gate:duplicate_pos": 0,
+ "gate:n_phantoms": 110,
+ "gate:phantom_identical": 110,
+ "tray:rows": 6,
+ "use1:fix": 3,
+ "use1:break": 12,
+ "use2:flagged_wrong_paddle_right": 3,
+ "use2:flagged_right_paddle_differs": 14,
+ "use2:flagged_right_paddle_empty": 0,
+ "use3:caught_escaped": 0,
+ "use3:cost_correct": 6,
+ "use3:phantoms_flagged": 0,
+ "pairs:paddle_empty": 7,
+ "flagged_error:vlm_W_paddle_W": 105,
+ "flagged_correct:vlm_R_paddle_W": 12,
+ "kind:dimension:use1:break": 12,
+ "kind:dimension:use2:flagged_right_paddle_differs": 14,
+ "flagged_error:vlm_W_paddle_R": 3,
+ "kind:dimension:use1:fix": 3,
+ "kind:dimension:use2:flagged_wrong_paddle_right": 3,
+ "false_detection:flagged:differs": 62,
+ "false_detection:flagged:agree": 43,
+ "correct:vlm_R_paddle_W": 6,
+ "kind:dimension:use3:cost_correct": 6,
+ "false_detection:flagged:empty": 5,
+ "flagged_correct:vlm_R_paddle_R": 21,
+ "correct:vlm_R_paddle_R": 17,
+ "escaped_error:vlm_W_paddle_W": 1,
+ "use3:base": {
+  "correct": 23,
+  "escaped": 1,
+  "false_unflagged": 0,
+  "n_gold": 292
+ },
+ "use3:after": {
+  "correct": 17,
+  "escaped": 1,
+  "false_unflagged": 0,
+  "n_gold": 292
+ },
+ "use3:docs_scored": 11,
+ "use3:docs_counted": 11,
+ "use3:base_reconciles": true,
+ "use3:guards": {
+  "base": {
+   "precision": 0.9583,
+   "delivered_precision": 0.9583,
+   "rate": 0.0788
+  },
+  "after": {
+   "precision": 0.9444,
+   "delivered_precision": 0.9444,
+   "rate": 0.0582
+  }
+ },
+ "timing": {
+  "n_reads": 275,
+  "median_s": 0.3535,
+  "p95_s": 1.5715
+ }
+}

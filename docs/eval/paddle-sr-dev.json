@@ -1,0 +1,80 @@
+{
+ "kind": "second-read-check-digest",
+ "backend": "PaddleBackend",
+ "normalizer": "scan_text.normalize_scan_text",
+ "rasteriser": "PyMuPDF 1.24.14",
+ "gate:n_pairs": 207,
+ "gate:identical": 207,
+ "gate:paddle_error": 0,
+ "gate:not_read": 0,
+ "gate:scale_mismatch": 0,
+ "gate:no_drawing": 0,
+ "gate:page_mismatch": 0,
+ "gate:degenerate": 0,
+ "gate:duplicate_pos": 0,
+ "gate:n_phantoms": 258,
+ "gate:phantom_identical": 258,
+ "tray:rows": 106,
+ "use1:fix": 1,
+ "use1:break": 19,
+ "use2:flagged_wrong_paddle_right": 1,
+ "use2:flagged_right_paddle_differs": 21,
+ "use2:flagged_right_paddle_empty": 0,
+ "use3:caught_escaped": 2,
+ "use3:cost_correct": 7,
+ "use3:phantoms_flagged": 12,
+ "pairs:paddle_empty": 6,
+ "flagged_correct:vlm_R_paddle_W": 19,
+ "kind:dimension:use1:break": 15,
+ "kind:dimension:use2:flagged_right_paddle_differs": 17,
+ "correct:vlm_R_paddle_R": 35,
+ "flagged_correct:vlm_R_paddle_R": 39,
+ "flagged_error:vlm_W_paddle_W": 100,
+ "escaped_error:vlm_W_paddle_W": 6,
+ "false_detection:flagged:agree": 135,
+ "false_detection:flagged:differs": 87,
+ "false_detection:unflagged:differs": 12,
+ "kind:dimension:use3:phantoms_flagged": 12,
+ "correct:vlm_R_paddle_W": 7,
+ "kind:dimension:use3:cost_correct": 7,
+ "false_detection:flagged:empty": 5,
+ "kind:dimension:use3:caught_escaped": 2,
+ "false_detection:unflagged:agree": 19,
+ "kind:gdt:use1:break": 4,
+ "kind:gdt:use2:flagged_right_paddle_differs": 4,
+ "flagged_error:vlm_W_paddle_R": 1,
+ "kind:dimension:use1:fix": 1,
+ "kind:dimension:use2:flagged_wrong_paddle_right": 1,
+ "use3:base": {
+  "correct": 42,
+  "escaped": 6,
+  "false_unflagged": 31,
+  "n_gold": 311
+ },
+ "use3:after": {
+  "correct": 35,
+  "escaped": 4,
+  "false_unflagged": 19,
+  "n_gold": 311
+ },
+ "use3:docs_scored": 15,
+ "use3:docs_counted": 15,
+ "use3:base_reconciles": true,
+ "use3:guards": {
+  "base": {
+   "precision": 0.875,
+   "delivered_precision": 0.5316,
+   "rate": 0.135
+  },
+  "after": {
+   "precision": 0.8974,
+   "delivered_precision": 0.6034,
+   "rate": 0.1125
+  }
+ },
+ "timing": {
+  "n_reads": 465,
+  "median_s": 0.3294,
+  "p95_s": 1.2295
+ }
+}
