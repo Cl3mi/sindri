@@ -20,7 +20,7 @@ import { navList, nextAfter, keyAction } from './reviewloop.js';
 import { readRegion } from './api.js';
 import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
 import { openReason, settleReasonPrompt } from './reasons.js';
-import { toast } from './ui.js';
+import { toast, reviewScreenActive } from './ui.js';
 import { scanEvent } from './scanlog.js';
 import { leaderSegment, leadersToDraw } from './leader.js';
 import { markerTitle } from './marker.js';
@@ -416,6 +416,9 @@ function bindMouse() {
 
 function bindKeys() {
   window.addEventListener('keydown', (e) => {
+    if (typeof e.key !== 'string') return;
+    // Not on a hidden drawing: Delete/nudge/mode keys would edit it unseen.
+    if (!reviewScreenActive()) return;
     if (isEditingText(e.target)) return;
     if (e.key === ' ' && !spaceDown) {
       spaceDown = true; viewport.classList.add('space-down');

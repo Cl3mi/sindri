@@ -59,6 +59,18 @@ export function initModal() {
 export function openHelp()  { document.getElementById('modal-backdrop').dataset.open = 'true'; }
 export function isHelpOpen() { return document.getElementById('modal-backdrop').dataset.open === 'true'; }
 
+// True only while a drawing is open FOR REVIEW. Leaving a drawing (work list,
+// staging, extracting overlay) does not clear state.rows/selectedId, so the
+// window-level key handlers would otherwise act on a drawing nobody can see.
+// main.js's setReviewBarVisible is the app's own signal for this: it shows
+// #review-bar-nav only after loadForReview succeeded, in campaign-only mode
+// too (no campaign code path hides the bar), and showScreen hides it for
+// every non-doc route.
+export function reviewScreenActive() {
+  const bar = document.getElementById('review-bar-nav');
+  return !!bar && !bar.hidden;
+}
+
 // ===== Splitter =======================================================
 export function initSplitter() {
   const handle = document.getElementById('split-handle');

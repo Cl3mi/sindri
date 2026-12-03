@@ -3,13 +3,14 @@
 import { undo, redo, state, apply, on, opBulkReview, opConfirmSuggestions,
          isVisibleRow } from './state.js';
 import { acceptRows } from './table.js';
-import { openHelp } from './ui.js';
+import { openHelp, isHelpOpen, reviewScreenActive } from './ui.js';
 import { selectAndCenter } from './viewer.js';
 import { navList, stepId, nextAfter, acceptPlan, keyAction, statusText } from './reviewloop.js';
 
 export function initShortcuts() {
   initReviewLoop();
   window.addEventListener('keydown', (e) => {
+    if (typeof e.key !== 'string') return;
     if (isEditing(e.target)) return;
 
     // Undo / Redo
@@ -47,7 +48,7 @@ export function initShortcuts() {
 
     // Accept visible -- the same rule as the Accept button: suggestions are
     // confirmed only inside the Suggestions filter (key 4).
-    if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey) {
+    if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey && !loopBlocked()) {
       e.preventDefault();
       acceptRows([]);
     }
@@ -71,9 +72,12 @@ function isEditing(el) {
 // nominal. Delete lives in viewer.js, Alt+arrow nudging too.
 function initReviewLoop() {
   window.addEventListener('keydown', (e) => {
+    if (loopBlocked()) return;
     const act = keyAction(e, { editing: isEditing(e.target),
                                onButton: e.target?.tagName === 'BUTTON' });
     if (!act || act === 'nudge' || !state.rows.length) return;
+    // A read-only tab must not journal: navigation stays, Enter and E do not.
+    if (state.readOnly && (act === 'accept' || act === 'edit')) return;
     e.preventDefault();
     if (act === 'next' || act === 'prev') return step(act === 'next' ? 1 : -1);
     const row = state.rows.find((r) => r.id === state.selectedId);
@@ -81,12 +85,29 @@ function initReviewLoop() {
     if (act === 'edit') return editNominal(row.id);
     acceptAndAdvance(row);
   });
-  on('select', updateLoopStatus);
-  on('change', updateLoopStatus);
+  // The listeners get an id / nothing; updateLoopStatus's argument is a
+  // suffix string, so they must not forward it.
+  on('select', () => updateLoopStatus());
+  on('change', () => updateLoopStatus());
+  // Filter and search re-render the table directly, with no state event.
+  document.getElementById('filter-pills')?.addEventListener('click', () => updateLoopStatus());
+  document.getElementById('search-input')?.addEventListener('input', () => updateLoopStatus());
+  document.getElementById('search-clear')?.addEventListener('click', () => updateLoopStatus());
+}
+
+// Keys that act on rows only while a drawing is open for review (leaving one
+// keeps state.rows) and no overlay owns the keyboard: the help modal, the
+// Ctrl+K palette, or the region-removal card.
+function loopBlocked() {
+  if (!reviewScreenActive() || isHelpOpen()) return true;
+  const jump = document.getElementById('jump-backdrop');
+  if (jump && !jump.hidden) return true;
+  return !!document.querySelector('.region-card');
 }
 
 function step(dir) {
   const visible = new Set(navList(state.rows, isVisibleRow));
+  if (!visible.size) return;
   const to = stepId(state.rows.map((r) => r.id), visible, state.selectedId, dir);
   if (to && to !== state.selectedId) selectAndCenter(to);
   else updateLoopStatus(dir > 0 ? ' · last' : ' · first');
