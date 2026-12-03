@@ -57,7 +57,8 @@ cheap answer.
   value could also change stage-3 drops and the matcher's value bonus; that is
   accepted under the fixed-pairs discipline. (b) The theoretical to note_ref
   relabel is evaluated on the VLM text, not the second read's, so
-  theoretical/note rows carry the crop caveat for this reason too. (c) The gate
+  theoretical/note rows carry the crop caveat for this reason too. (Since
+  Amendment 3 this is a relabel caveat, not a crop caveat: the crops are exact.) (c) The gate
   additionally requires `gate:no_drawing == 0`, `gate:not_read == 0` and
   `use3:base_reconciles` true on every split.
 * **Amendment 3 (2026-12-03, before any measurement):** the CV-boxed rows' read
@@ -88,6 +89,14 @@ cheap answer.
   fails silently: exceptions are counted (`paddle_error`) and must be 0. The
   backend actually used is recorded, and a run that fell back from Paddle to
   Tesseract is refused.
+  **Consolidated gate (consolidated 2026-12-03, before any measurement;
+  supersedes the scattered lists in amendments 2(c) and 3).** Every condition
+  is required on EVERY split (train, dev, test), or nothing from that split is
+  quotable: `gate:identical == gate:n_pairs`; `gate:phantom_identical ==
+  gate:n_phantoms`; each of `gate:scale_mismatch`, `gate:page_mismatch`,
+  `gate:no_drawing`, `gate:not_read`, `gate:paddle_error`, `gate:degenerate`,
+  `gate:duplicate_pos` equals 0; `use3:base_reconciles` is true; `backend` ==
+  "PaddleBackend" (no fallback); `rasteriser` is recorded (non-empty).
 * Comparison against gold uses the scorer's own field comparisons (nominal, both
   tolerances, char_type); "right" = all four equal.
 * Outputs: counts only, per split, by the control's taxonomy bucket
