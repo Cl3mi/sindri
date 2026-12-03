@@ -94,6 +94,33 @@ test('keyAction leaves Enter to a focused button', () => {
   assert.equal(keyAction(key('j'), { onButton: true }), 'next');
 });
 
+test('keyAction does not throw on an event with no string key', () => {
+  // Chrome autofill, IME and some synthetic keydowns arrive without a key; a
+  // throw here would break the document-level handler it is wired into.
+  assert.equal(keyAction(key(undefined)), null);
+  assert.equal(keyAction(key(null)), null);
+});
+
+test('keyAction ignores the Unidentified and Dead key names', () => {
+  assert.equal(keyAction(key('Unidentified')), null);
+  assert.equal(keyAction(key('Dead')), null);
+});
+
+test('keyAction: Shift+Enter does not accept', () => {
+  assert.equal(keyAction(key('Enter', { shiftKey: true })), null);
+  assert.equal(keyAction(key('Enter')), 'accept');
+});
+
+test('keyAction: Alt+Shift+arrow is the x10 nudge (the viewer reads shiftKey)', () => {
+  assert.equal(keyAction(key('ArrowLeft', { altKey: true, shiftKey: true })), 'nudge');
+});
+
+test('stepId with nothing selected never returns undefined', () => {
+  // A visible set that matches no id in the list must give null, not undefined.
+  assert.equal(stepId(['a'], new Set(['z']), null, 1), null);
+  assert.equal(stepId(['a'], new Set(['z']), null, -1), null);
+});
+
 test('statusText shows the position in the list and the keys', () => {
   assert.equal(statusText(['a', 'c', 'd'], 'c'),
                '2 / 3 · ↓/J next · Enter accept · E edit · Del delete');

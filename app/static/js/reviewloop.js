@@ -19,7 +19,7 @@ export function stepId(allIds, visible, currentId, dir) {
   const i = currentId == null ? -1 : allIds.indexOf(currentId);
   if (i < 0) {
     const vis = allIds.filter((id) => visible.has(id));
-    return dir > 0 ? vis[0] : vis[vis.length - 1];
+    return (dir > 0 ? vis[0] : vis[vis.length - 1]) ?? null;
   }
   for (let j = i + dir; j >= 0 && j < allIds.length; j += dir) {
     if (visible.has(allIds[j])) return allIds[j];
@@ -50,17 +50,25 @@ const NAV = { ArrowDown: 'next', ArrowUp: 'prev', j: 'next', J: 'next', k: 'prev
 // input or select is being edited (its own keys win), nothing with Ctrl/Cmd
 // (Ctrl+K is the jump palette, Ctrl+Z undo). Plain arrows navigate; Alt+arrows
 // nudge the selected balloon, which plain arrows used to do. Enter is left to
-// a focused button, which it would otherwise click AND accept a row.
+// a focused button, which it would otherwise click AND accept a row. Shift+Enter
+// does not accept either: it often means "reverse" or "newline" in other tools,
+// and an unsurprising loop must not accept a row on a chord the reviewer did
+// not mean as accept. Some events (autofill, IME, synthetic) carry no string
+// key at all; those are not keys to act on, so they map to null, never a throw.
 export function keyAction(e, { editing = false, onButton = false } = {}) {
   if (editing || e.ctrlKey || e.metaKey) return null;
-  if (e.key.startsWith('Arrow')) return e.altKey ? 'nudge' : (NAV[e.key] ?? null);
+  const k = e.key;
+  if (typeof k !== 'string') return null;
+  if (k.startsWith('Arrow')) return e.altKey ? 'nudge' : (NAV[k] ?? null);
   if (e.altKey) return null;
-  if (NAV[e.key]) return NAV[e.key];
-  if (e.key === 'Enter') return onButton ? null : 'accept';
-  if (e.key === 'e' || e.key === 'E' || e.key === 'F2') return 'edit';
+  if (NAV[k]) return NAV[k];
+  if (k === 'Enter') return onButton || e.shiftKey ? null : 'accept';
+  if (k === 'e' || k === 'E' || k === 'F2') return 'edit';
   return null;
 }
 
+// The legend is hard-coded and mirrors keys handled in shortcuts.js and
+// viewer.js (Delete), so keep it in step with them.
 export function statusText(list, currentId) {
   const i = list.indexOf(currentId);
   const pos = i < 0 ? `– / ${list.length}` : `${i + 1} / ${list.length}`;
