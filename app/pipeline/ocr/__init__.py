@@ -4,6 +4,7 @@ import time
 import traceback
 from app.pipeline.ocr.base import OCRBackend, OcrResult
 from app.pipeline.ocr.tesseract_backend import TesseractBackend
+from app.pipeline.ocr.paddle_backend import PaddleBackend
 
 # Why the last get_backend() fell back to Tesseract despite OCR_BACKEND=vlm, or
 # None if it did not fall back. Surfaced via get_vlm_fallback_reason() /
@@ -46,6 +47,16 @@ def _hybrid_factory() -> OCRBackend:
     sent to the single-model path that did not fail."""
     from app.pipeline.ocr.hybrid_backend import HybridBackend
     return HybridBackend()
+
+
+def _paddle_factory() -> OCRBackend:
+    """Build the PaddleOCR backend eagerly, so a missing package or a failed
+    model download surfaces at selection (and falls back loudly) rather than as
+    an empty read on the reviewer's first scan."""
+    backend = PaddleBackend()
+    from app.pipeline.ocr.paddle_backend import _build_engine
+    backend._engine = _build_engine()
+    return backend
 
 
 # The GPU backends, by the OCR_BACKEND value that selects each. Names are
@@ -110,6 +121,20 @@ def get_backend() -> OCRBackend:
     global _fallback_reason
     _fallback_reason = None
     choice = os.getenv("OCR_BACKEND", "tesseract").lower()
+    if choice == "paddle":
+        # A CPU experiment, so no GPU check and no retry (nothing contended to
+        # ride out); a failed import or model download still falls back loudly.
+        try:
+            backend = _paddle_factory()
+            _log("active backend: paddle")
+            return backend
+        except Exception as e:
+            traceback.print_exc()
+            _fallback_reason = (f"OCR_BACKEND=paddle requested but it failed to "
+                                f"load ({e!r}) — is paddleocr installed "
+                                "(requirements-paddle.txt)?")
+            _log(_fallback_reason + "; falling back to Tesseract")
+            return TesseractBackend()
     if choice not in _GPU_BACKENDS:
         _log("active backend: Tesseract")
         return TesseractBackend()
@@ -150,4 +175,4 @@ def backend_status() -> dict:
 
 
 __all__ = ["OCRBackend", "OcrResult", "get_backend", "backend_status",
-           "get_vlm_fallback_reason", "TesseractBackend"]
+           "get_vlm_fallback_reason", "TesseractBackend", "PaddleBackend"]

@@ -18,7 +18,7 @@ import {
 } from './state.js';
 import { navList, nextAfter, keyAction } from './reviewloop.js';
 import { readRegion } from './api.js';
-import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
+import { dragBox, settleBox, beyondDeadZone, grabsAnchor } from './anchor.js';
 import { openReason, settleReasonPrompt } from './reasons.js';
 import { toast, reviewKeysBlocked } from './ui.js';
 import { scanEvent } from './scanlog.js';
@@ -216,6 +216,27 @@ function bindMouse() {
       return;
     }
 
+    // ANCHOR drag: body or corner of the selected row's anchor box. After
+    // pan, so alt/space-pan still starts on top of it, but BEFORE the add
+    // rubber band: with Add armed a press on a handle must resize the box, not
+    // draw a second one (grabsAnchor). A marker on top still drags itself.
+    // Read-only (another tab holds the writer): apply() would drop the edit,
+    // so a drag would only show a box that snaps back.
+    const handleEl = !onMarker && e.target.closest('.anchor-box, .anchor-handle');
+    const anchorRow = state.rows.find((x) => x.id === state.selectedId);
+    if (grabsAnchor({ handle: handleEl && handleEl.dataset.handle, row: anchorRow,
+                      shown: showAnchorFor(state.selectedId), readOnly: state.readOnly,
+                      button: e.button, onMarker: !!onMarker })) {
+      const v = viewportPoint(e.clientX, e.clientY);
+      anchorDrag = { id: anchorRow.id, handle: handleEl.dataset.handle,
+                     startClient: { x: e.clientX, y: e.clientY },
+                     startPlan: viewToPlan(v.x, v.y), active: false,
+                     origin: [...anchorRow.target_region], box: [...anchorRow.target_region] };
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
     // ADD: rubber-band on background
     if (addMode && !onMarker && e.button === 0) {
       const v = viewportPoint(e.clientX, e.clientY);
@@ -235,27 +256,6 @@ function bindMouse() {
       Object.assign(rubber.style, { left: v.x + 'px', top: v.y + 'px', width: '0px', height: '0px' });
       e.preventDefault();
       return;
-    }
-
-    // ANCHOR drag: body or corner of the selected row's anchor box. After
-    // pan and add, so alt/space-pan and the add rubber band still start on
-    // top of it; before the marker, though the marker sits above the box in
-    // the layer anyway, so a bubble inside its own anchor still drags itself.
-    const handleEl = !onMarker && e.target.closest('.anchor-box, .anchor-handle');
-    // Read-only (another tab holds the writer): apply() would drop the edit,
-    // so a drag would only show a box that snaps back.
-    if (handleEl && e.button === 0 && showAnchorFor(state.selectedId) && !state.readOnly) {
-      const row = state.rows.find((x) => x.id === state.selectedId);
-      if (row && row.target_region && !row.suggested) {
-        const v = viewportPoint(e.clientX, e.clientY);
-        anchorDrag = { id: row.id, handle: handleEl.dataset.handle,
-                       startClient: { x: e.clientX, y: e.clientY },
-                       startPlan: viewToPlan(v.x, v.y), active: false,
-                       origin: [...row.target_region], box: [...row.target_region] };
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
     }
 
     // MARKER drag

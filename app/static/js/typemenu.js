@@ -6,7 +6,7 @@
 // The menu never takes focus. A mousedown on an option is cancelled so the
 // cell keeps focus until the pick sets its text and blurs it, which commits
 // through the cell's own blur handler -- one commit path for typed and picked.
-import { suggest, moveHighlight } from './chartypes.js';
+import { suggest, moveHighlight, symbolFor } from './chartypes.js';
 
 let open = null;   // { el, td, items, hi }
 
@@ -23,7 +23,12 @@ function paint() {
     const d = document.createElement('div');
     d.className = 'type-opt' + (i === hi ? ' hi' : '');
     d.setAttribute('role', 'option');
-    d.textContent = name;
+    const sym = document.createElement('span');
+    sym.className = 'type-sym';
+    sym.setAttribute('aria-hidden', 'true');
+    sym.textContent = symbolFor(name);
+    d.appendChild(sym);
+    d.appendChild(document.createTextNode(name));
     d.addEventListener('mousedown', (e) => {
       e.preventDefault();
       td.textContent = name;
@@ -76,6 +81,10 @@ export function attachTypeMenu(td) {
       e.stopImmediatePropagation();
       td.textContent = open.items[open.hi];
       td.blur();
+    } else if (e.key === 'Tab' && open.hi >= 0) {
+      // Tab takes the highlighted option like Enter does, then carries on to
+      // the next cell (table.js); with nothing highlighted it keeps the typed text.
+      td.textContent = open.items[open.hi];
     } else if (e.key === 'Escape') {
       closeTypeMenu();
     }

@@ -389,3 +389,62 @@ test('clearSession forgets the views', () => {
   assert.equal(S.state.views, null);
   assert.equal(S.state.titleBox, null);
 });
+
+// ---- manual order (set_order) ------------------------------------------
+// Operator feedback 2026-12-03: the spiral can number a view wrongly, so the
+// reviewer moves a balloon to the number they want. The correction has to
+// outlive every later renumber() (an add, a delete, an anchor move) and
+// rebuild identically from the journal on reopen.
+
+const order = () => S.state.rows.filter((r) => !r.suggested).map((r) => r.id);
+
+test('set_order moves a balloon, renumbers, and undo restores the spiral', () => {
+  load([row('a', 0, 0), row('b', 100, 0), row('c', 200, 0)]);
+  S.renumber();
+  S.apply(S.opSetOrder('a', 'c'));
+  assert.deepEqual(order(), ['b', 'c', 'a']);
+  assert.deepEqual(S.state.rows.map((r) => r.pos), [1, 2, 3]);
+  S.undo();
+  assert.deepEqual(order(), ['a', 'b', 'c']);
+  S.redo();
+  assert.deepEqual(order(), ['b', 'c', 'a']);
+});
+
+test('a manual order survives later renumbers (add, delete, anchor move)', () => {
+  load([row('a', 0, 0), row('b', 100, 0), row('c', 200, 0)]);
+  S.renumber();
+  S.apply(S.opSetOrder('c', null));                 // c a b
+  S.apply(S.opAddRow(row('z', 300, 0)));            // spiral puts z last
+  assert.deepEqual(order(), ['c', 'a', 'b', 'z']);
+  S.apply(S.opDeleteRow('a'));
+  assert.deepEqual(order(), ['c', 'b', 'z']);
+  S.apply(S.opMoveTarget('b', [101, 1, 111, 11]));
+  assert.deepEqual(order(), ['c', 'b', 'z']);
+});
+
+test('undoing a delete puts the row back where the manual order had it', () => {
+  load([row('a', 0, 0), row('b', 100, 0), row('c', 200, 0)]);
+  S.renumber();
+  S.apply(S.opSetOrder('a', 'c'));                  // b c a
+  S.apply(S.opDeleteRow('a'));
+  S.undo();
+  assert.deepEqual(order(), ['b', 'c', 'a']);
+});
+
+test('set_order journals id and anchor, and rebuilds from its own event', () => {
+  load([row('a', 0, 0), row('b', 100, 0)]);
+  S.renumber();
+  const op = S.opSetOrder('a', 'b');
+  assert.deepEqual(op.event(), { type: 'set_order', id: 'a', after: 'b' });
+  assert.deepEqual(S.opFromEvent({ type: 'set_order', id: 'a', after: null }).event(),
+    { type: 'set_order', id: 'a', after: null });
+});
+
+test('a fresh session starts with no manual order', () => {
+  load([row('a', 0, 0), row('b', 100, 0)]);
+  S.renumber();
+  S.apply(S.opSetOrder('a', 'b'));
+  load([row('a', 0, 0), row('b', 100, 0)]);
+  S.renumber();
+  assert.deepEqual(order(), ['a', 'b']);
+});

@@ -10,6 +10,18 @@ export const CHAR_TYPES = [
   'Angularity', 'Surface profile', 'Angle', 'Theoretical', 'Reference', 'Material', 'Note',
 ];
 
+// The drawing symbol next to each name in the menu, so a reviewer can pick by
+// the glyph they see on the sheet. A reading aid only: a pick still writes the
+// plain name (typemenu.js), so nothing the scorer or exports see changes.
+export const CHAR_SYMBOLS = {
+  Distance: '↔', Diameter: '⌀', Radius: 'R', Flatness: '⏥', Position: '⌖',
+  Circularity: '○', Concentricity: '◎', Cylindricity: '⌭', Parallelism: '∥',
+  Perpendicularity: '⟂', Angularity: '∠', 'Surface profile': '⌓', Angle: '∠',
+  Theoretical: '▭', Reference: '( )', Material: '▤', Note: '¶',
+};
+
+export const symbolFor = (name) => CHAR_SYMBOLS[name] ?? '';
+
 // `typed` is the cell's text now, `current` what it held on focus. An
 // untouched cell offers everything: showing only the value it already has
 // would hide the alternatives the list was opened to find.

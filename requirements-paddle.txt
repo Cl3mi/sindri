@@ -1,0 +1,5 @@
+# Optional, experiment only: OCR_BACKEND=paddle (app/pipeline/ocr/paddle_backend.py).
+# Not in requirements.txt, so the main image and the campaign deploy are unchanged.
+# PaddleOCR 3.x downloads its model weights on first load.
+paddlepaddle>=3.0
+paddleocr>=3.0

@@ -6,6 +6,7 @@
 
 import { LOG_ONLY_TYPES } from './scanlog.js';
 import { orderRows } from './numbering.js';
+import { applyOrderMoves } from './reorder.js';
 
 const listeners = new Map();   // event -> Set<fn>
 
@@ -36,6 +37,9 @@ export const state = {
   // which keeps the banded order (numbering.js).
   views: null,
   titleBox: null,
+  // The reviewer's manual corrections to the spiral order, oldest first
+  // ({id, after}; reorder.js). renumber() applies them on top of the spiral.
+  orderMoves: [],
   selectedId: null,  // selected marker / row id
   anchorId: null,    // row whose anchor handles were asked for (a balloon click)
   hoverId: null,
@@ -63,6 +67,7 @@ export function setSession(payload) {
   state.title_block = payload.title_block ?? [];
   state.views     = payload.views ?? null;
   state.titleBox  = payload.title_box ?? null;
+  state.orderMoves = [];
   state.fileName  = payload.fileName ?? state.fileName;
   state.selectedId = null;
   state.anchorId  = null;
@@ -101,6 +106,7 @@ export function clearSession() {
   state.title_block = [];
   state.views     = null;
   state.titleBox  = null;
+  state.orderMoves = [];
   state.selectedId = null;
   state.anchorId  = null;
   state.readOnly  = false;
@@ -178,7 +184,8 @@ export const canRedo = () => redoStack.length > 0;
 // the pipeline and the export produce. In place: callers and listeners hold
 // state.rows itself.
 export function renumber() {
-  const ordered = orderRows(state.rows, state.views, state.titleBox);
+  const ordered = applyOrderMoves(orderRows(state.rows, state.views, state.titleBox),
+                                  state.orderMoves);
   state.rows.splice(0, state.rows.length, ...ordered);
   // Suggestions are not balloons: they keep pos 0 until confirmed, so the
   // numbers a reviewer sees are exactly the numbers that will be exported.
@@ -255,6 +262,30 @@ export function opDeleteRegion(box, ids, reason) {
       renumber();
     },
     event: () => ({ type: 'delete_region', box: [...box], ids: [...ids], reason }),
+  };
+}
+
+// The reviewer puts balloon `id` directly after `after` (null = first): the
+// spiral numbered a view wrongly. Journaled as `set_order`; replay.py need not
+// act on it, since `pos` is derived and never compared -- the numbers in the
+// sealed rows are the client's, which is what the exports render.
+export function opSetOrder(id, after) {
+  let prev = null, from = null, to = null;
+  return {
+    label: 'reorder balloon',
+    describe: () => (from == null ? 'reorder balloon' : `move balloon ${from} to ${to}`),
+    do() {
+      from = state.rows.find((r) => r.id === id)?.pos ?? null;
+      prev = state.orderMoves;
+      state.orderMoves = [...prev, { id, after }];
+      renumber();
+      to = state.rows.find((r) => r.id === id)?.pos ?? null;
+    },
+    undo() {
+      state.orderMoves = prev;
+      renumber();
+    },
+    event: () => ({ type: 'set_order', id, after }),
   };
 }
 
@@ -443,6 +474,7 @@ export function opFromEvent(e) {
     case 'delete_row': return opDeleteRow(e.id, e.reason);
     case 'delete_region': return opDeleteRegion(e.box, e.ids, e.reason);
     case 'move_row': return opMoveRow(e.id, e.xy);
+    case 'set_order': return opSetOrder(e.id, e.after);
     case 'move_target': return opMoveTarget(e.id, e.box);
     case 'edit_cell': return opEditCell(e.id, e.field, e.new, e.reason);
     case 'set_note': return opSetNote(e.text);

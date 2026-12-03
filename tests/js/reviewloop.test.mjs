@@ -126,3 +126,48 @@ test('statusText shows the position in the list and the keys', () => {
                '2 / 3 · ↓/J next · Enter accept · E edit · Del delete');
   assert.ok(statusText(['a'], null).startsWith('– / 1'));
 });
+
+const { stepCell } = await import('../../app/static/js/reviewloop.js');
+
+const FIELDS = ['char_type', 'nominal', 'upper_tol', 'lower_tol'];
+
+test('stepCell moves right along a row, then wraps to the next visible row', () => {
+  const ids = ['a', 'b'];
+  assert.deepEqual(stepCell(ids, FIELDS, 'a', 'char_type', 1), { id: 'a', field: 'nominal' });
+  assert.deepEqual(stepCell(ids, FIELDS, 'a', 'lower_tol', 1), { id: 'b', field: 'char_type' });
+});
+
+test('stepCell backwards wraps to the end of the previous row', () => {
+  const ids = ['a', 'b'];
+  assert.deepEqual(stepCell(ids, FIELDS, 'b', 'char_type', -1), { id: 'a', field: 'lower_tol' });
+  assert.deepEqual(stepCell(ids, FIELDS, 'b', 'upper_tol', -1), { id: 'b', field: 'nominal' });
+});
+
+test('stepCell returns null at either end, so Tab can leave the table', () => {
+  // Trapping Tab in the grid would make the toolbar unreachable by keyboard.
+  const ids = ['a', 'b'];
+  assert.equal(stepCell(ids, FIELDS, 'b', 'lower_tol', 1), null);
+  assert.equal(stepCell(ids, FIELDS, 'a', 'char_type', -1), null);
+});
+
+test('stepCell on an unknown cell is null, never a throw', () => {
+  assert.equal(stepCell(['a'], FIELDS, 'zzz', 'nominal', 1), null);
+  assert.equal(stepCell(['a'], FIELDS, 'a', 'bogus', 1), null);
+});
+
+const { rowClickAction } = await import('../../app/static/js/reviewloop.js');
+
+test('a click on a row selects and centres it, on its own controls it does nothing', () => {
+  // "Click a row to focus it in the drawing" (operator 2026-12-03). The row's
+  // buttons, checkbox and links have their own jobs and must keep them.
+  assert.equal(rowClickAction({ interactive: false }, 'a', 'b'), 'select');
+  assert.equal(rowClickAction({ interactive: false }, 'a', null), 'select');
+  assert.equal(rowClickAction({ interactive: true }, 'a', 'b'), 'none');
+});
+
+test('a click on the row that is already selected only re-centres the drawing', () => {
+  // No selection change means no table rebuild: a cell being typed in keeps
+  // its caret (table.js rebuilds every row on a 'change').
+  assert.equal(rowClickAction({ interactive: false }, 'a', 'a'), 'recenter');
+  assert.equal(rowClickAction({ interactive: true }, 'a', 'a'), 'none');
+});
