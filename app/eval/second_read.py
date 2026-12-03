@@ -27,8 +27,11 @@ from app.pipeline.extract import (_BASELINE_CROP_KNOBS, _best_read, _clamp,
                                   _is_vertical, _prep_crop, _safe_read,
                                   crop_pad_for, resolve_crop_knobs)
 from app.pipeline.ocr.base import OcrResult
+# Module scope is safe: paddle_backend imports paddleocr only on the first read.
+from app.pipeline.ocr.paddle_backend import _reading_order
 from app.pipeline.parser import parse_value
 from app.pipeline.render import render_page
+from app.pipeline.rotation_read import read_best_rotation
 
 # A render at the dump's scale reproduces it to float precision (export_share.py).
 _SCALE_TOL = 1e-6
@@ -36,6 +39,9 @@ _PAGE_TOL = 1e-3        # points
 # boxes.detect_boxes' frame strip; pinned against detect_boxes itself in the tests.
 _CV_INSET = 4
 _CV_SUBTYPES = ("gdt", "theoretical", "note_ref")
+# Arm A2: `pipeline` is arm A's read, the rest read like the scan tool.
+VARIANTS = ("pipeline", "tight", "twopass", "lineselect")
+_TIGHT_PAD = 3          # px: "hardly any padding" (operator); also the pass-2 margin
 
 
 @dataclass
@@ -249,6 +255,16 @@ class _Counting:
         # so the rotation is picked on the text the report will parse.
         return OcrResult(text=self.normalize(res.text or ""), confidence=res.confidence)
 
+    def detect_lines(self, image):
+        """Counted and normalised like read_region, so lineselect's text is
+        the same kind of text the report parses for every other variant."""
+        try:
+            lines = self.reader.detect_lines(image)
+        except Exception:
+            self.errors += 1
+            raise
+        return [(box, self.normalize(text or ""), score) for box, text, score in lines]
+
 
 def rasteriser_version() -> str:
     """The PDF rasteriser the crops were cut with. The crops are exact only up to
@@ -268,12 +284,71 @@ def cv_read_box(box):
     return box if inner[2] <= inner[0] or inner[3] <= inner[1] else inner
 
 
-def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
+def _keep_lines(lines, box_in_window):
+    """Lines whose centre lies inside the unpadded detector box; if none, the one
+    nearest its centre (stacked tolerances stay together, a stray neighbour goes)."""
+    bx0, by0, bx1, by1 = box_in_window
+
+    def centre(b):
+        return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+    inside = [l for l in lines
+              if bx0 <= centre(l[0])[0] <= bx1 and by0 <= centre(l[0])[1] <= by1]
+    if inside or not lines:
+        return inside
+    cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+    return [min(lines, key=lambda l: (centre(l[0])[0] - cx) ** 2
+                                     + (centre(l[0])[1] - cy) ** 2)]
+
+
+def _read_variant(variant, counting, page, box, w, h, env):
+    """A VLM row's text under an A2 variant. The crops are clamped and never
+    upscaled: the window must map straight back to page pixels (pinned in the
+    registration before any measurement), and the scan tool does not upscale.
+    Reader raises inside read_best_rotation are swallowed there and counted by
+    `counting`; a raising detect_lines is counted and becomes an empty read."""
+    x0, y0, x1, y1 = box
+    if variant == "tight":
+        crop = page.crop(_clamp((x0 - _TIGHT_PAD, y0 - _TIGHT_PAD,
+                                 x1 + _TIGHT_PAD, y1 + _TIGHT_PAD), w, h))
+        return read_best_rotation(counting, crop).text
+    pad = crop_pad_for(y1 - y0, env=env)
+    wx0, wy0, wx1, wy1 = _clamp((x0 - pad, y0 - pad, x1 + pad, y1 + pad), w, h)
+    try:
+        lines = counting.detect_lines(page.crop((wx0, wy0, wx1, wy1)))
+    except Exception:
+        # Counted by _Counting; the row reads as empty and the document goes on,
+        # as a raising read_region does in every other variant.
+        return ""
+    kept = _keep_lines(lines, (x0 - wx0, y0 - wy0, x1 - wx0, y1 - wy0))
+    if not kept:
+        return ""
+    if variant == "lineselect":
+        # Pass 1's own text: tells whether the second read adds anything.
+        return " ".join(t for t, _ in _reading_order([l[0] for l in kept],
+                                                     [l[1] for l in kept],
+                                                     [l[2] for l in kept]))
+    ux0 = min(l[0][0] for l in kept) + wx0
+    uy0 = min(l[0][1] for l in kept) + wy0
+    ux1 = max(l[0][2] for l in kept) + wx0
+    uy1 = max(l[0][3] for l in kept) + wy0
+    crop = page.crop(_clamp((ux0 - _TIGHT_PAD, uy0 - _TIGHT_PAD,
+                             ux1 + _TIGHT_PAD, uy1 + _TIGHT_PAD), w, h))
+    return read_best_rotation(counting, crop).text
+
+
+def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline"):
     """({pos: SecondRead}, status) for every scored row (characteristics with a
     target_region; tray rows are never scored). status 'scale_mismatch' when the
     page no longer renders at the dump's scale, 'page_mismatch' when it renders
     at the right scale but a different page rect (both read nothing), else 'ok'.
-    A shared pos reads its LAST row, like the scorer's pred_by_pos."""
+    A shared pos reads its LAST row, like the scorer's pred_by_pos.
+
+    `variant` (arm A2): `pipeline` is arm A's read, the crop extract.py read;
+    `tight`, `twopass` and `lineselect` read VLM rows like the scan tool (the
+    registration's "Arm A2"). CV rows keep arm A's inner-box read in every
+    variant: their box is already tight."""
+    if variant not in VARIANTS:
+        raise ValueError("unknown second-read variant")
     scale = dump.result.render_scale or dump.scale
     with tempfile.TemporaryDirectory() as tmp:
         render = render_page(pdf_path, dpi=scale * 72.0, out_dir=Path(tmp))
@@ -306,11 +381,19 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
         # Boxed callouts (CV detections; VLM ones never carry a subtype) were read
         # on the frame-stripped inner box with no pad, and gdt frames upright only.
         cv = c.subtype in _CV_SUBTYPES
+        before = counting.errors
+        if not cv and variant != "pipeline":
+            t0 = time.perf_counter()
+            text = _read_variant(variant, counting, page, box,
+                                 render.width, render.height, env)
+            out[c.pos] = SecondRead(text=text or "", seconds=time.perf_counter() - t0,
+                                    error=counting.errors > before,
+                                    duplicates=dups.get(c.pos, 0))
+            continue
         read_box = cv_read_box(box) if cv else box
         crop = _prep_crop(page, read_box, render.width, render.height,
                           pad=0 if cv else crop_pad_for(read_box[3] - read_box[1], env=env),
                           min_h=min_h, max_upscale=max_upscale)
-        before = counting.errors
         t0 = time.perf_counter()
         if c.subtype == "gdt":
             text, _ = _safe_read(counting.read_region, crop)
