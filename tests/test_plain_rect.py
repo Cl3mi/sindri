@@ -102,10 +102,33 @@ def test_export_share_drops_boxed_rows_and_renumbers(tmp_path):
     doc.close()
     boxed = Characteristic(pos=1, target_region=(30 * scale, 30 * scale, 80 * scale, 50 * scale))
     plain = Characteristic(pos=2, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
-    kept, dropped = export_share.refresh_rows([boxed, plain], pdf, scale)
+    kept, dropped = export_share.refresh_rows([boxed, plain], pdf, scale, drop_boxed=True)
     assert dropped == 1
     assert [c.target_region for c in kept] == [plain.target_region]
     assert kept[0].pos == 1 and kept[0].balloon_xy is not None
+
+
+def test_export_follows_the_pipelines_filter_setting_by_default(tmp_path, monkeypatch):
+    """The export re-applies the plain-rectangle drop to stored rows. Since r6
+    the pipeline does NOT drop them by default (docs/plans/2026-12-01-d1-result.md),
+    and an export that still did would hand the client fewer balloons than the
+    run it was made from. Unset -> keep; SINDRI_DROP_PLAIN_RECTS=1 -> drop."""
+    import export_share
+    scale = 300 / 72.0
+    pdf = tmp_path / "d.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.draw_rect(fitz.Rect(30, 30, 80, 50), color=(0, 0, 0), width=1.5)   # sharp box
+    page.insert_text((38, 45), "101", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+
+    def boxed():
+        return Characteristic(pos=1, target_region=(30 * scale, 30 * scale, 80 * scale, 50 * scale))
+    monkeypatch.delenv("SINDRI_DROP_PLAIN_RECTS", raising=False)
+    assert export_share.refresh_rows([boxed()], pdf, scale)[1] == 0
+    monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "1")
+    assert export_share.refresh_rows([boxed()], pdf, scale)[1] == 1
 
 
 def test_export_share_refreshes_suggestions_like_the_pipeline(tmp_path):
@@ -129,7 +152,7 @@ def test_export_share_refreshes_suggestions_like_the_pipeline(tmp_path):
     plain_s = Characteristic(pos=0, suggested=True, balloon_xy=(1, 1),
                              target_region=(148 * scale, 148 * scale, 175 * scale, 162 * scale))
     kept, sugg, dropped = export_share.refresh_result(
-        [plain], pdf, scale, suggestions=[boxed_s, plain_s])
+        [plain], pdf, scale, suggestions=[boxed_s, plain_s], drop_boxed=True)
     assert dropped == 1
     assert [c.target_region for c in kept] == [plain.target_region]
     assert [c.target_region for c in sugg] == [plain_s.target_region]
@@ -185,7 +208,7 @@ def test_refresh_result_detects_views_from_the_rows_that_survive_the_boxed_drop(
         seen["anchors"] = list(anchors)
         return real(image, title_box, anchors, sc)
     monkeypatch.setattr(views_mod, "detect_views", spy)
-    export_share.refresh_result([boxed, plain], pdf, scale)
+    export_share.refresh_result([boxed, plain], pdf, scale, drop_boxed=True)
     assert len(seen["anchors"]) == 1
 
 

@@ -20,11 +20,12 @@ controls are searched, dev first):
 
     python export_share.py --ids <part-number> <feedback-drawing-1> --out ~/client-share
 
-Every export re-applies the plain-rectangle filter to the stored rows (boxed note
-numbers / datum letters / basic dimensions are dropped, rounded boxes and GD&T
-frames kept), renumbers, and re-places every balloon in blank space on the page --
-so dumps taken before those existed come out as a fresh run would. --keep-boxed
-turns the filter off (balloons are still re-placed).
+Every export renumbers and re-places every balloon in blank space on the page, so
+dumps taken before those existed come out as a fresh run would. It does NOT
+re-read, re-parse or re-apply the review policy: values are as the dump has them.
+The plain-rectangle filter follows the pipeline's switch -- OFF by default since
+r6 (docs/plans/2026-12-01-d1-result.md); SINDRI_DROP_PLAIN_RECTS=1 drops boxed
+note numbers / datum letters / basic dimensions again. --keep-boxed forces it off.
 
 --run is a run directory name under <root>/runs, or a path. Hashes are the ids
 `runner summary` prints; they resolve here against the dumps, so no real part
@@ -83,7 +84,7 @@ def check_out_dir(out, root) -> None:
             raise ValueError(f"--out {out} is inside the git tree at {p}")
 
 
-def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
+def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
                    f1_views_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
@@ -103,7 +104,14 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
     `views_method` and `title_box` the rows were numbered with, so a bundle can
     store what the review UI must renumber by. `f1_views_out`, a dict, gets the
     views the F1 detection (no grid barriers, no satellite folding) finds on the
-    same page and rows, so numbering_check can say where F1.2 changed them."""
+    same page and rows, so numbering_check can say where F1.2 changed them.
+
+    `drop_boxed` None follows the pipeline's own switch
+    (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
+    dropped what the run kept would hand the client fewer balloons than the run."""
+    if drop_boxed is None:
+        from app.pipeline.extract import drop_plain_rectangles_enabled
+        drop_boxed = drop_plain_rectangles_enabled()
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
         # The float dpi, not a rounded one: a clamped dump's scale is not an
@@ -151,7 +159,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = True,
     return kept, kept_s, len(rows) + len(suggestions) - len(kept) - len(kept_s)
 
 
-def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = True):
+def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
     client-share export writes (it never exports suggestions)."""
     kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed)
@@ -164,7 +172,8 @@ def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
     res = dump.result
     rows = [c for c in res.characteristics if not c.suggested]
     scale = res.render_scale or dump.scale
-    rows, _ = refresh_rows(rows, pdf_path, scale, drop_boxed=not keep_boxed)
+    rows, _ = refresh_rows(rows, pdf_path, scale,
+                           drop_boxed=False if keep_boxed else None)
     stem = dump.doc_id
     xlsx = out_dir / f"{stem}.xlsx"
     pdf = out_dir / f"{stem}_ballooned.pdf"
@@ -223,7 +232,8 @@ def main(argv=None) -> int:
                     help="run dir name under <root>/runs, or a path; repeat to search "
                          f"several (default for --ids/--hashes: {', '.join(DEFAULT_RUNS)})")
     ap.add_argument("--keep-boxed", action="store_true",
-                    help="do not drop rows inside plain rectangles")
+                    help="never drop rows inside plain rectangles (the default "
+                         "unless SINDRI_DROP_PLAIN_RECTS=1)")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)

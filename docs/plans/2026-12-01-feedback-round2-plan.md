@@ -36,6 +36,12 @@ recomputed. So:
    - **checklist:** the operator's per-drawing missing counts (`feedback/ROUND2.md`).
 3. **B3 — table and duplicate drops** (CPU pricing on stored dumps, registered, B1-style keep rule). It applies to the new D1 dumps too.
 4. **F1.3 — numbering** (geometry-based parts, membership assignment stored per row, outline layers). Re-render from stored dumps.
+   - **Operator, 2026-12-03, on the 11-drawing re-balloon (`reballoon-2026-12`):** the
+     spirals are fine, but some are too TIGHT: the loop closes so that the LAST balloon
+     of a part sits right next to the FIRST ones, which reads as a jump back to the
+     start. Wanted: a wider spiral, so the end lands away from the beginning. A
+     candidate metric: the distance from the last balloon of a view to its first k
+     balloons, against the view's size.
 5. **F3 — order-preserving placement.** Re-render.
 
 Steps 3-5 are measured on whatever dumps are newest. After D1's run that means the `r6-*` dumps, so the operator's next visual check sees the new detections numbered and placed by the new rules together.

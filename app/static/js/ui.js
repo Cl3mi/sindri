@@ -54,10 +54,40 @@ export function initModal() {
   const close = () => { backdrop.dataset.open = 'false'; };
   document.getElementById('modal-close').addEventListener('click', close);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  // The Escape that closes the modal is consumed: this listener runs before
+  // viewer.js's, which would otherwise see the modal already closed and also
+  // clear the selection, losing the reviewer's place in the loop. With the
+  // modal closed Escape is untouched.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isHelpOpen()) { e.stopImmediatePropagation(); close(); }
+  });
 }
 export function openHelp()  { document.getElementById('modal-backdrop').dataset.open = 'true'; }
 export function isHelpOpen() { return document.getElementById('modal-backdrop').dataset.open === 'true'; }
+
+// True only while a drawing is open FOR REVIEW. Leaving a drawing (work list,
+// staging, extracting overlay) does not clear state.rows/selectedId, so the
+// window-level key handlers would otherwise act on a drawing nobody can see.
+// main.js's setReviewBarVisible is the app's own signal for this: it shows
+// #review-bar-nav only after loadForReview succeeded, in campaign-only mode
+// too (no campaign code path hides the bar), and showScreen hides it for
+// every non-doc route.
+export function reviewScreenActive() {
+  const bar = document.getElementById('review-bar-nav');
+  return !!bar && !bar.hidden;
+}
+
+// The ONE gate for every key that acts on rows or the drawing: a drawing is
+// open for review AND no overlay owns the keyboard (help modal, Ctrl+K jump
+// palette, region-removal preview card). Overlays close themselves on Escape,
+// so they never depend on the gated handlers; without this gate Delete behind
+// the help modal removed a balloon the reviewer could not see being removed.
+export function reviewKeysBlocked() {
+  if (!reviewScreenActive() || isHelpOpen()) return true;
+  const jump = document.getElementById('jump-backdrop');
+  if (jump && !jump.hidden) return true;
+  return !!document.querySelector('.region-card');
+}
 
 // ===== Splitter =======================================================
 export function initSplitter() {

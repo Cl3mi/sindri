@@ -14,11 +14,13 @@
 import {
   state, on, emit, clearSelection, showAnchorFor,
   apply, opAddRow, opDeleteRow, opMoveRow, opMoveTarget, opDeleteRegion, reasonIO,
+  isVisibleRow,
 } from './state.js';
+import { navList, nextAfter, keyAction } from './reviewloop.js';
 import { readRegion } from './api.js';
 import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
 import { openReason, settleReasonPrompt } from './reasons.js';
-import { toast } from './ui.js';
+import { toast, reviewKeysBlocked } from './ui.js';
 import { scanEvent } from './scanlog.js';
 import { leaderSegment, leadersToDraw } from './leader.js';
 import { markerTitle } from './marker.js';
@@ -398,7 +400,13 @@ function bindMouse() {
       const m = del.closest('.marker');
       const id = m?.dataset.id;
       // Applied at once; the card stays for a late pick (reasons.js).
-      if (id) openReason('delete', (reason) => opDeleteRow(id, reason), del, reasonIO).commit();
+      // Read-only: apply refuses the delete, so the selection must not move.
+      if (id && !state.readOnly) {
+        // Same landing as the Delete key (review loop).
+        const before = navList(state.rows, isVisibleRow);
+        openReason('delete', (reason) => opDeleteRow(id, reason), del, reasonIO).commit();
+        selectAndCenter(nextAfter(before, id));
+      }
       e.stopPropagation();
       return;
     }
@@ -414,6 +422,10 @@ function bindMouse() {
 
 function bindKeys() {
   window.addEventListener('keydown', (e) => {
+    if (typeof e.key !== 'string') return;
+    // Not on a hidden drawing, not behind an overlay: Delete/nudge/mode keys
+    // would edit it unseen. Escape closes overlays itself, not through here.
+    if (reviewKeysBlocked()) return;
     if (isEditingText(e.target)) return;
     if (e.key === ' ' && !spaceDown) {
       spaceDown = true; viewport.classList.add('space-down');
@@ -434,19 +446,30 @@ function bindKeys() {
     if (e.key === 'Escape' && regionMode && !regionPreview) { setMode(null); }
     if (e.key === 'Escape' && state.selectedId) { clearSelection(); }
     if (e.key === 'Delete' || e.key === 'Backspace') {
+      // A read-only tab journals nothing: no card, no selection move.
+      if (state.readOnly) return;
       if (state.selectedId) {
         // Captured now: the selection can move while the prompt is open.
         const id = state.selectedId;
+        // The list BEFORE the delete decides where to land (review loop).
+        const before = navList(state.rows, isVisibleRow);
         // Anchored on the balloon being deleted, so the prompt sits next to
         // what it asks about rather than in a corner of the window.
         const marker = markerLayer.querySelector(`.marker[data-id="${cssEsc(id)}"]`);
         openReason('delete', (reason) => opDeleteRow(id, reason), marker, reasonIO).commit();
+        // The delete is journaled at commit; a digit then labels it through
+        // the open card (selection is not an op, so the card stays open).
+        selectAndCenter(nextAfter(before, id));
         e.preventDefault();
       }
     }
-    // nudge selected
-    if (state.selectedId && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+    // nudge selected: Alt+arrows (Shift = x10). Plain arrows step through the
+    // values now (review loop, shortcuts.js).
+    if (keyAction(e) === 'nudge') {
+      // Always swallowed: Alt+←/→ is browser Back/Forward, and with nothing
+      // selected it would leave the drawing.
       e.preventDefault();
+      if (!state.selectedId) return;
       const step = (e.shiftKey ? 10 : 1) / zoom;     // step in plan pixels
       const row = state.rows.find((r) => r.id === state.selectedId);
       if (!row || !row.balloon_xy) return;
@@ -772,4 +795,17 @@ export function flashAndCenter(id) {
     void m.offsetWidth;                  // restart animation
     m.classList.add('flash');
   }
+}
+
+// Select a value the way a balloon click does, scroll its table row into view
+// and centre the drawing on it (review loop). null clears the selection.
+export function selectAndCenter(id) {
+  if (!id) { clearSelection(); return; }
+  state.selectedId = id;
+  state.anchorId = id;
+  emit('select', id);
+  emit('change');
+  const tr = document.querySelector(`tr[data-id="${cssEsc(id)}"]`);
+  tr?.scrollIntoView({ block: 'nearest' });
+  flashAndCenter(id);
 }
