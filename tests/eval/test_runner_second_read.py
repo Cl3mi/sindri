@@ -50,8 +50,14 @@ def _score(tmp_path, run, gold_dir, *extra):
                         *extra])
 
 
-def test_second_read_check_writes_a_counts_only_digest(tmp_path, monkeypatch):
+@pytest.fixture(autouse=True)
+def _no_ambient_backend(monkeypatch):
+    """The reader is chosen by OCR_BACKEND; a developer's shell must not decide
+    which backend these tests exercise."""
     monkeypatch.delenv("OCR_BACKEND", raising=False)
+
+
+def test_second_read_check_writes_a_counts_only_digest(tmp_path, monkeypatch):
     run, gold_dir, pdfs = _inputs(tmp_path)
     out = tmp_path / "sr.json"
     assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
@@ -68,7 +74,6 @@ def test_second_read_check_writes_a_counts_only_digest(tmp_path, monkeypatch):
 
 
 def test_the_report_is_unchanged_by_the_check(tmp_path, monkeypatch):
-    monkeypatch.delenv("OCR_BACKEND", raising=False)
     run, gold_dir, pdfs = _inputs(tmp_path)
     assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs)) == 0
     plain = (tmp_path / "r.report.json").read_bytes()
@@ -85,12 +90,53 @@ def test_second_read_check_needs_pdfs(tmp_path, capsys):
     assert not (tmp_path / "r.report.json").exists()    # refused before scoring
 
 
+_SWAPPED = "not the one OCR_BACKEND names"
+
+
+def _refused(tmp_path, capsys, monkeypatch, env=None, backend=None,
+             hide_normalizer=False):
+    import sys
+    import app.pipeline.ocr as ocr
+    if env is not None:
+        monkeypatch.setenv("OCR_BACKEND", env)
+    if backend is not None:
+        monkeypatch.setattr(ocr, "get_backend", lambda: backend())
+    if hide_normalizer:
+        monkeypatch.setitem(sys.modules, "app.pipeline.scan_text", None)
+    run, gold_dir, pdfs = _inputs(tmp_path)
+    out = tmp_path / "sr.json"
+    rc = _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
+                "--second-read-check", "--second-read-out", str(out))
+    # Refused up front: no client data loaded, no report written, no digest.
+    assert rc == 1
+    assert not out.exists() and not (tmp_path / "r.report.json").exists()
+    return capsys.readouterr().err
+
+
 def test_a_backend_fallback_is_refused(tmp_path, monkeypatch, capsys):
     import app.pipeline.ocr as ocr
     monkeypatch.setattr(ocr, "get_vlm_fallback_reason", lambda: "no GPU")
-    run, gold_dir, pdfs = _inputs(tmp_path)
-    out = tmp_path / "sr.json"
-    assert _score(tmp_path, run, gold_dir, "--pdfs", str(pdfs),
-                  "--second-read-check", "--second-read-out", str(out)) == 1
-    assert "fell back" in capsys.readouterr().err
-    assert not out.exists()
+    assert _SWAPPED in _refused(tmp_path, capsys, monkeypatch)
+
+
+def test_a_silently_swapped_backend_is_refused(tmp_path, monkeypatch, capsys):
+    """OCR_BACKEND=paddle in a checkout without the Paddle backend yields
+    Tesseract with NO fallback reason; only the class check catches it."""
+    from app.pipeline.ocr import TesseractBackend
+    assert _SWAPPED in _refused(tmp_path, capsys, monkeypatch, env="paddle",
+                                backend=TesseractBackend)
+
+
+def test_a_mistyped_backend_name_is_refused(tmp_path, monkeypatch, capsys):
+    assert _SWAPPED in _refused(tmp_path, capsys, monkeypatch, env="padle")
+
+
+def test_paddle_without_the_scan_normaliser_is_refused(tmp_path, monkeypatch, capsys):
+    """Un-normalised Paddle text would be parsed as if normalised: a silent
+    identity fallback is only acceptable for the backends that never needed it."""
+    class PaddleBackend:
+        def read_region(self, image):
+            raise AssertionError("must be refused before any read")
+    err = _refused(tmp_path, capsys, monkeypatch, env="paddle",
+                   backend=PaddleBackend, hide_normalizer=True)
+    assert "--second-read-check" in err and "normaliser" in err

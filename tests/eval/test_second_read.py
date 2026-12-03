@@ -250,7 +250,10 @@ def test_a_duplicate_pos_resolves_first_wins_like_read_rows():
     row it never read."""
     first = _row(1, 100, 100, "21", "21", False)
     second = _row(1, 900, 900, "99", "99", False)
-    # score_doc pairs by position, so the first row is the one that matches gold.
+    # The score is built from a ONE-row dump on purpose: score_doc's pairs name
+    # rows by pos, and with two rows sharing a pos it is unspecified which one
+    # the matcher paired. The report then gets the TWO-row dump, which is the
+    # shape read_rows saw, so only the report's pos index can pick the row.
     score, _ = _case([first], [((100, 100), "21")], {})
     dump = PredictionDump(doc_id="D", config=RunConfig(model_id="stub", dpi=300),
                           scale=SCALE, page_rect=RECT,

@@ -25,6 +25,9 @@ def roots(tmp_path, monkeypatch):
     f = tmp_path / "roots.txt"
     f.write_text(str(root) + "\n")
     monkeypatch.setenv("SINDRI_PROTECTED_PATHS", str(f))
+    # The second-read probe resolves a reader from OCR_BACKEND (Tesseract when
+    # unset); a developer's shell must not change which one it gets.
+    monkeypatch.delenv("OCR_BACKEND", raising=False)
     return root
 
 

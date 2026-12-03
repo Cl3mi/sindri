@@ -96,7 +96,10 @@ cheap answer.
   gate:n_phantoms`; each of `gate:scale_mismatch`, `gate:page_mismatch`,
   `gate:no_drawing`, `gate:not_read`, `gate:paddle_error`, `gate:degenerate`,
   `gate:duplicate_pos` equals 0; `use3:base_reconciles` is true; `backend` ==
-  "PaddleBackend" (no fallback); `rasteriser` is recorded (non-empty).
+  "PaddleBackend" (no fallback); `rasteriser` is recorded (non-empty);
+  `normalizer` == "scan_text.normalize_scan_text" (added 2026-12-03, review,
+  before any measurement: the runner also refuses to start with Paddle and no
+  importable normaliser, so an identity fallback cannot reach a digest).
 * Comparison against gold uses the scorer's own field comparisons (nominal, both
   tolerances, char_type); "right" = all four equal.
 * Outputs: counts only, per split, by the control's taxonomy bucket

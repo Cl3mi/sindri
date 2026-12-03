@@ -707,6 +707,42 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("assignment", "greedy"), ("reconcile_frames", "none"), ("dpi", 300))
 
 
+# The reader class each OCR_BACKEND value must yield. get_backend() falls back
+# to Tesseract on a load failure (reported) AND for any name it does not know,
+# or a checkout without that backend (not reported), so the class is checked
+# against what was asked for, not only the fallback flag.
+_OCR_BACKEND_CLASSES = {"tesseract": "TesseractBackend", "paddle": "PaddleBackend",
+                        "vlm": "VLMBackend", "vllm": "VLLMBackend",
+                        "hybrid": "HybridBackend"}
+
+
+def _resolve_second_reader():
+    """(reader, normalize, normalizer_name) for --second-read-check, or None
+    after printing a fixed refusal. Measuring a swapped reader, or Paddle text
+    that was never normalised, under arm A's name would be a silent lie."""
+    import os
+    from app.pipeline.ocr import get_backend, get_vlm_fallback_reason
+    choice = os.getenv("OCR_BACKEND", "tesseract").lower()
+    reader = get_backend()
+    if (get_vlm_fallback_reason()
+            or _OCR_BACKEND_CLASSES.get(choice) != type(reader).__name__):
+        print("ERROR: the OCR backend in use is not the one OCR_BACKEND names; "
+              "refusing to measure it as the requested one.", file=sys.stderr)
+        return None
+    try:
+        from app.pipeline.scan_text import normalize_scan_text as normalize
+        return reader, normalize, "scan_text.normalize_scan_text"
+    except ImportError:
+        if choice == "paddle":
+            print("ERROR: --second-read-check with OCR_BACKEND=paddle needs the "
+                  "scan normaliser (app.pipeline.scan_text), which cannot be "
+                  "imported; refusing to read un-normalised text.",
+                  file=sys.stderr)
+            return None
+        # Recorded, not hidden: a digest read later says which text it parsed.
+        return reader, (lambda t: t), "identity"
+
+
 def _write_checked(target: Path, text: str, mode: int) -> None:
     """Write a checker-approved file target through THE atomic writer
     (outputs.write_atomic: partial, fsync, rename; a link at the partial
@@ -979,6 +1015,13 @@ def _cmd_score(args):
         print("ERROR: --second-read-check needs --pdfs: it re-reads the drawings.",
               file=sys.stderr)
         return 1
+    second_reader = None
+    if getattr(args, "second_read_check", False):
+        # Resolved and vetted BEFORE gold, dumps or the report are touched: a
+        # refused run loads no client data and leaves no report behind.
+        second_reader = _resolve_second_reader()
+        if second_reader is None:
+            return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
         # Checked BEFORE scoring: a bad path fails in seconds, and a refusal
@@ -1237,20 +1280,8 @@ def _cmd_score(args):
         from app.eval.second_read import (rasteriser_version, read_rows,
                                           second_read_report)
         from app.pipeline import conventions as conv
-        from app.pipeline.ocr import get_backend, get_vlm_fallback_reason
-        reader = get_backend()
-        if get_vlm_fallback_reason():
-            # A Paddle that failed to load silently becomes Tesseract; measuring
-            # that under arm A's name would report Tesseract as Paddle.
-            print("ERROR: the OCR backend fell back to another reader; refusing "
-                  "to measure it as the requested one.", file=sys.stderr)
-            return 1
-        try:
-            from app.pipeline.scan_text import normalize_scan_text as normalize
-            norm_name = "scan_text.normalize_scan_text"
-        except ImportError:
-            # Recorded, not hidden: a digest read later says which text it parsed.
-            normalize, norm_name = (lambda t: t), "identity"
+        reader, normalize, norm_name = second_reader
+        # reader/normalize/norm_name were resolved and checked up front.
         drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
         reads, statuses = {}, {}
         for d in doc_ids:

@@ -571,6 +571,12 @@ Dispatch after the class-check block:
 
 ### Task 4: Operator script and full suite
 
+> **Precondition (2026-12-03, review):** arm A can only run once
+> `app/pipeline/ocr/paddle_backend.py` and `app/pipeline/scan_text.py` (another
+> session's work) are committed and merged into this branch's base. Without them
+> `OCR_BACKEND=paddle` is refused by the runner (backend swap / missing
+> normaliser), by design.
+
 **Files:**
 - Create: `feedback/paddle/second_read.sh` (git-ignored folder; NOT committed)
 
