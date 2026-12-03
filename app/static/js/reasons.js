@@ -124,6 +124,29 @@ export function settleReasonPrompt() {
 export function openReason(kind, makeOp, anchorEl, io) {
   if (current) current();
   const session = createReasonSession(kind, makeOp, io);
+  showCard(session, kind, anchorEl, io);
+  return session;
+}
+
+// Only an applied edit still waiting for its reason can take one late: the
+// pick swaps the still-top op (createReasonSession.pick), so a picked, ended
+// or still-typed session has nothing to attach to.
+export const canReopen = (session) => !!session && session.phase === 'applied' && session.picked === undefined;
+
+// Bring the card back for a session whose card was hidden (the row's "why?"
+// button, operator feedback 2026-12-03). False when there is nothing to
+// reopen; the card already showing for this session is left alone.
+export function reopenReason(session, anchorEl, io) {
+  if (!canReopen(session)) return false;
+  if (current && currentSession === session) return true;
+  if (current) current();
+  showCard(session, session.kind, anchorEl, io);
+  return true;
+}
+
+let currentSession = null;
+
+function showCard(session, kind, anchorEl, io) {
   const entries = REASON_LABELS[kind];
   const el = document.createElement('div');
   el.className = 'reason-popover';
@@ -192,15 +215,15 @@ export function openReason(kind, makeOp, anchorEl, io) {
     window.removeEventListener('pagehide', settle);
     offOp?.();
     el.remove();
-    if (current === settle) current = null;
+    if (current === settle) { current = null; currentSession = null; }
   }
   session.onChange((s) => {
     chipEls.forEach((b, i) => b.classList.toggle('picked', entries[i][0] === s.picked));
     if (s.phase === 'done') hide();
   });
   current = settle;
+  currentSession = session;
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('hashchange', settle);
   window.addEventListener('pagehide', settle);
-  return session;
 }

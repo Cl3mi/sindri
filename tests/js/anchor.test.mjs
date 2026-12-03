@@ -60,3 +60,32 @@ test('a sub-MIN_SIDE box is not inflated on an axis the drag left alone', () => 
   const c = dragBox(thin, 'se', 0, -100);
   assert.ok(c[1] < c[3], String(c));
 });
+
+const { grabsAnchor } = await import('../../app/static/js/anchor.js');
+
+const ROW = { id: 'a', target_region: [0, 0, 10, 10], suggested: false };
+const HIT = { handle: 'body', row: ROW, shown: true, readOnly: false, button: 0, onMarker: false };
+
+test('a press on the selected row\'s anchor box or corner grabs it', () => {
+  assert.equal(grabsAnchor(HIT), true);
+  assert.equal(grabsAnchor({ ...HIT, handle: 'nw' }), true);
+});
+
+test('with the Add tool armed, grabbing the handles still wins over a new box', () => {
+  // viewer.js asks this BEFORE the add rubber band: the cursor already shows
+  // a resize on the handle, and drawing a second box instead was the bug
+  // reported 2026-12-03. A press anywhere else still draws, because this is
+  // only true on the handles themselves.
+  assert.equal(grabsAnchor({ ...HIT }), true);
+  assert.equal(grabsAnchor({ ...HIT, handle: null }), false);
+});
+
+test('nothing is grabbed on a marker, a non-primary button, read-only, a suggestion or no box', () => {
+  assert.equal(grabsAnchor({ ...HIT, onMarker: true }), false);
+  assert.equal(grabsAnchor({ ...HIT, button: 1 }), false);
+  assert.equal(grabsAnchor({ ...HIT, readOnly: true }), false);
+  assert.equal(grabsAnchor({ ...HIT, shown: false }), false);
+  assert.equal(grabsAnchor({ ...HIT, row: { ...ROW, suggested: true } }), false);
+  assert.equal(grabsAnchor({ ...HIT, row: { ...ROW, target_region: null } }), false);
+  assert.equal(grabsAnchor({ ...HIT, row: undefined }), false);
+});

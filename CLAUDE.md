@@ -483,6 +483,21 @@ AND no help modal, Ctrl+K palette or region-removal card), and undo/redo on
 `reviewScreenActive()`: leaving a drawing does NOT clear `state.rows` or the undo stack, and
 before the gate Enter / Ctrl+Z on the work list journaled on the hidden drawing
 (`tests/browser/test_review_loop.py` pins both).
+**Manual balloon order (2026-12-03):** the `#` cell is typeable and a row's grip drags it;
+both journal `set_order {id, after}` ("directly after `after`, null = first", relative so a later
+add/delete cannot change an earlier move). `state.orderMoves` is applied by `renumber()` on top of
+the spiral (`reorder.js`, pure, node-tested); replay accepts it as a no-op because `pos` is derived
+and never compared, so the sealed rows' numbers (the client's) are what exports render. Also that
+day: Tab/Shift+Tab step cells (`stepCell`), the characteristic menu shows GD&T symbols
+(`CHAR_SYMBOLS`, display only), a handle press beats the Add tool (`grabsAnchor`), and a row's "?"
+button reopens the reason card while its edit is still unexplained and top of the undo stack.
+**Scan tool (2026-12-03):** `app/pipeline/scan_text.py` adapts a manual scan's OCR text AROUND the measured
+`parse_value` (glyph look-alikes, the GD&T hint, counts, MIN/MAX) instead of changing it; a count or MIN/MAX
+word rides in the NOMINAL as printed ("R6 (2x)", "18 MIN", operator decision, the export has no column for
+it) while the tolerance columns keep the client's MIN/MAX rule. `raw_text` keeps the reader's untouched text,
+shown in the table's Read column, whose click copies it into the nominal. `OCR_BACKEND=paddle` is an opt-in
+experiment (`requirements-paddle.txt`, `paddle_check.py`); it needs `enable_mkldnn=False` or Paddle 3.3's
+oneDNN path raises on every read, which `rotation_read` hides as an empty read. Auto-detected rows are unchanged.
 **Journal events added after C1** (`docs/plans/2026-10-28-review-ux-and-scan-logging-plan.md`):
 `flag` (Move to Review: a persistent manual flag, `needs_review` + reason `manual`,
 blocks Approve; Move to OK is the existing `accept`), the delete reason

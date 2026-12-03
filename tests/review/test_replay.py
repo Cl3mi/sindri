@@ -135,3 +135,11 @@ def test_delete_region_removes_exactly_its_ids_balloons_and_suggestions():
         ev(2, "delete_region", box=[0, 0, 9, 9], ids=["b"], reason="excluded_table"),
     ])
     assert set(out) == {"keep"}
+
+
+def test_set_order_changes_no_row_field():
+    """`pos` is derived and never compared (replay.mismatches), so a manual
+    reorder leaves nothing for replay to reproduce -- but it must replay
+    without raising, or a healthy session would fail to seal."""
+    events = [{"seq": 1, "type": "set_order", "id": "r1", "after": None}]
+    assert replay([_row()], events) == replay([_row()], [])

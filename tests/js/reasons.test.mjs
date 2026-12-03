@@ -218,3 +218,23 @@ test('region reasons mirror journal.py and never mix with delete reasons', () =>
   assert.ok([...REGION_REASONS].every((k) => !DELETE_REASONS.has(k)));
   assert.ok(REASON_LABELS.delete.every(([k]) => !REGION_REASONS.has(k)));
 });
+
+const { canReopen } = await import('../../app/static/js/reasons.js');
+
+test('canReopen: only an applied edit that is still waiting for a reason', () => {
+  // The row's "why?" button (operator feedback 2026-12-03: the card came and
+  // went with no way back). It may only reopen a session whose op is applied
+  // and unexplained; a picked, ended or still-being-typed one has nothing to
+  // attach a late reason to.
+  const { io, makeOp } = rig();
+  const s = createReasonSession('edit', makeOp, io);
+  assert.equal(canReopen(s), false);            // still editing
+  s.commit();
+  assert.equal(canReopen(s), true);             // applied, no reason yet
+  s.end();
+  assert.equal(canReopen(s), false);            // something else happened since
+  const t = createReasonSession('edit', makeOp, io);
+  t.pick('misread_digit'); t.commit();
+  assert.equal(canReopen(t), false);            // already explained
+  assert.equal(canReopen(null), false);
+});

@@ -39,3 +39,14 @@ export function settleBox(box) {
   if (!(b[0] < b[2] && b[1] < b[3])) return null;
   return b;
 }
+
+// Does this press start dragging the selected row's anchor box? Asked by
+// viewer.js BEFORE the Add tool's rubber band: with Add armed the band used to
+// take the press first, so pulling a handle (whose cursor already shows a
+// resize) drew a second box instead (operator feedback 2026-12-03). A press
+// that is not on the handles still falls through to Add. `shown` is "the
+// handles are on screen for the selected row"; a marker on top drags itself.
+export function grabsAnchor({ handle, row, shown, readOnly, button, onMarker }) {
+  return !!handle && button === 0 && !onMarker && !!shown && !readOnly
+    && !!row && !!row.target_region && !row.suggested;
+}

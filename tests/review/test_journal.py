@@ -18,7 +18,7 @@ def test_vocabulary_is_exactly_the_known_operations():
     assert EVENT_TYPES == {
         "add_row", "delete_row", "move_row", "edit_cell",
         "accept", "unaccept", "confirm_suggestions", "retract",
-        "move_target", "set_note", "flag", "scan_read", "delete_region"}
+        "move_target", "set_note", "flag", "scan_read", "delete_region", "set_order"}
 
 
 @pytest.mark.parametrize("bad", [
@@ -290,3 +290,15 @@ def test_a_region_delete_without_a_reason_key_is_refused():
 def test_a_region_reason_on_a_single_delete_is_refused():
     with pytest.raises(JournalError):
         validate_event({"seq": 1, "type": "delete_row", "id": "a", "reason": "other_article"})
+
+
+def test_set_order_needs_a_string_id_and_a_string_or_null_anchor():
+    """Manual balloon order: "put `id` directly after `after`" (null = first).
+    A refused event fails the whole flush, so a malformed one must be caught
+    here, at append, rather than stalling the reviewer's journal."""
+    validate_event(ev(1, "set_order", id="r1", after="r2"))
+    validate_event(ev(1, "set_order", id="r1", after=None))
+    for bad in ({"id": "r1"}, {"id": "r1", "after": 3}, {"id": 7, "after": None},
+                {"after": "r2"}, {"id": "r1", "after": True}):
+        with pytest.raises(JournalError):
+            validate_event(ev(1, "set_order", **bad))

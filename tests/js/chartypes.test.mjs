@@ -40,3 +40,19 @@ test('arrow keys walk the list, wrap around, and -1 means "nothing highlighted"'
   assert.equal(moveHighlight(0, -1, 3), 2);
   assert.equal(moveHighlight(-1, +1, 0), -1);   // empty list: nothing to highlight
 });
+
+const { CHAR_SYMBOLS, symbolFor } = await import('../../app/static/js/chartypes.js');
+
+test('every offered characteristic has a symbol, and only those', () => {
+  // The symbol is a reading aid in the dropdown (operator feedback 2026-12-03).
+  // A type without one would render as a bare word and look like a free-text
+  // entry; a symbol for a type the menu never offers is dead data.
+  assert.deepEqual(Object.keys(CHAR_SYMBOLS).sort(), [...CHAR_TYPES].sort());
+  for (const t of CHAR_TYPES) assert.ok(CHAR_SYMBOLS[t].length > 0, t);
+});
+
+test('symbolFor is empty for free text, never undefined', () => {
+  assert.equal(symbolFor('Diameter'), '⌀');
+  assert.equal(symbolFor('Rundlauf'), '');
+  assert.equal(symbolFor(undefined), '');
+});

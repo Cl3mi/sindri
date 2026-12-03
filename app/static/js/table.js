@@ -3,12 +3,15 @@
 
 import {
   state, on, emit,
-  apply, reasonIO, opEditCell, opBulkReview, opFlagRows, opConfirmSuggestions, isVisibleRow, counts, progress,
+  apply, reasonIO, opEditCell, opSetOrder, opBulkReview, opFlagRows, opConfirmSuggestions, isVisibleRow, counts, progress,
 } from './state.js';
-import { flashAndCenter } from './viewer.js';
-import { openReason } from './reasons.js';
+import { flashAndCenter, selectAndCenter } from './viewer.js';
+import { openReason, reopenReason, canReopen } from './reasons.js';
 import { attachTypeMenu } from './typemenu.js';
 import { moveTargets, targetIds, rowAction } from './moverows.js';
+import { stepCell, rowClickAction } from './reviewloop.js';
+import { moveFor, dropMove } from './reorder.js';
+import { rawRead, takeover } from './rawread.js';
 
 const COLS = ['char_type', 'nominal', 'upper_tol', 'lower_tol'];
 const NUMERIC = new Set(['nominal', 'upper_tol', 'lower_tol']);
@@ -233,6 +236,9 @@ function startEdit(id, field, value, td) {
   entry.session = openReason('edit', (reason) => opEditCell(id, field, entry.value, reason),
                              td, reasonIO);
   editReason = entry;
+  // The row's "why?" button exists only while a reason can still be attached,
+  // so it must come and go with the session, not only with the next edit.
+  entry.session.onChange(() => { if (editReason === entry) renderRows(); });
   return entry;
 }
 
@@ -272,6 +278,10 @@ function renderRowsInto() {
     const num = document.createElement('span'); num.className = 'pos-num';
     num.textContent = r.suggested ? '◌ –' : r.pos;
     tdP.appendChild(dot);
+    if (!r.suggested) {
+      tdP.appendChild(posGrip(r));
+      makeNumberEditable(num, r);
+    }
     tdP.appendChild(num);
     if (r.note_ref_pos) {
       const ref = document.createElement('span');
@@ -280,8 +290,6 @@ function renderRowsInto() {
       ref.textContent = '→' + r.note_ref_pos;
       tdP.appendChild(ref);
     }
-    tdP.addEventListener('click', () => flashAndCenter(r.id));
-    tdP.style.cursor = 'pointer';
     tr.appendChild(tdP);
 
     // editable cells
@@ -320,6 +328,7 @@ function renderRowsInto() {
         e.session.commit();
       });
       td.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) tabFrom(e, td);
         if (e.key === 'Enter') { e.preventDefault(); td.blur(); }
         if (e.key === 'Escape') { td.textContent = td.dataset._orig ?? ''; td.blur(); }
       });
@@ -330,6 +339,17 @@ function renderRowsInto() {
       });
       tr.appendChild(td);
     }
+
+    wireRowDrop(tr, r);
+
+    // Click anywhere on the row to focus it in the drawing (operator
+    // 2026-12-03). The row's own controls keep their jobs; see rowClickAction.
+    tr.addEventListener('click', (e) => {
+      const interactive = !!e.target.closest('button, input, a, .note-ref, .pos-grip, .pos-num');
+      const act = rowClickAction({ interactive }, r.id, state.selectedId);
+      if (act === 'select') selectAndCenter(r.id);
+      else if (act === 'recenter') flashAndCenter(r.id);
+    });
 
     tr.addEventListener('mouseenter', () => {
       state.hoverId = r.id; emit('hover', r.id);
@@ -351,6 +371,36 @@ function renderRowsInto() {
       }
     });
 
+    // what the reader actually returned (read-only; the columns above drop
+    // parts of it by design). Not a data-field cell, so Tab skips it.
+    const tdR = document.createElement('td');
+    tdR.className = 'raw-read mono';
+    const raw = rawRead(r);
+    const take = takeover(r);
+    if (take) {
+      // One click makes the read the nominal -- when the columns dropped part
+      // of it (18 MIN -> 18) or the cell is simply wrong. The same edit path as
+      // typing into the cell, so the reason card, undo and journal all apply.
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'raw-use';
+      use.textContent = raw;
+      use.title = `Read as: ${raw}\nClick to use this as the nominal`;
+      use.setAttribute('aria-label', `Use "${raw}" as the nominal (balloon ${r.pos})`);
+      use.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nominalTd = tr.querySelector('td[data-field="nominal"]');
+        const entry = startEdit(r.id, 'nominal', take, nominalTd);
+        entry.value = take;
+        entry.session.commit();
+      });
+      tdR.appendChild(use);
+    } else {
+      tdR.textContent = raw;
+      if (raw) tdR.title = `Read as: ${raw}`;
+    }
+    tr.appendChild(tdR);
+
     // per-row action: flip this row to the other side
     const tdA = document.createElement('td');
     tdA.className = 'row-act';
@@ -368,10 +418,116 @@ function renderRowsInto() {
       });
       tdA.appendChild(b);
     }
+    if (editReason && editReason.id === r.id && canReopen(editReason.session)) {
+      const why = document.createElement('button');
+      why.type = 'button';
+      why.className = 'row-why';
+      why.title = 'Say what was wrong with this edit';
+      why.setAttribute('aria-label', `Say what was wrong (balloon ${r.pos})`);
+      why.textContent = '?';
+      why.addEventListener('click', (e) => {
+        e.stopPropagation();
+        reopenReason(editReason.session, why, reasonIO);
+      });
+      tdA.appendChild(why);
+    }
     tr.appendChild(tdA);
 
     body.appendChild(tr);
   }
+}
+
+// ----- manual balloon order (operator feedback 2026-12-03) --------------------
+// The spiral can number a view wrongly. Typing the number a balloon should
+// have, or dragging its row by the grip, both end in ONE op (opSetOrder), so
+// undo, the journal and the export treat them alike.
+let draggedId = null;
+
+function makeNumberEditable(num, r) {
+  num.contentEditable = 'true';
+  num.spellcheck = false;
+  num.classList.add('editable');
+  num.title = 'Type a new number to move this balloon there';
+  num.addEventListener('focus', () => {
+    const sel = window.getSelection();
+    sel.selectAllChildren(num);
+  });
+  num.addEventListener('click', (e) => e.stopPropagation());   // no jump-to-balloon while typing
+  num.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); num.blur(); }
+    if (e.key === 'Escape') { num.textContent = String(r.pos); num.blur(); }
+  });
+  num.addEventListener('blur', () => {
+    const text = num.textContent.trim();
+    const mv = /^\d+$/.test(text) ? moveFor(state.rows, r.id, Number(text)) : null;
+    if (mv) apply(opSetOrder(mv.id, mv.after));
+    // Rebuilt by the change above; when nothing moved (junk, same number,
+    // read-only) put the real number back instead of leaving what was typed.
+    num.textContent = String(r.pos);
+  });
+}
+
+function posGrip(r) {
+  const grip = document.createElement('span');
+  grip.className = 'pos-grip';
+  grip.draggable = true;
+  grip.title = 'Drag to move this balloon to another number';
+  grip.textContent = '⠿';
+  grip.addEventListener('dragstart', (e) => {
+    draggedId = r.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', r.id);
+  });
+  grip.addEventListener('dragend', () => { draggedId = null; clearDropMarks(); });
+  grip.addEventListener('click', (e) => e.stopPropagation());
+  return grip;
+}
+
+function clearDropMarks() {
+  body.querySelectorAll('.drop-above, .drop-below').forEach((el) =>
+    el.classList.remove('drop-above', 'drop-below'));
+}
+
+const isBelow = (e, tr) => {
+  const b = tr.getBoundingClientRect();
+  return e.clientY > b.top + b.height / 2;
+};
+
+function wireRowDrop(tr, r) {
+  tr.addEventListener('dragover', (e) => {
+    if (!draggedId || draggedId === r.id) return;
+    e.preventDefault();
+    clearDropMarks();
+    tr.classList.add(isBelow(e, tr) ? 'drop-below' : 'drop-above');
+  });
+  tr.addEventListener('drop', (e) => {
+    if (!draggedId) return;
+    e.preventDefault();
+    const mv = dropMove(state.rows, draggedId, r.id, isBelow(e, tr));
+    draggedId = null;
+    clearDropMarks();
+    if (mv) apply(opSetOrder(mv.id, mv.after));
+  });
+}
+
+// Tab / Shift+Tab hop to the neighbouring editable cell (operator feedback
+// 2026-12-03). Left to the browser this lost the keystroke after the commit:
+// the blur applies the edit, which rebuilds every row, so the cell Tab was
+// heading for no longer existed. So the commit happens first, explicitly, and
+// the target is looked up in the REBUILT table. At the grid's ends the key is
+// left alone so Tab can still reach the toolbar.
+function tabFrom(e, td) {
+  const ids = [...new Set([...body.querySelectorAll('td[data-field]')].map((c) => c.dataset.id))];
+  const next = stepCell(ids, COLS, td.dataset.id, td.dataset.field, e.shiftKey ? -1 : 1);
+  if (!next) return;
+  e.preventDefault();
+  td.blur();
+  const target = body.querySelector(
+    `td[data-id="${CSS.escape(next.id)}"][data-field="${next.field}"]`);
+  if (!target) return;
+  target.focus();
+  const sel = window.getSelection();
+  sel.selectAllChildren(target);
 }
 
 function renderNotes() {

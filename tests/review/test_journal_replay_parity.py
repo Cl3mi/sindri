@@ -40,6 +40,7 @@ _TYPE_KEYS = {
     "move_target": {"id", "box"},
     "set_note": {"text"},
     "delete_region": {"box", "ids", "reason"},
+    "set_order": {"id", "after"},
 }
 
 

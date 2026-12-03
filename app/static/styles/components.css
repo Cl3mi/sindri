@@ -604,7 +604,7 @@ table.inspection td .review-dot {
 table.inspection tr.reviewed td .review-dot { background: var(--ok); }
 
 /* Per-row Move to OK / Review: quiet until the row is hovered or selected. */
-table.inspection td.row-act { width: 28px; text-align: center; }
+table.inspection td.row-act { width: 28px; text-align: center; white-space: nowrap; }
 table.inspection .row-move {
   border: 1px solid transparent; background: transparent; color: var(--text-muted, inherit);
   border-radius: 6px; width: 22px; height: 22px; line-height: 1; cursor: pointer;
@@ -616,6 +616,13 @@ table.inspection .row-move:focus-visible { opacity: 1; }
 table.inspection .row-move:hover { background: var(--bg-hover); border-color: var(--border); }
 table.inspection .row-move.ok:hover { color: var(--ok); }
 table.inspection .row-move.review:hover { color: var(--warn); }
+/* "Why was it wrong?" for the row's last edit: always visible while it can still
+   take a reason (it disappears the moment another change makes that untrue). */
+table.inspection .row-why {
+  border: 1px solid var(--border); background: transparent; color: var(--warn);
+  border-radius: 6px; width: 22px; height: 22px; line-height: 1; cursor: pointer;
+}
+table.inspection .row-why:hover { background: var(--bg-hover); }
 
 /* Checkboxes ---------------------------------------------------- */
 .checkbox {
@@ -1001,6 +1008,7 @@ input[type="file"].sr {
 .type-menu .type-opt { font-size: var(--fs-sm); color: var(--fg); padding: 3px 8px;
   border-radius: var(--radius-md); cursor: pointer; }
 .type-menu .type-opt:hover, .type-menu .type-opt.hi { background: var(--bg-hover); }
+.type-menu .type-opt .type-sym { display: inline-block; width: 2.2em; text-align: center; margin-right: 6px; color: var(--fg-muted, var(--fg)); }
 
 /* Reason chips after an edit/delete (campaign plan C1 Task 10) */
 .reason-popover { z-index: 50; display: flex; flex-direction: column; gap: 4px;
@@ -1072,3 +1080,24 @@ body.health-pending [data-campaign-hide] { display: none !important; }
 .reason-popover.region-card { pointer-events: auto; }
 #plan-viewport.removing .marker { cursor: crosshair; }
 #plan-viewport.removing .marker .del { display: none; }
+
+/* Manual balloon order: the number is typeable, the grip drags the row. */
+table.inspection .pos-num.editable { cursor: text; border-radius: 4px; padding: 0 2px; min-width: 1.4em; display: inline-block; }
+table.inspection .pos-num.editable:focus { outline: 2px solid var(--accent, #4c8bf5); background: var(--bg-hover); }
+table.inspection .pos-grip { cursor: grab; opacity: 0; margin-right: 2px; color: var(--text-muted, inherit); user-select: none; }
+table.inspection tr:hover .pos-grip, table.inspection tr.selected .pos-grip { opacity: 0.7; }
+table.inspection tr.drop-above td { box-shadow: inset 0 2px 0 var(--accent, #4c8bf5); }
+table.inspection tr.drop-below td { box-shadow: inset 0 -2px 0 var(--accent, #4c8bf5); }
+
+/* The reader's raw text: muted, one line, the full text in the tooltip. */
+table.inspection td.raw-read { color: var(--fg-faint, var(--text-muted, inherit)); max-width: 16ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+table.inspection th.raw-read { max-width: 16ch; }
+
+/* Click the read to use it as the nominal: looks like the muted text it is,
+   becomes a visible action on hover/focus. */
+table.inspection .raw-use { all: unset; cursor: pointer; max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; padding: 0 3px;
+  border-bottom: 1px dashed var(--border-strong, currentColor); }
+table.inspection .raw-use:hover, table.inspection .raw-use:focus-visible {
+  background: var(--bg-hover); color: var(--fg); outline: 1px solid var(--accent, #4c8bf5); }

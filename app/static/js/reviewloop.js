@@ -74,3 +74,25 @@ export function statusText(list, currentId) {
   const pos = i < 0 ? `– / ${list.length}` : `${i + 1} / ${list.length}`;
   return `${pos} · ↓/J next · Enter accept · E edit · Del delete`;
 }
+
+// The editable cell one Tab step (`dir` = +1 / -1) from (id, field): along the
+// row, then onto the next visible row. null at either end and for an unknown
+// cell, so table.js leaves the key to the browser and Tab can still reach the
+// toolbar instead of being trapped in the grid.
+export function stepCell(ids, fields, id, field, dir) {
+  const r = ids.indexOf(id), f = fields.indexOf(field);
+  if (r < 0 || f < 0) return null;
+  const n = r * fields.length + f + dir;
+  if (n < 0 || n >= ids.length * fields.length) return null;
+  return { id: ids[Math.floor(n / fields.length)], field: fields[n % fields.length] };
+}
+
+// What a click on a table row does to the drawing. `interactive` is "the click
+// landed on one of the row's own controls" (button, checkbox, link): those keep
+// their jobs. A row that is not yet selected is selected and centred; the
+// selected one is only re-centred, because selecting emits a change that
+// rebuilds every row, and a cell being typed in would lose its place.
+export function rowClickAction({ interactive }, id, selectedId) {
+  if (interactive) return 'none';
+  return id === selectedId ? 'recenter' : 'select';
+}

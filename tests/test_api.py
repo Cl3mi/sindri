@@ -1013,3 +1013,79 @@ def test_logging_in_sets_a_cookie_that_then_authenticates(monkeypatch):
 def test_no_token_configured_means_open_as_today(monkeypatch):
     monkeypatch.delenv("SINDRI_ACCESS_TOKEN", raising=False)
     assert client.get("/api/batches").status_code == 200
+
+
+def _scan(monkeypatch, text):
+    """POST a scan whose OCR returns `text`; the row the endpoint answers with."""
+    import app.main as main
+    from PIL import Image
+    monkeypatch.setattr("app.main._BACKEND", StubVLMBackend(text=text))
+    session = "5e5537e7ae00000000000000000000b0"
+    work = main._doc_dir(session)
+    work.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (200, 200), "white").save(work / "page.png")
+    resp = client.post("/api/read_region",
+                       json={"session_id": session, "box": [10, 10, 80, 40]})
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_scan_of_a_look_alike_diameter_sign_is_a_diameter_and_keeps_the_raw_read(monkeypatch):
+    """Operator feedback 2026-12-03: a scanned Ø must set the characteristic.
+    The glyph is normalised for the parser, but raw_text stays what the reader
+    actually returned: the table now shows it."""
+    row = _scan(monkeypatch, "ø12 +0.1 0")
+    assert row["char_type"] == "Diameter"
+    assert row["nominal"] == "12"
+    assert row["raw_text"] == "ø12 +0.1 0"
+
+
+def test_scan_of_a_gdt_frame_takes_its_characteristic_from_the_symbol(monkeypatch):
+    row = _scan(monkeypatch, "⌖ 0.1 A")
+    assert row["char_type"] == "Position"
+    assert row["upper_tol"] == "0,1"
+    assert row["raw_text"] == "⌖ 0.1 A"
+
+
+def test_scan_keeps_letters_in_the_raw_read_even_when_the_columns_drop_them(monkeypatch):
+    row = _scan(monkeypatch, "R2 (2x)")
+    assert row["char_type"] == "Radius"
+    assert row["raw_text"] == "R2 (2x)"
+
+
+def test_scan_puts_a_count_after_the_nominal_so_the_export_mentions_it(monkeypatch):
+    """Operator decision 2026-12-03: the export has no count column, so the
+    count rides in the nominal cell, written as printed ("R6 (2x)", symbol
+    included). The type column stays a clean label and the raw read is kept
+    whole."""
+    row = _scan(monkeypatch, "R6(2x)")
+    assert row["char_type"] == "Radius"
+    assert row["nominal"] == "R6 (2x)"
+    assert row["raw_text"] == "R6(2x)"
+
+
+def test_scan_of_a_leading_count_no_longer_mistakes_it_for_the_nominal(monkeypatch):
+    row = _scan(monkeypatch, "4x Ø5 +0.1 0")
+    assert row["char_type"] == "Diameter"
+    assert row["nominal"] == "Ø5 (4x)"
+    assert row["upper_tol"] == "0,1" and row["lower_tol"] == "0"
+
+
+def test_scan_without_a_count_keeps_a_clean_numeric_nominal(monkeypatch):
+    """The symbol is written into the nominal only when a count needs it."""
+    assert _scan(monkeypatch, "R6")["nominal"] == "6"
+    assert _scan(monkeypatch, "Ø5 +0.1 0")["nominal"] == "5"
+    assert _scan(monkeypatch, "6 (2x)")["nominal"] == "6 (2x)"
+
+
+def test_scan_of_a_min_dimension_writes_min_in_the_nominal_and_keeps_the_client_columns(monkeypatch):
+    """Operator, 2026-12-03: "18 MIN" printed only 18. The word rides in the
+    nominal like a count; the tolerance columns keep the client's MIN rule
+    (U-TOL open, O-TOL empty, lower 0), so nothing already agreed moves."""
+    row = _scan(monkeypatch, "18 MIN")
+    assert row["nominal"] == "18 MIN"
+    assert row["lower_tol"] == "0" and row["upper_tol"] == ""
+    assert row["raw_text"] == "18 MIN"
+    row = _scan(monkeypatch, "Ø12 MAX")
+    assert row["char_type"] == "Diameter"
+    assert row["nominal"] == "Ø12 MAX" and row["upper_tol"] == "0"

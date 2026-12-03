@@ -62,6 +62,8 @@ def replay(proposal_rows: Iterable[dict], events: Iterable[dict]) -> Dict[str, d
         elif t == "move_target":
             if e["id"] in rows:
                 rows[e["id"]]["target_region"] = list(e["box"])
+        elif t == "set_order":
+            pass   # balloon numbers are derived, never compared (see mismatches)
         elif t == "scan_read":
             pass   # a log entry (journal.LOG_ONLY_TYPES): the add it led to is its own event
         elif t == "set_note":

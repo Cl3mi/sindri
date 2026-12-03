@@ -14,6 +14,7 @@ EVENT_TYPES = frozenset({
     "add_row", "delete_row", "move_row", "edit_cell",
     "accept", "unaccept", "confirm_suggestions", "retract",
     "move_target", "set_note", "flag", "scan_read", "delete_region",
+    "set_order",
 })
 
 # Events that record something the reviewer DID but are not operations on a
@@ -149,6 +150,16 @@ def validate_event(e) -> None:
                 or not all(_is_number(v) for v in box)
                 or not (box[0] < box[2] and box[1] < box[3])):
             raise JournalError("move_target needs box as [x0, y0, x1, y1] with x0<x1, y0<y1")
+    elif type_ == "set_order":
+        # The reviewer's manual balloon order: `id` goes directly after
+        # `after` (None = first). Relative, so a later add or delete elsewhere
+        # cannot change what an earlier move meant (reorder.js).
+        if not _is_str(e.get("id")):
+            raise JournalError("set_order needs a string id")
+        # The key is REQUIRED even when null: a client that forgot it would
+        # otherwise silently send the balloon to the front.
+        if "after" not in e or (e["after"] is not None and not _is_str(e["after"])):
+            raise JournalError("set_order needs after: a string id, or null for first")
     elif type_ == "scan_read":
         row_id = e.get("row_id")
         if row_id is not None and not _is_str(row_id):
