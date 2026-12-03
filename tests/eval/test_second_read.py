@@ -80,7 +80,7 @@ def test_use2_reports_one_click_fixes_and_noise():
     score, r = _case(rows, [((100, 100), "21"), ((300, 300), "33")],
                      {1: SecondRead(text="21"), 2: SecondRead(text="38")})
     assert r["use2:flagged_wrong_paddle_right"] == 1
-    assert r["use2:flagged_right_paddle_disagrees"] == 1
+    assert r["use2:flagged_right_paddle_differs"] == 1
 
 
 def test_gate_parse_identity_errors_and_unread_rows():
@@ -107,3 +107,124 @@ def test_report_is_values_blind():
     for v in ("12.345", "98.765", "56.789"):
         assert v not in blob
     assert '"upper_tol"' not in blob and '"lower_tol"' not in blob
+
+
+# --- review amendments (2026-12-03, before any number) ----------------------
+
+def _build(doc_id, rows, golds, suggestions=()):
+    gold = GoldDoc(doc_id=doc_id, pdf="d.pdf", excel="d.xlsx", page_rect=RECT,
+                   characteristics=[GoldCharacteristic(balloon=i + 1, position_pt=xy,
+                                                       char_type="Distance", nominal=n)
+                                    for i, (xy, n) in enumerate(golds)])
+    dump = PredictionDump(doc_id=doc_id, config=RunConfig(model_id="stub", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=rows,
+                                                  suggestions=list(suggestions)))
+    return dump, gold, score_doc(dump, gold, ReviewCostWeights(), MatchParams())
+
+
+def _multi(docs, reads, statuses):
+    """docs: {doc_id: (rows, golds[, suggestions])}."""
+    built = {d: _build(d, *args) for d, args in docs.items()}
+    return second_read_report({d: b[0] for d, b in built.items()},
+                              {d: b[1] for d, b in built.items()},
+                              [b[2] for b in built.values()], reads, statuses)
+
+
+_USE3_ROWS = [_row(1, 100, 100, "21", "21", False), _row(2, 300, 300, "33", "33", False),
+              _row(3, 500, 500, "12", "12", False), _row(4, 900, 700, "7", "7", False)]
+_USE3_GOLDS = [((100, 100), "21"), ((300, 300), "33"), ((500, 500), "45")]
+_USE3_READS = {1: SecondRead(text="21"), 2: SecondRead(text="38"),
+               3: SecondRead(text="45"), 4: SecondRead(text="")}
+
+
+def test_use3_guards_exact_values():
+    _, r = _case(_USE3_ROWS, _USE3_GOLDS, _USE3_READS)
+    g = r["use3:guards"]
+    assert g["base"] == {"precision": 0.6667, "delivered_precision": 0.5, "rate": 0.6667}
+    assert g["after"] == {"precision": 1.0, "delivered_precision": 1.0, "rate": 0.3333}
+
+
+def test_identical_second_read_is_neither_fix_nor_break():
+    rows = [_row(1, 100, 100, "12", "12", True), _row(2, 300, 300, "33", "33", True)]
+    _, r = _case(rows, [((100, 100), "21"), ((300, 300), "33")],
+                 {1: SecondRead(text="12"), 2: SecondRead(text="33")})
+    assert r["use1:fix"] == 0 and r["use1:break"] == 0
+
+
+def test_wrong_vlm_and_a_different_wrong_second_read_is_neither():
+    _, r = _case([_row(1, 100, 100, "12", "12", True)], [((100, 100), "21")],
+                 {1: SecondRead(text="13")})
+    assert r["use1:fix"] == 0 and r["use1:break"] == 0
+
+
+def test_empty_second_read_on_an_unflagged_correct_row_is_a_use3_cost():
+    _, r = _case([_row(1, 100, 100, "21", "21", False)], [((100, 100), "21")],
+                 {1: SecondRead(text="")})
+    assert r["use3:cost_correct"] == 1
+
+
+def test_skipped_docs_are_excluded_from_base_and_counted():
+    ok = ([_row(1, 100, 100, "21", "21", False)], [((100, 100), "21")])
+    docs = {"A": ok, "B": ok, "C": ok}
+    r = _multi(docs, {"A": {1: SecondRead(text="21")}},
+               {"A": "ok", "B": "scale_mismatch", "C": "no_drawing"})
+    assert r["gate:scale_mismatch"] == 1 and r["gate:no_drawing"] == 1
+    assert r["use3:base"]["n_gold"] == 1 and r["use3:base"]["correct"] == 1
+    assert r["use3:docs_scored"] == 3 and r["use3:docs_counted"] == 1
+    assert r["use3:base_reconciles"] is True
+
+
+def test_base_reconciles_on_the_normal_case():
+    _, r = _case(_USE3_ROWS, _USE3_GOLDS, _USE3_READS)
+    assert r["use3:base_reconciles"] is True
+    assert r["use3:docs_scored"] == r["use3:docs_counted"] == 1
+
+
+def test_unread_unflagged_phantom_is_counted_not_silently_skipped():
+    _, r = _case([_row(1, 900, 700, "7", "7", False)], [], {})
+    assert r["gate:not_read"] == 1
+    assert r["use3:base"]["false_unflagged"] == 1
+
+
+def test_use2_split_empty_vs_differs_and_kind_breakdown():
+    rows = [_row(1, 100, 100, "12", "12", True), _row(2, 300, 300, "33", "33", True),
+            _row(3, 500, 500, "44", "44", True)]
+    golds = [((100, 100), "21"), ((300, 300), "33"), ((500, 500), "44")]
+    _, r = _case(rows, golds, {1: SecondRead(text="21"), 2: SecondRead(text="38"),
+                               3: SecondRead(text="")})
+    assert r["use2:flagged_right_paddle_differs"] == 1
+    assert r["use2:flagged_right_paddle_empty"] == 1
+    assert "use2:flagged_right_paddle_disagrees" not in r
+    assert r["kind:dimension:use2:flagged_wrong_paddle_right"] == 1
+    assert r["kind:dimension:use2:flagged_right_paddle_differs"] == 1
+    assert r["kind:dimension:use2:flagged_right_paddle_empty"] == 1
+
+
+def test_use3_kind_breakdown():
+    _, r = _case(_USE3_ROWS, _USE3_GOLDS, _USE3_READS)
+    assert r["kind:dimension:use3:caught_escaped"] == 1
+    assert r["kind:dimension:use3:cost_correct"] == 1
+    assert r["kind:dimension:use3:phantoms_flagged"] == 1
+
+
+def test_false_detection_bucket_and_phantom_parse_identity():
+    rows = [_row(1, 900, 700, "7", "7", False), _row(2, 900, 100, "8", "8", False),
+            _row(3, 100, 700, "9", "9", True), _row(4, 500, 100, "6", "6", True)]
+    reads = {1: SecondRead(text="7"), 2: SecondRead(text=""),
+             3: SecondRead(text="5"), 4: SecondRead(text="6")}
+    _, r = _case(rows, [], reads)
+    assert r["false_detection:unflagged:agree"] == 1
+    assert r["false_detection:unflagged:empty"] == 1
+    assert r["false_detection:flagged:differs"] == 1
+    assert r["false_detection:flagged:agree"] == 1
+    assert r["gate:n_phantoms"] == 4 and r["gate:phantom_identical"] == 4
+
+
+def test_tray_rows_are_counted_only_for_counted_docs():
+    tray = [_row(9, 700, 400, "5", "5", True)]
+    ok = ([_row(1, 100, 100, "21", "21", False)], [((100, 100), "21")], tray)
+    docs = {"A": ok, "B": ok}
+    r = _multi(docs, {"A": {1: SecondRead(text="21")}},
+               {"A": "ok", "B": "no_drawing"})
+    assert r["tray:rows"] == 1

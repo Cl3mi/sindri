@@ -48,6 +48,17 @@ cheap answer.
   their rebuilt crop is an APPROXIMATION (outer box, normal pad). Results are
   therefore also reported by `kind`, and any use that wins only on
   `theoretical`/`gdt` rows is quoted with that caveat.
+* **Amendment 2 (2026-12-03, before any measurement):** (a) Use 1 and Use 3
+  are priced POST-POLICY (after flags and the drop stages). A product
+  implementation must apply them after the drop stages, or be re-priced: a
+  disagreement flag applied as an ordinary flag rule would pull stage-2 tray
+  rows back as flagged balloons, which this check never reads. Use 1's replaced
+  value could also change stage-3 drops and the matcher's value bonus; that is
+  accepted under the fixed-pairs discipline. (b) The theoretical to note_ref
+  relabel is evaluated on the VLM text, not the second read's, so
+  theoretical/note rows carry the crop caveat for this reason too. (c) The gate
+  additionally requires `gate:no_drawing == 0`, `gate:not_read == 0` and
+  `use3:base_reconciles` true on every split.
 * **Gate (must hold or nothing is quotable):** re-parsing each row's STORED VLM
   text through the same parse path reproduces the control (`identical ==
   n_pairs`, the `--reparse-check` discipline; this validates the PARSE side, not

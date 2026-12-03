@@ -41,18 +41,29 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
                        backend: str = "", normalizer: str = "") -> Dict:
     out = {"backend": backend, "normalizer": normalizer,
            "gate:n_pairs": 0, "gate:identical": 0, "gate:paddle_error": 0,
-           "gate:not_read": 0, "gate:scale_mismatch": 0,
+           "gate:not_read": 0, "gate:scale_mismatch": 0, "gate:no_drawing": 0,
+           "gate:n_phantoms": 0, "gate:phantom_identical": 0, "tray:rows": 0,
            "use1:fix": 0, "use1:break": 0,
-           "use2:flagged_wrong_paddle_right": 0, "use2:flagged_right_paddle_disagrees": 0,
+           "use2:flagged_wrong_paddle_right": 0, "use2:flagged_right_paddle_differs": 0,
+           "use2:flagged_right_paddle_empty": 0,
            "use3:caught_escaped": 0, "use3:cost_correct": 0, "use3:phantoms_flagged": 0,
            "pairs:paddle_empty": 0}
     base = {"correct": 0, "escaped": 0, "false_unflagged": 0, "n_gold": 0}
     seconds = []
+    # Reconciliation sums, over COUNTED docs only: base is rebuilt from the
+    # score's own totals, so a doc that leaked in or out shows up as False.
+    sums = {"correct": 0, "escaped": 0, "false_unflagged": 0, "n_gold": 0}
+    counted = 0
     for score in scores:
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
-        if statuses.get(score.doc_id) == "scale_mismatch":
-            _bump(out, "gate:scale_mismatch")
+        # A doc with no read must not dilute the guards: its rows are in no
+        # base, so the after-counts compare like with like.
+        status = statuses.get(score.doc_id)
+        if status in ("scale_mismatch", "no_drawing"):
+            _bump(out, f"gate:{status}")
             continue
+        counted += 1
+        out["tray:rows"] += len(dump.result.suggestions)
         doc_reads = reads.get(score.doc_id, {})
         names = conventions_for(dump)
         preds = {c.pos: c for c in dump.result.characteristics}
@@ -61,6 +72,10 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
         base["correct"] += counts.get("correct", 0)
         base["escaped"] += counts.get("escaped_error", 0)
         base["n_gold"] += sum(counts.get(k, 0) for k in (*_TAXA, "missed"))
+        sums["correct"] += counts.get("correct", 0)
+        sums["escaped"] += counts.get("escaped_error", 0)
+        sums["false_unflagged"] += score.false_unflagged or 0
+        sums["n_gold"] += score.n_gold
         for r in doc_reads.values():
             seconds.append(r.seconds)
             if r.error:
@@ -89,36 +104,54 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             _bump(out, f"{pair.taxonomy}:vlm_{'R' if was_right else 'W'}"
                        f"_paddle_{'R' if second_right else 'W'}")
             if pair.flagged:
+                def hit(key):
+                    _bump(out, key); _bump(out, f"kind:{kind}:{key}")
                 if differs and not was_right and second_right:
-                    _bump(out, "use1:fix"); _bump(out, f"kind:{kind}:use1:fix")
+                    hit("use1:fix")
                 if differs and was_right and not second_right:
-                    _bump(out, "use1:break"); _bump(out, f"kind:{kind}:use1:break")
+                    hit("use1:break")
                 if not was_right and second_right:
-                    _bump(out, "use2:flagged_wrong_paddle_right")
-                if was_right and (empty or differs):
-                    _bump(out, "use2:flagged_right_paddle_disagrees")
+                    hit("use2:flagged_wrong_paddle_right")
+                if was_right and empty:
+                    hit("use2:flagged_right_paddle_empty")
+                elif was_right and differs:
+                    hit("use2:flagged_right_paddle_differs")
             elif empty or differs:
-                if pair.taxonomy == "escaped_error":
-                    _bump(out, "use3:caught_escaped")
-                elif pair.taxonomy == "correct":
-                    _bump(out, "use3:cost_correct")
+                key = {"escaped_error": "use3:caught_escaped",
+                       "correct": "use3:cost_correct"}.get(pair.taxonomy)
+                if key:
+                    _bump(out, key); _bump(out, f"kind:{kind}:{key}")
         for pos in score.false_positions:
             p = preds.get(pos)
-            if p is None or p.needs_review:
+            if p is None:
                 continue
-            base["false_unflagged"] += 1
+            flagged = bool(p.needs_review)
+            if not flagged:
+                base["false_unflagged"] += 1
+            hint = _HINTS.get(p.kind or "", "")
+            out["gate:n_phantoms"] += 1
+            if _same_parse(parse_value(p.raw_text or "", hint=hint,
+                                       conventions=names), p):
+                out["gate:phantom_identical"] += 1
             r = doc_reads.get(pos)
             if r is None:
+                _bump(out, "gate:not_read")
                 continue
-            second = parse_value(r.text, hint=_HINTS.get(p.kind or "", ""),
-                                 conventions=names)
-            if not r.text.strip() or not _same_parse(second, p):
+            empty = not r.text.strip()
+            agrees = (not empty) and _same_parse(
+                parse_value(r.text, hint=hint, conventions=names), p)
+            _bump(out, "false_detection:" + ("flagged" if flagged else "unflagged")
+                  + ":" + ("empty" if empty else "agree" if agrees else "differs"))
+            if not flagged and not agrees:
                 _bump(out, "use3:phantoms_flagged")
+                _bump(out, f"kind:{p.kind or 'unknown'}:use3:phantoms_flagged")
     after = {"correct": base["correct"] - out["use3:cost_correct"],
              "escaped": base["escaped"] - out["use3:caught_escaped"],
              "false_unflagged": base["false_unflagged"] - out["use3:phantoms_flagged"],
              "n_gold": base["n_gold"]}
     out["use3:base"], out["use3:after"] = base, after
+    out["use3:docs_scored"], out["use3:docs_counted"] = len(scores), counted
+    out["use3:base_reconciles"] = base == sums
     out["use3:guards"] = {"base": _guards(base), "after": _guards(after)}
     srt = sorted(seconds)
     out["timing"] = {"n_reads": len(srt),
