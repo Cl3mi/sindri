@@ -312,3 +312,105 @@ def test_the_rasteriser_is_recorded_in_the_digest():
     assert rasteriser_version().startswith("PyMuPDF ")
     r = second_read_report({}, {}, [], {}, {}, rasteriser="PyMuPDF x")
     assert r["rasteriser"] == "PyMuPDF x"
+
+
+# --- arm A2: scan parse mode, per-field breakdown, orientation split --------
+
+def _gold(balloon, xy, char_type, nominal, upper="", lower=""):
+    return GoldCharacteristic(balloon=balloon, position_pt=xy, char_type=char_type,
+                              nominal=nominal, upper_tol=upper, lower_tol=lower)
+
+
+def _case_full(rows, golds, reads, **kw):
+    """Like _case, but with fully specified gold rows and report kwargs."""
+    gold = GoldDoc(doc_id="D", pdf="d.pdf", excel="d.xlsx", page_rect=RECT,
+                   characteristics=golds)
+    dump = PredictionDump(doc_id="D", config=RunConfig(model_id="stub", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=rows))
+    score = score_doc(dump, gold, ReviewCostWeights(), MatchParams())
+    return second_read_report({"D": dump}, {"D": gold}, [score], {"D": reads},
+                              {"D": "ok"}, **kw)
+
+
+def test_scan_parse_splits_the_count_off_before_parsing():
+    """"4x Ø5" parses as nominal 4 under the pipeline's parser, so it is no fix;
+    the scan tool splits the count first, and the same read then fixes the row."""
+    rows = [_row(1, 100, 100, "4", "4", True)]
+    golds = [_gold(1, (100, 100), "Diameter", "5")]
+    reads = {1: SecondRead(text="4x Ø5")}
+    assert _case_full(rows, golds, reads)["use1:fix"] == 0
+    scan = _case_full(rows, golds, reads, parse_mode="scan")
+    assert scan["use1:fix"] == 1 and scan["use1:break"] == 0
+
+
+def test_scan_parse_takes_the_gdt_path_from_a_symbol_when_the_kind_gives_no_hint():
+    """The row's kind is "dimension" (no hint). A recognised GD&T symbol in the
+    read picks the gdt path under scan parsing, as the scan tool does."""
+    from app.pipeline.parser import parse_value
+    expect = parse_value("⊥ 0.05", hint="gdt")
+    rows = [_row(1, 100, 100, "0.05", "0.05", True)]
+    golds = [_gold(1, (100, 100), expect.char_type, expect.nominal,
+                   expect.upper_tol or "", expect.lower_tol or "")]
+    reads = {1: SecondRead(text="⊥ 0.05")}
+    assert expect.char_type == "Perpendicularity"
+    assert _case_full(rows, golds, reads)["use1:fix"] == 0
+    assert _case_full(rows, golds, reads, parse_mode="scan")["use1:fix"] == 1
+
+
+def test_per_field_breakdown_counts_vlm_and_paddle_per_field():
+    rows = [
+        # A: VLM wrong nominal / right upper tol; Paddle right nominal, no tol.
+        _row(1, 100, 100, "12", "12", True, upper_tol="+0.1"),
+        # B: Paddle reads nothing.
+        _row(2, 300, 300, "33", "33", True),
+        # C: gold carries no char_type.
+        _row(3, 500, 500, "44", "44", True),
+    ]
+    golds = [_gold(1, (100, 100), "Distance", "21", upper="+0.1"),
+             _gold(2, (300, 300), "Distance", "33"),
+             _gold(3, (500, 500), "", "44")]
+    r = _case_full(rows, golds, {1: SecondRead(text="21"), 2: SecondRead(text=""),
+                                 3: SecondRead(text="44")})
+    g = lambda k: r.get(k, 0)
+    assert g("field:nominal:vlm_right") == 2          # B, C
+    assert g("field:nominal:paddle_right") == 2       # A, C
+    assert g("field:upper_tol:vlm_right") == 3        # A matches, B and C both empty
+    assert g("field:upper_tol:paddle_right") == 1     # only C: A lost the tolerance, B read nothing
+    assert g("field:lower_tol:paddle_right") == 2
+    assert g("field:char_type:vlm_right") == 2        # C has no gold char_type
+    assert g("field:char_type:paddle_right") == 1
+    assert g("field:char_type:gold_none") == 1
+    assert all(g(f"field:{f}:paddle_empty") == 1
+               for f in ("nominal", "upper_tol", "lower_tol", "char_type"))
+
+
+def test_variant_and_parse_mode_are_recorded_with_pipeline_defaults():
+    _, r = _case([_row(1, 100, 100, "21", "21", True)], [((100, 100), "21")],
+                 {1: SecondRead(text="21")})
+    assert r["variant"] == "pipeline" and r["parse_mode"] == "pipeline"
+    r = second_read_report({}, {}, [], {}, {}, parse_mode="scan", variant="twopass")
+    assert r["variant"] == "twopass" and r["parse_mode"] == "scan"
+
+
+def test_orientation_split_mirrors_the_use_counters():
+    """Vertical boxes are reported apart (registration: diagnostic, no keep rule)."""
+    rows = [_row(1, 100, 100, "12", "12", True),     # flagged, wrong -> fix (vertical)
+            _row(2, 300, 300, "33", "33", True),     # flagged, right -> break (horizontal)
+            _row(3, 500, 500, "12", "12", False),    # escaped, contradicted (vertical)
+            _row(4, 700, 100, "55", "55", False)]    # correct, contradicted (horizontal)
+    golds = [_gold(1, (100, 100), "Distance", "21"), _gold(2, (300, 300), "Distance", "33"),
+             _gold(3, (500, 500), "Distance", "45"), _gold(4, (700, 100), "Distance", "55")]
+    reads = {1: SecondRead(text="21", vertical=True), 2: SecondRead(text="38"),
+             3: SecondRead(text="45", vertical=True), 4: SecondRead(text="56")}
+    r = _case_full(rows, golds, reads)
+    g = lambda k: r.get(k, 0)
+    assert g("orient:vertical:use1:fix") == 1 and g("orient:horizontal:use1:fix") == 0
+    assert g("orient:horizontal:use1:break") == 1 and g("orient:vertical:use1:break") == 0
+    assert g("orient:vertical:use3:caught_escaped") == 1
+    assert g("orient:horizontal:use3:cost_correct") == 1
+    assert g("orient:vertical:pairs") == 2 and g("orient:horizontal:pairs") == 2
+    assert g("orient:vertical:vlm_right") == 0 and g("orient:horizontal:vlm_right") == 2
+    assert g("orient:vertical:paddle_right") == 2 and g("orient:horizontal:paddle_right") == 0
+    # The unsplit totals are unchanged by the split.
+    assert g("use1:fix") == 1 and g("use1:break") == 1

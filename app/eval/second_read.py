@@ -19,6 +19,7 @@ from typing import Callable, Dict, List
 
 from PIL import Image
 
+from app.eval.normalize import char_type_equal, values_equal
 from app.eval.reparse import (_HINTS, _dump_conventions, _matches_gold,
                               _same_parse)
 # The read must be the pipeline's own: these are the functions extract.py read
@@ -69,11 +70,35 @@ def _bump(out, key, n=1):
     out[key] = out.get(key, 0) + n
 
 
+def _parse_second(text, kind, names, parse_mode):
+    """Arm A parses like the pipeline; A2 like the scan tool, minus its display
+    rule: a count is split off (else "4x Ø5" parses as nominal 4) and a GD&T
+    symbol picks the gdt path when the detector kind gives no hint."""
+    if parse_mode == "pipeline":
+        return parse_value(text, hint=_HINTS.get(kind or "", ""), conventions=names)
+    from app.pipeline.scan_text import scan_hint, split_count
+    body, _count = split_count(text)
+    hint = _HINTS.get(kind or "", "") or scan_hint(body)
+    return parse_value(body, hint=hint, conventions=names)
+
+
+_VALUE_FIELDS = ("nominal", "upper_tol", "lower_tol")
+
+
+def _field_right(c, gold, f):
+    """One field's verdict, exactly as reparse._matches_gold judges it."""
+    if f == "char_type":
+        return char_type_equal(c.char_type, gold.char_type)
+    return values_equal(getattr(c, f), getattr(gold, f))
+
+
 def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
                        statuses: Dict, conventions_for: Callable = _dump_conventions,
                        backend: str = "", normalizer: str = "",
-                       rasteriser: str = "") -> Dict:
+                       rasteriser: str = "", parse_mode: str = "pipeline",
+                       variant: str = "pipeline") -> Dict:
     out = {"backend": backend, "normalizer": normalizer, "rasteriser": rasteriser,
+           "variant": variant, "parse_mode": parse_mode,
            "gate:n_pairs": 0, "gate:identical": 0, "gate:paddle_error": 0,
            "gate:not_read": 0, "gate:scale_mismatch": 0, "gate:no_drawing": 0,
            "gate:page_mismatch": 0, "gate:degenerate": 0, "gate:duplicate_pos": 0,
@@ -143,18 +168,40 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             if r.degenerate:
                 continue
             empty = not r.text.strip()
-            second = parse_value(r.text, hint=names_hint, conventions=names)
+            second = _parse_second(r.text, p.kind, names, parse_mode)
             second_right = (not empty) and _matches_gold(second, g)
             differs = (not empty) and not _same_parse(second, p)
             was_right = pair.fields_correct
             kind = p.kind or "unknown"
             if empty:
                 _bump(out, "pairs:paddle_empty")
+            # Per field, so a variant's gain or loss shows WHICH field moved.
+            # Char type is judged only where gold has one, as _matches_gold does.
+            for f in (*_VALUE_FIELDS, "char_type"):
+                if f == "char_type" and not g.char_type:
+                    _bump(out, "field:char_type:gold_none")
+                    continue
+                if _field_right(p, g, f):
+                    _bump(out, f"field:{f}:vlm_right")
+                if empty:
+                    _bump(out, f"field:{f}:paddle_empty")
+                elif _field_right(second, g, f):
+                    _bump(out, f"field:{f}:paddle_right")
+            # Vertical boxes ran pass 1 with orientation off (registration), so
+            # the same counters are repeated under their own prefix.
+            orient = "orient:" + ("vertical" if r.vertical else "horizontal") + ":"
+            _bump(out, orient + "pairs")
+            if was_right:
+                _bump(out, orient + "vlm_right")
+            if second_right:
+                _bump(out, orient + "paddle_right")
             _bump(out, f"{pair.taxonomy}:vlm_{'R' if was_right else 'W'}"
                        f"_paddle_{'R' if second_right else 'W'}")
             if pair.flagged:
                 def hit(key):
                     _bump(out, key); _bump(out, f"kind:{kind}:{key}")
+                    if key.startswith(("use1:", "use3:")):
+                        _bump(out, orient + key)
                 # Use 1's registered rule: the PARSED value must differ and be
                 # non-empty. Junk text that parses to no nominal would never be
                 # applied by the product, so it is no break (Use 2/3 keep the
@@ -175,6 +222,7 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
                        "correct": "use3:cost_correct"}.get(pair.taxonomy)
                 if key:
                     _bump(out, key); _bump(out, f"kind:{kind}:{key}")
+                    _bump(out, orient + key)
         for pos in score.false_positions:
             p = preds.get(pos)
             if p is None:
@@ -195,7 +243,7 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
                 continue
             empty = not r.text.strip()
             agrees = (not empty) and _same_parse(
-                parse_value(r.text, hint=hint, conventions=names), p)
+                _parse_second(r.text, p.kind, names, parse_mode), p)
             _bump(out, "false_detection:" + ("flagged" if flagged else "unflagged")
                   + ":" + ("empty" if empty else "agree" if agrees else "differs"))
             if not flagged and not agrees:
