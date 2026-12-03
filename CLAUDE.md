@@ -1213,10 +1213,13 @@ GPU days.
   On the same crops Paddle is fully right 28.7% / 36.2% / 24.8% (train/dev/test)
   against the VLM's 47.8% / 48.3% / 33.9%; pre-filling flagged rows would fix 7 and
   break 75 on train, a disagreement flag costs rate −0.065 and delivered precision.
-  All three registered uses rejected. **The box-framing finding holds for a third
-  reader**: Paddle reads well on human-drawn rectangles (the scan/add tool, where it
-  stays), not on detector boxes. `score --second-read-check` remains as the tool to
-  price any future second reader. Not closed: Paddle's PAGE detection as tray
+  All three registered uses rejected. **But this measured Paddle under the VLM's
+  read conditions** (crop padded by the VLM's tuned 6/24 px, upright/±90 only, no
+  scan-text adaptation): Paddle returns every text line in its crop, so padding pulls
+  in neighbours, and the operator confirmed padding is the largest quality loss. It
+  does NOT show Paddle reads worse than the VLM; arm A2 (tight box, two-pass, line
+  selection; same registration doc) measures Paddle read as the scan tool reads it.
+  `score --second-read-check` remains as the tool to price any second reader. Not closed: Paddle's PAGE detection as tray
   proposals (arm B), a detection-recall question with its own gate.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).

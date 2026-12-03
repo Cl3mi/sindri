@@ -45,14 +45,29 @@ Median 0.26-0.35 s per read (p95 1.2-1.6 s), CPU.
   raised delivered precision 0.532 → 0.603 (12 unflagged phantoms flagged) with rate
   −0.0225; test precision 0.958 → 0.944. Not eligible on dev after failing selection.
 
-## 4. Reading
+## 4. Reading (corrected 2026-12-03, after the operator's challenge)
 
-The September finding again, from a new reader: **box framing, not the reader, limits
-read accuracy.** The operator's good experience with Paddle is on rectangles a human
-draws around exactly one callout; on the detector's boxes (which may clip, swallow a
-neighbour, or hold stacked tolerances) Paddle's own line detection does not rescue the
-read, and the VLM, which reads the same crops in context, is right 1.3-1.7x as often.
-Paddle stays where it works: the manual add/scan tool (`OCR_BACKEND=paddle` there).
+What this measured is **Paddle forced into the VLM's read conditions**, and nothing
+broader. An earlier version of this section concluded "box framing holds for a third
+reader"; that over-reached. The check differs from how the add/scan tool (where the
+operator sees Paddle read correctly "all the time") uses Paddle in four ways:
+
+1. **Padding.** The check pads the detector box by the VLM's tuned pad (6 or 24 px) and
+   upscales short crops; the scan tool reads exactly the drawn rectangle. Paddle
+   returns EVERY text line in its crop, joined, so padding pulls neighbouring text
+   into the read — where the VLM, asked for the centred callout, ignores it. The
+   operator confirmed in the frontend that padding is the largest quality loss.
+2. **Rotation.** Full staged search in the scan tool, upright / ±90 only here.
+3. **Parsing.** The scan tool's `split_count` / `scan_hint` adaptation is absent here,
+   so a leading count ("4x Ø5") parses as the nominal.
+4. **The bar.** Fully right = all four fields equal gold (incl. general tolerances and
+   the characteristic type), not "the value looks right"; it bounds both readers alike.
+
+So the result stands as registered — none of the three uses is shippable with
+Paddle under pipeline crops and parsing — but it does not show that Paddle reads
+worse than the VLM on these values. **Arm A2** (same registration doc, "Arm A2")
+measures Paddle read the way the scan tool reads it, including the operator's
+two-pass idea. Paddle stays the manual add/scan tool's reader meanwhile.
 
 Not closed by this: Paddle's PAGE-level text detection as a proposal source for values
 the VLM never detected (arm B, the September OCR-proposal gate re-run with a stronger
