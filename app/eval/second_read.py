@@ -24,13 +24,18 @@ from app.eval.reparse import (_HINTS, _dump_conventions, _matches_gold,
 # The read must be the pipeline's own: these are the functions extract.py read
 # with, imported rather than copied so the check cannot drift from them.
 from app.pipeline.extract import (_BASELINE_CROP_KNOBS, _best_read, _clamp,
-                                  _is_vertical, _prep_crop, crop_pad_for,
-                                  resolve_crop_knobs)
+                                  _is_vertical, _prep_crop, _safe_read,
+                                  crop_pad_for, resolve_crop_knobs)
+from app.pipeline.ocr.base import OcrResult
 from app.pipeline.parser import parse_value
 from app.pipeline.render import render_page
 
 # A render at the dump's scale reproduces it to float precision (export_share.py).
 _SCALE_TOL = 1e-6
+_PAGE_TOL = 1e-3        # points
+# boxes.detect_boxes' frame strip; pinned against detect_boxes itself in the tests.
+_CV_INSET = 4
+_CV_SUBTYPES = ("gdt", "theoretical", "note_ref")
 
 
 @dataclass
@@ -41,6 +46,11 @@ class SecondRead:
     text: str = ""
     seconds: float = 0.0
     error: bool = False
+    # A box with no area once clamped is never read; it is its own count, not an
+    # "empty read", or a geometry fault would pass for a reader that saw nothing.
+    degenerate: bool = False
+    # Further scored rows that shared this row's `pos` (kept: the first one).
+    duplicates: int = 0
 
 
 _TAXA = ("flagged_correct", "flagged_error", "correct", "escaped_error")
@@ -52,10 +62,12 @@ def _bump(out, key, n=1):
 
 def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
                        statuses: Dict, conventions_for: Callable = _dump_conventions,
-                       backend: str = "", normalizer: str = "") -> Dict:
-    out = {"backend": backend, "normalizer": normalizer,
+                       backend: str = "", normalizer: str = "",
+                       rasteriser: str = "") -> Dict:
+    out = {"backend": backend, "normalizer": normalizer, "rasteriser": rasteriser,
            "gate:n_pairs": 0, "gate:identical": 0, "gate:paddle_error": 0,
            "gate:not_read": 0, "gate:scale_mismatch": 0, "gate:no_drawing": 0,
+           "gate:page_mismatch": 0, "gate:degenerate": 0, "gate:duplicate_pos": 0,
            "gate:n_phantoms": 0, "gate:phantom_identical": 0, "tray:rows": 0,
            "use1:fix": 0, "use1:break": 0,
            "use2:flagged_wrong_paddle_right": 0, "use2:flagged_right_paddle_differs": 0,
@@ -69,11 +81,16 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
     sums = {"correct": 0, "escaped": 0, "false_unflagged": 0, "n_gold": 0}
     counted = 0
     for score in scores:
+        if score.false_unflagged is None:
+            # A report scored before the field existed has no value to sum; a
+            # silent 0 would make the reconciliation lie rather than fail.
+            raise ValueError("stale score without false_unflagged: "
+                             "re-score before --second-read-check")
         dump, gold = dumps[score.doc_id], golds[score.doc_id]
         # A doc with no read must not dilute the guards: its rows are in no
         # base, so the after-counts compare like with like.
         status = statuses.get(score.doc_id)
-        if status in ("scale_mismatch", "no_drawing"):
+        if status in ("scale_mismatch", "page_mismatch", "no_drawing"):
             _bump(out, f"gate:{status}")
             continue
         counted += 1
@@ -94,6 +111,9 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             seconds.append(r.seconds)
             if r.error:
                 _bump(out, "gate:paddle_error")
+            if r.degenerate:
+                _bump(out, "gate:degenerate")
+            out["gate:duplicate_pos"] += r.duplicates
         for pair in score.pairs:
             p, g = preds.get(pair.pred_pos), gold_by_num.get(pair.gold_balloon)
             if p is None or g is None:
@@ -106,6 +126,8 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             r = doc_reads.get(pair.pred_pos)
             if r is None:
                 _bump(out, "gate:not_read")
+                continue
+            if r.degenerate:
                 continue
             empty = not r.text.strip()
             second = parse_value(r.text, hint=names_hint, conventions=names)
@@ -150,6 +172,8 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             r = doc_reads.get(pos)
             if r is None:
                 _bump(out, "gate:not_read")
+                continue
+            if r.degenerate:
                 continue
             empty = not r.text.strip()
             agrees = (not empty) and _same_parse(
@@ -203,15 +227,36 @@ def crop_env(extra) -> Dict:
 class _Counting:
     """extract._safe_read swallows a reader's exception into an empty read; this
     counts it first, so a broken Paddle cannot pass for one that saw nothing."""
-    def __init__(self, reader):
-        self.reader, self.errors = reader, 0
+    def __init__(self, reader, normalize=lambda t: t):
+        self.reader, self.normalize, self.errors = reader, normalize, 0
 
     def read_region(self, image):
         try:
-            return self.reader.read_region(image)
+            res = self.reader.read_region(image)
         except Exception:
             self.errors += 1
             raise
+        # Normalised HERE, before extract._best_read scores the two rotations,
+        # so the rotation is picked on the text the report will parse.
+        return OcrResult(text=self.normalize(res.text or ""), confidence=res.confidence)
+
+
+def rasteriser_version() -> str:
+    """The PDF rasteriser the crops were cut with. The crops are exact only up to
+    this version (the dump was rendered by the GPU container's), so it is recorded
+    in the digest for a later disagreement to be traceable."""
+    import fitz
+    return f"PyMuPDF {fitz.VersionBind}"
+
+
+def cv_read_box(box):
+    """The crop box extract.py read a CV-detected (boxed) callout on: the stored
+    outer box inset by boxes.detect_boxes' 4 px, or the box itself when the inset
+    leaves no area. The stored target_region of a CV row is clamp(outer), and
+    CV rows skip ink-tightening, so this inverts the pipeline exactly."""
+    x0, y0, x1, y1 = box
+    inner = (x0 + _CV_INSET, y0 + _CV_INSET, x1 - _CV_INSET, y1 - _CV_INSET)
+    return box if inner[2] <= inner[0] or inner[3] <= inner[1] else inner
 
 
 def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
@@ -223,26 +268,39 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t):
         render = render_page(pdf_path, dpi=scale * 72.0, out_dir=Path(tmp))
         if abs(render.scale - scale) > _SCALE_TOL * scale:
             return {}, "scale_mismatch"
+        # Same scale on a different page (another sheet, another drawing) would
+        # still put every stored pixel box in the wrong place.
+        if any(abs(a - b) > _PAGE_TOL for a, b in zip(render.page_rect, dump.page_rect)):
+            return {}, "page_mismatch"
         with Image.open(render.png_path) as im:
             page = im.convert("RGB")
     env = crop_env(dump.config.extra)
     _, min_h, max_upscale = resolve_crop_knobs(env)
-    counting = _Counting(reader)
+    counting = _Counting(reader, normalize)
     out = {}
     for c in dump.result.characteristics:
         if c.target_region is None:
             continue
+        if c.pos in out:
+            out[c.pos].duplicates += 1
+            continue
         box = _clamp(c.target_region, render.width, render.height)
         if box[2] <= box[0] or box[3] <= box[1]:
-            out[c.pos] = SecondRead()
+            out[c.pos] = SecondRead(degenerate=True)
             continue
-        crop = _prep_crop(page, box, render.width, render.height,
-                          pad=crop_pad_for(box[3] - box[1], env=env),
+        # Boxed callouts (CV detections; VLM ones never carry a subtype) were read
+        # on the frame-stripped inner box with no pad, and gdt frames upright only.
+        cv = c.subtype in _CV_SUBTYPES
+        read_box = cv_read_box(box) if cv else box
+        crop = _prep_crop(page, read_box, render.width, render.height,
+                          pad=0 if cv else crop_pad_for(read_box[3] - read_box[1], env=env),
                           min_h=min_h, max_upscale=max_upscale)
         before = counting.errors
         t0 = time.perf_counter()
-        text, _, _ = _best_read(counting, crop, _is_vertical(box))
-        out[c.pos] = SecondRead(text=normalize(text or ""),
-                                seconds=time.perf_counter() - t0,
+        if c.subtype == "gdt":
+            text, _ = _safe_read(counting.read_region, crop)
+        else:
+            text, _, _ = _best_read(counting, crop, _is_vertical(read_box))
+        out[c.pos] = SecondRead(text=text or "", seconds=time.perf_counter() - t0,
                                 error=counting.errors > before)
     return out, "ok"

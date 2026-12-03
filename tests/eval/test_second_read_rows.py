@@ -1,11 +1,16 @@
 """read_rows: every scored row's crop rebuilt the way extract.py read it, with
 the DUMP's crop knobs (a pad-6 dump must not be re-read at today's 24)."""
 from app.eval.models import PredictionDump, RunConfig
-from app.eval.second_read import crop_env, read_rows
+from PIL import Image, ImageDraw
+
+from app.eval.second_read import (SecondRead, crop_env, cv_read_box, read_rows,
+                                  second_read_report)
+from app.pipeline import boxes
 from app.models import Characteristic, ExtractionResult
 from app.pipeline.ocr.base import OcrResult
 
 SCALE = 150 / 72.0
+PAGE = (0.0, 0.0, 841.9200439453125, 595.3200073242188)   # the sample page, in points
 
 
 class Recorder:
@@ -22,7 +27,7 @@ class Recorder:
 def _dump(rows, extra=None, scale=SCALE):
     return PredictionDump(doc_id="D", config=RunConfig(model_id="stub", dpi=150,
                                                        extra=extra or {}),
-                          scale=scale, page_rect=(0, 0, 842, 595),
+                          scale=scale, page_rect=PAGE,
                           result=ExtractionResult(characteristics=rows, render_scale=scale))
 
 
@@ -50,7 +55,9 @@ def test_a_vertical_box_is_read_at_both_rotations(sample_pdf):
     rec = Recorder()
     read_rows(_dump(rows, extra={"crop_pad": 24, "crop_min_h": 40, "crop_max_upscale": 3.0}),
               sample_pdf, rec)
-    assert len(rec.sizes) == 2
+    # the box is 40 wide x 120 tall, padded 24 each side: 88 x 168, then read
+    # rotated by -90 and +90, which swaps the sides
+    assert rec.sizes == [(168, 88), (168, 88)]
 
 
 def test_a_raising_reader_is_counted_not_hidden(sample_pdf):
@@ -75,3 +82,81 @@ def test_normalizer_is_applied(sample_pdf):
     reads, _ = read_rows(_dump(rows), sample_pdf, Recorder(text="∅5"),
                          normalize=lambda t: t.replace("∅", "Ø"))
     assert reads[1].text == "Ø5"
+
+
+def test_the_tall_pad_applies_at_and_above_the_threshold(sample_pdf):
+    extra = {"crop_pad": 6, "crop_min_h": 40, "crop_max_upscale": 3.0,
+             "crop_pad_tall": 20, "crop_tall_h": 60}
+    rows = [Characteristic(pos=1, target_region=(200.0, 200.0, 400.0, 260.0), kind="dimension"),
+            Characteristic(pos=2, target_region=(200.0, 300.0, 400.0, 359.0), kind="dimension")]
+    rec = Recorder()
+    read_rows(_dump(rows, extra=extra), sample_pdf, rec)
+    # 60 px high is the first height that gets the tall pad; 59 keeps the base pad
+    assert rec.sizes == [(200 + 40, 60 + 40), (200 + 12, 59 + 12)]
+
+
+def test_the_cv_inset_is_pinned_against_detect_boxes_itself():
+    """If boxes.detect_boxes ever changes its 4 px inset, the crop this check
+    rebuilds for boxed callouts silently stops being the one extract read."""
+    im = Image.new("RGB", (400, 300), "white")
+    ImageDraw.Draw(im).rectangle((100, 100, 180, 130), outline="black", width=2)
+    dets = boxes.detect_boxes(im)
+    assert dets
+    for d in dets:
+        assert cv_read_box(d.outer_box) == d.inner_box
+    assert cv_read_box((0, 0, 6, 20)) == (0, 0, 6, 20)      # degenerate inset: the box
+
+
+def test_a_gdt_row_is_read_upright_on_the_inner_box_without_pad(sample_pdf):
+    # tall enough to be "vertical": a VLM row would be read twice, rotated
+    box = (200.0, 200.0, 240.0, 320.0)
+    rows = [Characteristic(pos=1, target_region=box, kind="gdt", subtype="gdt")]
+    rec = Recorder()
+    read_rows(_dump(rows, extra={"crop_pad": 24, "crop_min_h": 40, "crop_max_upscale": 3.0}),
+              sample_pdf, rec)
+    assert rec.sizes == [(32, 112)]          # inset 4 px a side, pad 0, one upright read
+
+
+def test_a_theoretical_row_is_read_on_the_inner_box_with_the_rotation_search(sample_pdf):
+    box = (200.0, 200.0, 240.0, 320.0)
+    rows = [Characteristic(pos=1, target_region=box, kind="note", subtype="note_ref")]
+    rec = Recorder()
+    read_rows(_dump(rows), sample_pdf, rec)
+    assert rec.sizes == [(112, 32), (112, 32)]       # inner 32 x 112, no pad, rotated
+
+
+def test_a_degenerate_box_is_marked_not_read(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=(300.0, 300.0, 300.0, 340.0), kind="dimension")]
+    rec = Recorder()
+    reads, status = read_rows(_dump(rows), sample_pdf, rec)
+    assert status == "ok" and reads[1].degenerate and rec.sizes == []
+
+
+def test_a_page_that_is_not_the_dumps_page_skips_the_document(sample_pdf):
+    rows = [Characteristic(pos=1, target_region=(200.0, 200.0, 300.0, 240.0), kind="dimension")]
+    d = _dump(rows)
+    d.page_rect = (0.0, 0.0, 612.0, 792.0)
+    reads, status = read_rows(d, sample_pdf, Recorder())
+    assert status == "page_mismatch" and reads == {}
+
+
+def test_rotations_are_chosen_on_the_normalised_text(sample_pdf):
+    """Both orientations return text; only the normalised one parses. The pick
+    must see what the report will parse."""
+    texts = iter(["\u22055", "xx"])
+
+    class Two:
+        def read_region(self, image):
+            return OcrResult(text=next(texts), confidence=0.5)
+    rows = [Characteristic(pos=1, target_region=(200.0, 200.0, 240.0, 320.0), kind="dimension")]
+    reads, _ = read_rows(_dump(rows), sample_pdf, Two(),
+                         normalize=lambda t: t.replace("\u2205", "\u00d8"))
+    assert reads[1].text == "\u00d85"
+
+
+def test_duplicate_positions_are_counted(sample_pdf):
+    box = (200.0, 200.0, 300.0, 240.0)
+    rows = [Characteristic(pos=1, target_region=box, kind="dimension"),
+            Characteristic(pos=1, target_region=box, kind="dimension")]
+    reads, status = read_rows(_dump(rows), sample_pdf, Recorder())
+    assert status == "ok" and reads[1].duplicates == 1

@@ -228,3 +228,48 @@ def test_tray_rows_are_counted_only_for_counted_docs():
     r = _multi(docs, {"A": {1: SecondRead(text="21")}},
                {"A": "ok", "B": "no_drawing"})
     assert r["tray:rows"] == 1
+
+
+def test_a_degenerate_row_is_counted_apart_and_never_judged():
+    score, r = _case([_row(1, 100, 100, "12", "12", True)], [((100, 100), "21")],
+                     {1: SecondRead(degenerate=True)})
+    assert r["gate:degenerate"] == 1
+    assert r["pairs:paddle_empty"] == 0 and r["use1:fix"] == r["use2:flagged_wrong_paddle_right"] == 0
+    assert r["gate:not_read"] == 0
+
+
+def test_duplicate_positions_are_summed_into_the_gate():
+    score, r = _case([_row(1, 100, 100, "21", "21", True)], [((100, 100), "21")],
+                     {1: SecondRead(text="21", duplicates=2)})
+    assert r["gate:duplicate_pos"] == 2
+
+
+def test_a_page_mismatch_doc_is_skipped_and_counted():
+    rows = [_row(1, 100, 100, "21", "21", True)]
+    score, _ = _case(rows, [((100, 100), "21")], {})
+    dump = PredictionDump(doc_id="D", config=RunConfig(model_id="stub", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=rows))
+    r = second_read_report({"D": dump}, {"D": GoldDoc(doc_id="D", pdf="d.pdf", excel="d.xlsx",
+                           page_rect=RECT, characteristics=[])}, [score], {},
+                           {"D": "page_mismatch"})
+    assert r["gate:page_mismatch"] == 1 and r["use3:docs_counted"] == 0
+
+
+def test_a_stale_score_without_false_unflagged_fails_loudly():
+    import pytest
+    score, _ = _case([_row(1, 100, 100, "21", "21", True)], [((100, 100), "21")], {})
+    score.false_unflagged = None
+    with pytest.raises(ValueError, match="stale score without false_unflagged"):
+        _case_report(score)
+
+
+def _case_report(score):
+    return second_read_report({"D": None}, {"D": None}, [score], {}, {"D": "ok"})
+
+
+def test_the_rasteriser_is_recorded_in_the_digest():
+    from app.eval.second_read import rasteriser_version
+    assert rasteriser_version().startswith("PyMuPDF ")
+    r = second_read_report({}, {}, [], {}, {}, rasteriser="PyMuPDF x")
+    assert r["rasteriser"] == "PyMuPDF x"

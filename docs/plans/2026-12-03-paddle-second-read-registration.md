@@ -47,7 +47,8 @@ cheap answer.
   callouts the read used a frame-stripped inner box at pad 0, which is not stored;
   their rebuilt crop is an APPROXIMATION (outer box, normal pad). Results are
   therefore also reported by `kind`, and any use that wins only on
-  `theoretical`/`gdt` rows is quoted with that caveat.
+  `theoretical`/`gdt` rows is quoted with that caveat. (The approximation clause is superseded by
+  Amendment 3 below: those crops ARE reproducible exactly.)
 * **Amendment 2 (2026-12-03, before any measurement):** (a) Use 1 and Use 3
   are priced POST-POLICY (after flags and the drop stages). A product
   implementation must apply them after the drop stages, or be re-priced: a
@@ -59,6 +60,27 @@ cheap answer.
   theoretical/note rows carry the crop caveat for this reason too. (c) The gate
   additionally requires `gate:no_drawing == 0`, `gate:not_read == 0` and
   `use3:base_reconciles` true on every split.
+* **Amendment 3 (2026-12-03, before any measurement):** the CV-boxed rows' read
+  crop IS reproducible exactly, which withdraws amendment 1's approximation
+  caveat. Verified in the code: VLM detections never carry a subtype, so
+  `subtype in {gdt, theoretical, note_ref}` only ever comes from CV boxes
+  (`note_ref` is the relabelled `theoretical`); `boxes.detect_boxes` always sets
+  the inner box to the outer box inset 4 px, falling back to the outer box if
+  that is degenerate; CV rows skip ink-tightening, so the stored `target_region`
+  is `clamp(outer)`; `extract.py` read them on the inner box with pad 0, and
+  `gdt` rows through `read_region_gdt` with no rotation search. `read_rows`
+  mirrors this (`gdt`: one upright read of the second reader; the others: the
+  rotation search on the inner box), and a test pins the 4 px inset against
+  `detect_boxes` itself. Every scored row's crop is therefore rebuilt exactly,
+  up to the PDF rasteriser version: the check renders locally and the dump was
+  rendered in the GPU container, so the PyMuPDF version is recorded in the
+  digest as `rasteriser`. Also: the page's `page_rect` must match the dump's
+  (1e-3 pt) or the document is skipped as `page_mismatch`; the second reader's
+  text is normalised BEFORE the rotation is chosen; a degenerate box (no area
+  once clamped) is counted as `gate:degenerate`, never as an empty read; two
+  scored rows sharing a `pos` are counted as `gate:duplicate_pos`. The gate
+  additionally requires `gate:degenerate == 0`, `gate:page_mismatch == 0` and
+  `gate:duplicate_pos == 0` on every split.
 * **Gate (must hold or nothing is quotable):** re-parsing each row's STORED VLM
   text through the same parse path reproduces the control (`identical ==
   n_pairs`, the `--reparse-check` discipline; this validates the PARSE side, not
