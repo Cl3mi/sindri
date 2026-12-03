@@ -70,7 +70,12 @@ class PaddleBackend:
     def __init__(self, engine=None):
         self._engine = engine
 
-    def read_region(self, image: Image.Image) -> OcrResult:
+    def _predict(self, image: Image.Image):
+        """One engine call, shared by read_region and detect_lines so the two
+        can never disagree about what Paddle saw. Returns (size, n_detected,
+        raw, kept): raw is every (text, score) as detected, for the debug
+        switch; kept is [(box, text, score)] for the non-empty lines, text with
+        the diameter look-alikes mapped. Raises like read_region."""
         if self._engine is None:
             self._engine = _build_engine()
         rgb = image.convert("RGB")
@@ -90,16 +95,31 @@ class PaddleBackend:
         texts = list(page.get("rec_texts", []))
         scores = list(page.get("rec_scores", []))
         boxes = list(page.get("rec_boxes", []))
+        kept = []
+        for b, t, s in zip(boxes, texts, scores):
+            t = t.strip()
+            if t:
+                x0, y0, x1, y1 = (int(v) for v in b)
+                # PP-OCR reads a printed Ø as U+2205 (empty set) or U+2300
+                # (diameter sign); parser.py only knows Ø, so those rows
+                # parsed as Distance.
+                kept.append(((x0, y0, x1, y1), t.translate(_DIAMETER_SIGNS),
+                             float(s)))
+        return rgb.size, len(texts), list(zip(texts, scores)), kept
 
-        kept = [(b, t.strip(), s) for b, t, s in zip(boxes, texts, scores)
-                if t.strip()]
+    def detect_lines(self, image: Image.Image):
+        """Per-line (box, text, score) in the image's pixel frame: what arm A2's
+        two-pass read uses to find the callout's own lines in a padded window."""
+        return self._predict(image)[3]
+
+    def read_region(self, image: Image.Image) -> OcrResult:
+        (w, h), n_detected, raw, kept = self._predict(image)
         # Counts and sizes only: the text is client data. SINDRI_PADDLE_DEBUG
         # is the operator's switch for seeing it on their own terminal.
-        w, h = rgb.size
         print(f"[sindri.ocr] paddle read {w}x{h}: {len(kept)} text(s)"
-              f" of {len(texts)} detected", file=sys.stderr, flush=True)
+              f" of {n_detected} detected", file=sys.stderr, flush=True)
         if os.getenv("SINDRI_PADDLE_DEBUG"):
-            print(f"[sindri.ocr] paddle raw: {list(zip(texts, scores))!r}",
+            print(f"[sindri.ocr] paddle raw: {raw!r}",
                   file=sys.stderr, flush=True)
         if not kept:
             return OcrResult(text="", confidence=0.0)
@@ -109,8 +129,6 @@ class PaddleBackend:
         # (CLAUDE.md §5), so it counts as 0 rather than propagating.
         confs = [0.0 if not math.isfinite(float(s)) else min(1.0, max(0.0, float(s)))
                  for _, s in ordered]
-        # PP-OCR reads a printed Ø as U+2205 (empty set) or U+2300 (diameter
-        # sign); parser.py only knows Ø, so those rows parsed as Distance.
-        text = " ".join(t for t, _ in ordered).translate(_DIAMETER_SIGNS)
+        text = " ".join(t for t, _ in ordered)
         return OcrResult(text=text,
                          confidence=sum(confs) / len(confs))
