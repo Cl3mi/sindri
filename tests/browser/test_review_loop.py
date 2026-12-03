@@ -39,7 +39,8 @@ def test_enter_accepts_and_moves_to_the_next(page):
 
 
 def test_under_review_filter_enter_lands_on_the_row_below(page):
-    assert "review" in page.locator('tr[data-id="r7"]').get_attribute("class")
+    cls = page.locator('tr[data-id="r7"]').get_attribute("class")
+    assert "review" in (cls or "").split()        # "review", not "reviewed"
     page.keyboard.press("2")                      # Review filter
     _select(page, "r7")
     page.keyboard.press("Enter")
@@ -52,11 +53,11 @@ def test_under_review_filter_enter_lands_on_the_row_below(page):
 def test_delete_then_digit_deletes_and_advances(page):
     _select(page, "r2")
     page.keyboard.press("Delete")
-    page.wait_for_timeout(200)
+    page.wait_for_function("() => !document.querySelector('.marker[data-id=\"r2\"]')")
     assert page.locator('.marker[data-id="r2"]').count() == 0
     assert _selected(page) == "r3"
     page.keyboard.press("1")                      # reason for the delete
-    page.wait_for_timeout(200)
+    page.wait_for_function("() => !document.querySelector('.reason-popover')")
     assert page.locator(".reason-popover").count() == 0
     assert _selected(page) == "r3"
 
@@ -85,7 +86,7 @@ def test_alt_arrow_nudges_and_plain_arrow_does_not(page):
     assert abs(_center(page, "r8")[0] - x0) < 0.5
     page.keyboard.press("Alt+ArrowRight")
     page.wait_for_timeout(150)
-    assert _center(page, "r8")[0] > x0
+    assert _center(page, "r8")[0] > x0 + 0.5
     assert page.url == url                        # Alt+→ is not browser "forward"
 
 
@@ -106,5 +107,13 @@ def test_loop_keys_do_nothing_on_the_work_list(page):
     page.wait_for_timeout(300)
     page.goto(doc_url)
     page.wait_for_selector('.marker[data-id="r6"]')
+    assert page.locator('.marker[data-id="r6"]').count() == 1
+    assert "reviewed" not in page.locator('tr[data-id="r6"]').get_attribute("class")
+    # Returning via the hash keeps the in-memory session, so the checks above
+    # never touch the SERVER journal. Wait past the journal's 500 ms flush
+    # backoff so any pending event has been sent, then reload from the server.
+    page.wait_for_timeout(1000)
+    page.reload()
+    page.wait_for_selector('.marker[data-id="r6"]', timeout=30000)
     assert page.locator('.marker[data-id="r6"]').count() == 1
     assert "reviewed" not in page.locator('tr[data-id="r6"]').get_attribute("class")
