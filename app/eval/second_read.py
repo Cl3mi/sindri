@@ -249,6 +249,10 @@ def second_read_report(dumps: Dict, golds: Dict, scores: List, reads: Dict,
             if not flagged and not agrees:
                 _bump(out, "use3:phantoms_flagged")
                 _bump(out, f"kind:{p.kind or 'unknown'}:use3:phantoms_flagged")
+                # Same split as the pair counters, so the orientation columns
+                # sum to the unsplit total for every use3 counter.
+                _bump(out, "orient:" + ("vertical" if r.vertical else "horizontal")
+                      + ":use3:phantoms_flagged")
     after = {"correct": base["correct"] - out["use3:cost_correct"],
              "escaped": base["escaped"] - out["use3:caught_escaped"],
              "false_unflagged": base["false_unflagged"] - out["use3:phantoms_flagged"],

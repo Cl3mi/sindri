@@ -414,3 +414,15 @@ def test_orientation_split_mirrors_the_use_counters():
     assert g("orient:vertical:paddle_right") == 2 and g("orient:horizontal:paddle_right") == 0
     # The unsplit totals are unchanged by the split.
     assert g("use1:fix") == 1 and g("use1:break") == 1
+
+
+def test_flagged_phantoms_are_split_by_orientation_too():
+    """Unflagged phantoms the second read contradicts are use3's third counter;
+    the orientation split must sum to the unsplit total like the other two."""
+    rows = [_row(1, 100, 100, "7", "7", False), _row(2, 300, 300, "8", "8", False)]
+    reads = {1: SecondRead(text="", vertical=True), 2: SecondRead(text="9")}
+    r = _case_full(rows, [], reads)
+    g = lambda k: r.get(k, 0)
+    assert g("use3:phantoms_flagged") == 2
+    assert g("orient:vertical:use3:phantoms_flagged") == 1
+    assert g("orient:horizontal:use3:phantoms_flagged") == 1
