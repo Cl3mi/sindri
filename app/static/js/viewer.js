@@ -14,7 +14,9 @@
 import {
   state, on, emit, clearSelection, showAnchorFor,
   apply, opAddRow, opDeleteRow, opMoveRow, opMoveTarget, opDeleteRegion, reasonIO,
+  isVisibleRow,
 } from './state.js';
+import { navList, nextAfter, keyAction } from './reviewloop.js';
 import { readRegion } from './api.js';
 import { dragBox, settleBox, beyondDeadZone } from './anchor.js';
 import { openReason, settleReasonPrompt } from './reasons.js';
@@ -437,15 +439,21 @@ function bindKeys() {
       if (state.selectedId) {
         // Captured now: the selection can move while the prompt is open.
         const id = state.selectedId;
+        // The list BEFORE the delete decides where to land (review loop).
+        const before = navList(state.rows, isVisibleRow);
         // Anchored on the balloon being deleted, so the prompt sits next to
         // what it asks about rather than in a corner of the window.
         const marker = markerLayer.querySelector(`.marker[data-id="${cssEsc(id)}"]`);
         openReason('delete', (reason) => opDeleteRow(id, reason), marker, reasonIO).commit();
+        // The delete is journaled at commit; a digit then labels it through
+        // the open card (selection is not an op, so the card stays open).
+        selectAndCenter(nextAfter(before, id));
         e.preventDefault();
       }
     }
-    // nudge selected
-    if (state.selectedId && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+    // nudge selected: Alt+arrows (Shift = x10). Plain arrows step through the
+    // values now (review loop, shortcuts.js).
+    if (state.selectedId && keyAction(e) === 'nudge') {
       e.preventDefault();
       const step = (e.shiftKey ? 10 : 1) / zoom;     // step in plan pixels
       const row = state.rows.find((r) => r.id === state.selectedId);
@@ -772,4 +780,17 @@ export function flashAndCenter(id) {
     void m.offsetWidth;                  // restart animation
     m.classList.add('flash');
   }
+}
+
+// Select a value the way a balloon click does, scroll its table row into view
+// and centre the drawing on it (review loop). null clears the selection.
+export function selectAndCenter(id) {
+  if (!id) { clearSelection(); return; }
+  state.selectedId = id;
+  state.anchorId = id;
+  emit('select', id);
+  emit('change');
+  const tr = document.querySelector(`tr[data-id="${cssEsc(id)}"]`);
+  tr?.scrollIntoView({ block: 'nearest' });
+  flashAndCenter(id);
 }
