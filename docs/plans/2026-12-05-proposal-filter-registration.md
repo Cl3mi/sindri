@@ -13,7 +13,7 @@ pipeline's own detections.
 
 | rule | keeps a proposal when | mechanism |
 |---|---|---|
-| `parses` | its text, through `scan_text` (look-alikes, count split, scan hint) and `parse_value`, yields a nominal | notes, table text and part numbers rarely parse as a dimension |
+| `parses` | its text, through `scan_text` (look-alikes, count split, scan hint) and `parse_value`, yields a nominal, AND at most 2 letters remain once the words MIN/MAX are removed (Amendment 1) | notes, table text and part numbers rarely read as a dimension |
 | `confident` | the source's line score ≥ 0.90 (Paddle's recognition score; NaN fails) | junk lines on hatching and geometry read with low scores |
 | `callout_height` | its text height (short side) is within [0.75, 1.33] × the median height of the dimension-shaped lines Paddle found ON the pipeline's own boxes in the same drawing. Fewer than 3 such lines → the rule keeps everything | dimension text has one height per drawing; title, table and note text often differ |
 | `in_view` | its centre lies inside a drawing view from `views.ink_views` (the F1.2 detection, with grid-line barriers, title block cleared) | callouts sit around the part; tables and notes form their own regions |
@@ -54,6 +54,20 @@ is seen.
 * If no subset is eligible, far proposals are mostly real dimension text the client does
   not balloon. That is the verifier's lesson again (`2026-10-07-verifier-result.md`), and
   the tray is the wrong place for them.
+
+## Amendment 1 (2026-12-05, before any measurement)
+
+A probe of `parse_value` on SYNTHETIC strings showed it finds a nominal in nearly any
+text with a digit:
+* `Blatt 2` → 2, `Rev. 3` → 3, `ISO 1302` → 1302, `DIN ISO 2768-mK` → 2768,
+  `SCHNITT B-B 2` → 2.
+
+The proposal filter already requires a digit, so `parses` as first written would remove
+almost nothing. It now also requires at most 2 letters left after removing MIN/MAX.
+* Kept: `Ø12 +0.1`, `R6 (2x)`, `M8x1.25`, `Ø20 H7`, `0.1 A`.
+* Dropped: the words and standards above.
+
+No client data was looked at, and no count had been produced.
 
 ## 5. Caveats
 
