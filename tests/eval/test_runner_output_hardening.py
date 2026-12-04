@@ -124,6 +124,12 @@ CLASS_A = {
     "second-read-out": (lambda t, r, o: _score_argv(
         t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--second-read-check",
         "--second-read-out", str(o)), "second-read-check-digest"),
+    # The sample page does not match the dump's page, so the document is
+    # skipped as page_mismatch before any OCR runs: the digest is still written.
+    "proposal-out": (lambda t, r, o: _score_argv(
+        t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--proposal-check",
+        "--proposal-source", "tesseract", "--proposal-out", str(o)),
+        "proposal-check-digest"),
     # The tally carries the deck's own kind as its first key already, and
     # review-serve writes the same file; using that kind keeps the two
     # writers able to replace each other's output (see runner).
@@ -540,7 +546,8 @@ def test_verify_claims_its_dir_and_never_writes_its_input(tmp_path, roots,
     ("--policy-out", "--policy-check"), ("--gentol-out", "--gentol-check"),
     ("--phantom-out", "--phantom-profile"), ("--drop-out", "--drop-check"),
     ("--class-out", "--class-check"),
-    ("--second-read-out", "--second-read-check")])
+    ("--second-read-out", "--second-read-check"),
+    ("--proposal-out", "--proposal-check")])
 def test_a_digest_flag_without_its_check_is_refused(out_flag, check_flag,
                                                     tmp_path, roots, capsys):
     """Review round 2 (F): `--phantom-out x` without `--phantom-profile`

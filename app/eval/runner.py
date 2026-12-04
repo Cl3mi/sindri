@@ -698,6 +698,7 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("class_check", False), ("class_out", None),
     ("second_read_check", False), ("second_read_out", None),
     ("second_read_variant", "pipeline"),
+    ("proposal_check", False), ("proposal_out", None), ("proposal_source", None),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
@@ -762,7 +763,8 @@ _SCORE_DIGEST_FLAGS = (("policy_out", "policy-check-digest"),
                        ("phantom_out", "phantom-profile-digest"),
                        ("drop_out", "drop-check-digest"),
                        ("class_out", "class-check-digest"),
-                       ("second_read_out", "second-read-check-digest"))
+                       ("second_read_out", "second-read-check-digest"),
+                       ("proposal_out", "proposal-check-digest"))
 # The flag that fills each of those digests, in the same order.
 _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--gentol-out", "gentol_check", "--gentol-check"),
@@ -770,7 +772,30 @@ _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--drop-out", "drop_check", "--drop-check"),
                        ("--class-out", "class_check", "--class-check"),
                        ("--second-read-out", "second_read_check",
-                        "--second-read-check"))
+                        "--second-read-check"),
+                       ("--proposal-out", "proposal_check", "--proposal-check"))
+
+
+def _proposal_source_available(source: str) -> bool:
+    """Whether --proposal-source can run on this host. Checked before any
+    client data loads: a source that raised on every page would otherwise read
+    as "proposes nothing", i.e. as a NO-GO for the detector it never ran."""
+    import importlib.util
+    import shutil
+    if source == "paddle":
+        return importlib.util.find_spec("paddleocr") is not None
+    return (shutil.which("tesseract") is not None
+            and importlib.util.find_spec("pytesseract") is not None)
+
+
+def _proposal_line_fn(source: str):
+    """The per-image line finder for a --proposal-source, built once."""
+    from app.eval import proposal_check as pc
+    if source == "paddle":
+        from app.pipeline.ocr.paddle_backend import PaddleBackend
+        backend = PaddleBackend()
+        return lambda image: pc.paddle_lines(image, backend)
+    return pc.tesseract_lines
 
 
 def _inputs(args, *names):
@@ -1037,6 +1062,26 @@ def _cmd_score(args):
                   "with detect_lines (OCR_BACKEND=paddle); refusing.",
                   file=sys.stderr)
             return 1
+    # Arm B's check, vetted like the second read: before gold, dumps or the
+    # report are touched, so a refused run loads no client data.
+    proposal_source = getattr(args, "proposal_source", None)
+    if getattr(args, "proposal_check", False):
+        if not getattr(args, "pdfs", None):
+            print("ERROR: --proposal-check needs --pdfs: it proposes on the "
+                  "drawings.", file=sys.stderr)
+            return 1
+        if proposal_source is None:
+            print("ERROR: --proposal-check needs --proposal-source "
+                  "(tesseract or paddle); there is no default.", file=sys.stderr)
+            return 1
+        if not _proposal_source_available(proposal_source):
+            print("ERROR: the --proposal-source named cannot run here (its OCR "
+                  "package or binary is missing); refusing.", file=sys.stderr)
+            return 1
+    elif proposal_source is not None:
+        print("ERROR: --proposal-source only means something with "
+              "--proposal-check.", file=sys.stderr)
+        return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
         # Checked BEFORE scoring: a bad path fails in seconds, and a refusal
@@ -1328,6 +1373,24 @@ def _cmd_score(args):
               f"errors={sr['gate:paddle_error']} use1 fix={sr['use1:fix']} "
               f"break={sr['use1:break']} use3 caught={sr['use3:caught_escaped']} "
               f"cost={sr['use3:cost_correct']}")
+    # Arm B (2026-12-04): proposals on the SCORED dumps (after --reapply-policy
+    # if given), so the isolated misses are today's; the report is untouched.
+    if getattr(args, "proposal_check", False):
+        from app.eval.proposal_check import propose, proposal_check
+        line_fn = _proposal_line_fn(proposal_source)
+        drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
+        pc = proposal_check(dumps, gold, scores, drawings, params,
+                            lambda image, existing: propose(image, line_fn, existing),
+                            source=proposal_source)
+        if "proposal_out" in digest_targets:
+            write_json_digest(digest_targets["proposal_out"],
+                              "proposal-check-digest", pc)
+        print(f"proposal-check[{proposal_source}]: docs={pc['docs']} "
+              f"isolated={pc.get('isolated', 0)} "
+              f"covered={pc.get('isolated_covered', 0)} "
+              f"far_per_doc={pc['far_per_doc']} "
+              f"mismatch={pc['scale_mismatch']}/{pc['page_mismatch']} "
+              f"no_drawing={pc['no_drawing']}")
     # The review deck holds client text, so it goes to a file inside a
     # protected root and only its row COUNT is printed -- this stdout may be an
     # agent's context.
@@ -1665,6 +1728,15 @@ def main(argv=None) -> int:
                         "detect_lines (PaddleBackend)")
     p.add_argument("--second-read-out", default=None,
                    help="write the --second-read-check JSON here (counts only)")
+    p.add_argument("--proposal-check", action="store_true",
+                   help="CPU (arm B): count text-detector proposals landing on "
+                        "misses the detector never boxed (needs --pdfs and "
+                        "--proposal-source); the report is untouched")
+    p.add_argument("--proposal-source", choices=("tesseract", "paddle"),
+                   default=None,
+                   help="with --proposal-check: the text detector proposing lines")
+    p.add_argument("--proposal-out", default=None,
+                   help="write the --proposal-check JSON here (counts only)")
     p.add_argument("--reapply-policy", action="store_true",
                    help="score as if today's parser and ACTIVE policy rules "
                         "had produced the dumps -- DERIVED, exact for "
