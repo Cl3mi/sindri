@@ -76,18 +76,42 @@ def _good(text: str, conf: float) -> bool:
     return bool(parse_value(text).nominal) and conf >= LOW_CONF
 
 
+def _is_tall(crop: Image.Image) -> bool:
+    # Same rule as `extract._is_vertical`, so a rectangle the reviewer draws
+    # around a vertical callout is searched the way auto-detection reads one.
+    return crop.height > crop.width * 1.3
+
+
+def _stages(crop: Image.Image) -> List[Tuple[int, ...]]:
+    """A tall rectangle starts with the quarter turns. A reader shown sideways
+    text upright can return a confident digit-like misread that `_good`
+    accepts, and the search then never rotates: arm A2 (2026-12-04, result
+    §4b) measured vertical callouts fully right 2-12% this way, against 58%
+    for the VLM. Upright stays the fallback for a short value in a tall box."""
+    if _is_tall(crop):
+        return [_STAGES[1], _STAGES[0], _STAGES[2]]
+    return _STAGES
+
+
 def read_best_rotation(backend, crop: Image.Image) -> RotatedRead:
-    upright = _read(backend, crop, 0)
-    upright_score = _score(*upright)
-    best = RotatedRead(upright[0], upright[1], 0)
-    best_score = upright_score
-    if _good(*upright):
+    stages = _stages(crop)
+    # The first stage is the reference read; it is picked on score alone, as
+    # `extract._best_read` picks between +-90. Every later stage must beat it
+    # by ROTATION_MARGIN.
+    best, best_score = None, float("-inf")
+    for angle in stages[0]:
+        text, conf = _read(backend, crop, angle)
+        s = _score(text, conf)
+        if s > best_score:
+            best, best_score = RotatedRead(text, conf, angle), s
+    first_score = best_score
+    if _good(best.text, best.confidence):
         return best
-    for stage in _STAGES[1:]:
+    for stage in stages[1:]:
         for angle in stage:
             text, conf = _read(backend, crop, angle)
             s = _score(text, conf)
-            if s > best_score and s - upright_score >= ROTATION_MARGIN:
+            if s > best_score and s - first_score >= ROTATION_MARGIN:
                 best, best_score = RotatedRead(text, conf, angle), s
         if _good(best.text, best.confidence):
             break

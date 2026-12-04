@@ -128,3 +128,44 @@ def test_a_correct_but_unconfident_upright_read_is_not_replaced_by_fragmented_no
     r = read_best_rotation(Noisy(), _upright())
     assert (r.text, r.angle) == ("120+0.30", 0)
     assert _score("120+0.30", 0.0) > _score("2 X 0 90", 0.745) + ROTATION_MARGIN
+
+
+class JunkWhenSideways(UprightOnlyBackend):
+    """A reader like Paddle on vertical text: anything it cannot read upright
+    still comes back as a confident, digit-like string, which `_good` accepts.
+    Arm A2 (2026-12-04, result §4b) measured this on real callouts: vertical
+    values fully right 2-12% under the scan tool's search against 58% for the
+    VLM, because the upright misread stopped the search before any rotation."""
+
+    def read_region(self, image):
+        r = super().read_region(image)
+        return r if r.text else OcrResult(text="11", confidence=0.9)
+
+
+def test_a_tall_rectangle_is_read_sideways_before_upright():
+    for printed in (90, -90):
+        r = read_best_rotation(JunkWhenSideways(), _printed_at(printed))
+        assert (r.text, r.angle) == (TEXT, -printed), printed
+
+
+def test_a_tall_rectangle_read_well_sideways_costs_two_calls():
+    """Both quarter turns are read, as `extract._best_read` does for a vertical
+    box, because a sideways read cannot tell +90 from -90 by shape alone."""
+    b = JunkWhenSideways()
+    read_best_rotation(b, _printed_at(90))
+    assert b.calls == 2
+
+
+def test_a_tall_rectangle_holding_upright_text_still_reads_upright():
+    """The reviewer may draw a tall box around a short horizontal value; when
+    neither quarter turn reads, upright is still tried."""
+    tall = Image.new("RGB", (160, 260), "white")
+    tall.paste(_upright(), (0, 100))
+    r = read_best_rotation(UprightOnlyBackend(), tall)
+    assert (r.text, r.angle) == (TEXT, 0)
+
+
+def test_a_wide_rectangle_keeps_the_one_call_upright_path():
+    b = JunkWhenSideways()
+    r = read_best_rotation(b, _printed_at(0))
+    assert (r.text, r.angle, b.calls) == (TEXT, 0, 1)
