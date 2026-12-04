@@ -1225,8 +1225,14 @@ GPU days.
   `read_best_rotation` stops on a plausible upright misread (arm A forced ±90 for tall
   boxes) — the add tool shares this weakness. Horizontal only Paddle ~24% vs VLM 42%,
   losing most on stacked tolerances. With tight framing Paddle still does not beat the
-  VLM. `score --second-read-check [--second-read-variant]` remains to price any reader. Not closed: Paddle's PAGE detection as tray
-  proposals (arm B), a detection-recall question with its own gate.
+  VLM. `score --second-read-check [--second-read-variant]` remains to price any reader.
+  **Scan-tool fix kept (2026-12-05, `69b39cf`):** a tall rectangle reads ±90 before
+  upright; on the A2 tight read, vertical 36 → 96 of 294, horizontal bit-identical.
+  **Arm B (Paddle PAGE detection as tray proposals) is GO-WITH-FILTER, not closed**
+  (`2026-12-05-paddle-proposals-result.md`, train only): Paddle covers 87 of 204 isolated
+  train misses (42.6%; tesseract 25.0% — train is not September's dev 10%), but 35.3
+  far-from-gold proposals per drawing (cap 20). Next: a registered gold-free proposal
+  filter on train (`score --proposal-check` prices it), then tray pricing on dev/test.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any

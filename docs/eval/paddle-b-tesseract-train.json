@@ -1,0 +1,20 @@
+{
+ "kind": "proposal-check-digest",
+ "source": "tesseract",
+ "docs": 49,
+ "no_drawing": 0,
+ "scale_mismatch": 0,
+ "page_mismatch": 0,
+ "isolated": 204,
+ "isolated_covered": 51,
+ "contended": 187,
+ "contended_covered": 132,
+ "isolated_near_tray": 24,
+ "proposals": 1056,
+ "near_unmatched_gold": 216,
+ "near_matched_gold": 300,
+ "far_from_gold": 540,
+ "isolated_covered_frac": 0.25,
+ "contended_covered_frac": 0.7059,
+ "far_per_doc": 11.0204
+}
