@@ -69,6 +69,11 @@ almost nothing. It now also requires at most 2 letters left after removing MIN/M
 
 No client data was looked at, and no count had been produced.
 
+Also fixed in the same amendment, while writing the tests: when `ink_views` finds no
+view on a drawing, `in_view` keeps every line. It cannot judge there, as
+`callout_height` cannot with fewer than 3 calibration lines. Dropping everything
+would score a CV failure as a perfect filter.
+
 ## 5. Caveats
 
 DERIVED, local rasterisation, as arm B. `in_view` and `not_boxed` use the pipeline's CV
