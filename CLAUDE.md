@@ -1219,7 +1219,13 @@ GPU days.
   in neighbours, and the operator confirmed padding is the largest quality loss. It
   does NOT show Paddle reads worse than the VLM; arm A2 (tight box, two-pass, line
   selection; same registration doc) measures Paddle read as the scan tool reads it.
-  `score --second-read-check` remains as the tool to price any second reader. Not closed: Paddle's PAGE detection as tray
+  **Arm A2 (2026-12-04, result §4b): also REJECTED, all gates pass.** Train fully right
+  tight 19.1% / twopass 18.6% / lineselect 15.4% vs VLM 47.8%; Use 1 fix/break 5/143,
+  6/133, 4/149. Vertical callouts (38% of pairs) collapse to 2-12% because
+  `read_best_rotation` stops on a plausible upright misread (arm A forced ±90 for tall
+  boxes) — the add tool shares this weakness. Horizontal only Paddle ~24% vs VLM 42%,
+  losing most on stacked tolerances. With tight framing Paddle still does not beat the
+  VLM. `score --second-read-check [--second-read-variant]` remains to price any reader. Not closed: Paddle's PAGE detection as tray
   proposals (arm B), a detection-recall question with its own gate.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).

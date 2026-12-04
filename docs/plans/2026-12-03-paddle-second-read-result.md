@@ -74,6 +74,51 @@ the VLM never detected (arm B, the September OCR-proposal gate re-run with a str
 detector, proposals into the suggestion tray). It is a different question (detection
 recall, not read quality) and keeps its own registration.
 
+## 4b. Arm A2 — Paddle read like the scan tool (2026-12-04)
+
+Registered in the same doc ("Arm A2") before measurement; digests
+`docs/eval/paddle-a2-{tight,twopass,lineselect}-{train,dev,test}.json`. **Gate passes on
+all nine runs** (identical = n_pairs, every gate count 0, reconciles, PaddleBackend,
+scan normaliser, variant recorded).
+
+| train (774 pairs) | Paddle fully right | Use 1 fix / break | Use 3 delivered / rate |
+|---|---|---|---|
+| arm A (pipeline crop + parse) | 222 (28.7%) | 7 / 75 | 0.887 → 0.861 / −0.065 |
+| `tight` | 148 (19.1%) | 5 / 143 | 0.887 → 0.881 / −0.069 |
+| `twopass` | 144 (18.6%) | 6 / 133 | 0.887 → 0.885 / −0.066 |
+| `lineselect` | 119 (15.4%) | 4 / 149 | 0.887 → 0.865 / −0.068 |
+
+**Every variant fails Use 1 and Use 3 on train, so none is selected: A2 is REJECTED as
+registered.** Dev/test are diagnostic only (e.g. `twopass` dev delivered 0.53 → 0.60
+after failing train).
+
+**Why A2 scored below arm A — vertical callouts** (the orientation split, train):
+
+| | vertical (294) | horizontal (480) |
+|---|---|---|
+| VLM fully right | 170 (58%) | 200 (42%) |
+| `tight` | 36 (12%) | 112 (23%) |
+| `twopass` | 27 (9%) | 117 (24%) |
+| `lineselect` | 6 (2%) | 113 (24%) |
+
+The scan tool's `read_best_rotation` reads the crop UPRIGHT first and stops when that
+read looks plausible; Paddle reading vertical text upright returns digit-like junk that
+passes, so the search never rotates. Arm A forced ±90 on tall boxes (`_best_read`). A2
+changed crop, parse AND this rotation behaviour; the rotation change dominates. The same
+weakness exists in the add tool itself for vertical callouts.
+
+**On horizontal callouts alone Paddle is ~24% fully right against the VLM's 42%.**
+Per field (train, `tight`): nominal 365 vs VLM 476, upper tolerance 294 vs 459, lower
+291 vs 454, characteristic type 451 vs 555 — the tolerances lose most (stacked
+tolerances come back as separate lines; the VLM assigns them to the right columns
+far more often). Arm A's horizontal-only rate is not in its digests (they predate the
+split); a `pipeline` re-run on train would give it (diagnostic).
+
+**Reading:** with the operator's tight framing Paddle still does not beat the VLM on
+the values the VLM gets wrong, on any split. Paddle remains the add tool's reader; a
+likely add-tool improvement is to rotate tall rectangles first (as `_best_read` does),
+to be checked separately.
+
 ## 5. Caveats
 
 Derived from stored boxes, not a predict run; the page is rasterised locally (PyMuPDF
