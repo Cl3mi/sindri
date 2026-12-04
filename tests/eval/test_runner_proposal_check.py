@@ -29,6 +29,8 @@ def test_proposal_check_writes_a_counts_only_digest(tmp_path):
     assert r["source"] == "tesseract"
     assert r["docs"] == 1                     # the drawing was proposed on
     assert "isolated_covered" in r and "far_per_doc" in r
+    # B-filter: every subset priced on the real page's views and rectangles.
+    assert len(r["filters"]) == 31 and "selected" in r
 
 
 @needs_tesseract

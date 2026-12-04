@@ -1,21 +1,27 @@
 """CPU feasibility count for text-detector proposals (arm B), before any tray
 pricing or GPU is spent.
 
-Registration: docs/plans/2026-12-04-paddle-proposals-registration.md. September
-asked this of tesseract (6 of 58 isolated dev misses covered, NO-GO; the
-reverted d58e890). Arm B asks it of Paddle's page-level detection, through the
-SAME dimension-line filter, so the detector is the only variable.
+Registrations: docs/plans/2026-12-04-paddle-proposals-registration.md (arm B)
+and 2026-12-05-proposal-filter-registration.md (B-filter). September asked this
+of tesseract (6 of 58 isolated dev misses covered, NO-GO; the reverted
+d58e890). Arm B asks it of Paddle's page-level detection, through the SAME
+dimension-line filter, so the detector is the only variable.
 
 For each scored document: render the ORIGINAL at the dump's scale, mask the
 CV-found legend and title block the way extract() does (the VLM notes locator
-is skipped, so `far_from_gold` is an upper bound), propose dimension-shaped
-lines in two orientations, drop those touching a box the pipeline already has
-(a balloon OR a tray suggestion), and count how many misses get a proposal
-inside the match gate. Counts only."""
+is skipped, so `far_from_gold` is an upper bound), find dimension-shaped lines
+in two orientations, and split them: a line touching a box the pipeline already
+has (a balloon OR a tray suggestion) calibrates the drawing's callout height,
+any other line is a proposal. Count how many misses get a proposal inside the
+match gate, unfiltered and under every subset of the B-filter rules. Counts
+only."""
+import itertools
 import math
+import statistics
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image
 
@@ -26,6 +32,7 @@ from app.eval.second_read import _PAGE_TOL, _SCALE_TOL
 from app.pipeline.render import render_page
 
 Box = Tuple[int, int, int, int]
+Line = Tuple[Box, str, float]     # (page-pixel box, text, source's 0-1 score)
 SOURCES = ("tesseract", "paddle")
 
 # September's filter (ece69a3), unchanged: a callout, not a sentence, a part
@@ -36,17 +43,30 @@ _MIN_H, _MAX_H = 12, 120      # render px; the SHORT side is the text height
 _TESS_MIN_CONF = 50.0         # tesseract word confidence, 0-100
 _TESS_CONFIG = "--psm 11"     # sparse text: anywhere on the page, no layout
 
+# B-filter rules, in the registration's order; a subset's name joins them so.
+RULES = ("parses", "confident", "callout_height", "in_view", "not_boxed")
+_MIN_SCORE = 0.90
+_HEIGHT_BAND = (0.75, 1.33)
+_MIN_CALIBRATION = 3
+_MAX_LETTERS = 2
+# Registered selection rule (B-filter §3).
+_MAX_FAR_PER_DOC = 20.0
+_MIN_COVERED_FRAC = 0.20
 
-def dimension_lines(lines: Sequence[Tuple[Box, str]]) -> List[Box]:
+
+def _short_side(box) -> float:
+    return min(box[2] - box[0], box[3] - box[1])
+
+
+def dimension_lines(lines: Sequence[Line]) -> List[Line]:
     out = []
-    for box, text in lines:
+    for box, text, score in lines:
         digits = [len(run) for run in _digit_runs(text)]
         if not digits or len(text) > _MAX_CHARS or max(digits) > _MAX_DIGIT_RUN:
             continue
-        x0, y0, x1, y1 = box
-        if not _MIN_H <= min(x1 - x0, y1 - y0) <= _MAX_H:
+        if not _MIN_H <= _short_side(box) <= _MAX_H:
             continue
-        out.append(tuple(box))
+        out.append((tuple(box), text, score))
     return out
 
 
@@ -88,22 +108,24 @@ def _iou(a: Box, b: Box) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def _dedupe(items, key=lambda it: it, iou: float = 0.5):
-    """First wins; later items overlapping a kept one past `iou` are dropped.
+def _dedupe(lines: Sequence[Line], iou: float = 0.5) -> List[Line]:
+    """First wins; later lines overlapping a kept one past `iou` are dropped.
     Tiles and the two orientations find the same line more than once."""
-    kept = []
-    for it in items:
-        if all(_iou(key(it), key(k)) < iou for k in kept):
-            kept.append(it)
+    kept: List[Line] = []
+    for ln in lines:
+        if all(_iou(ln[0], k[0]) < iou for k in kept):
+            kept.append(ln)
     return kept
 
 
-def tesseract_lines(image: Image.Image) -> List[Tuple[Box, str]]:
-    """Tesseract words grouped into its own lines (block, par, line)."""
+def tesseract_lines(image: Image.Image) -> List[Line]:
+    """Tesseract words grouped into its own lines (block, par, line); a line's
+    score is its words' mean confidence on Paddle's 0-1 scale."""
     import pytesseract
     data = pytesseract.image_to_data(image, lang="deu+eng", config=_TESS_CONFIG,
                                      output_type=pytesseract.Output.DICT)
     lines: Dict[tuple, List[int]] = {}
+    confs: Dict[int, float] = {}
     for i, text in enumerate(data["text"]):
         try:
             conf = float(data["conf"][i])
@@ -111,6 +133,7 @@ def tesseract_lines(image: Image.Image) -> List[Tuple[Box, str]]:
             continue
         if not str(text).strip() or conf < _TESS_MIN_CONF:
             continue
+        confs[i] = conf
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
         lines.setdefault(key, []).append(i)
     out = []
@@ -121,7 +144,8 @@ def tesseract_lines(image: Image.Image) -> List[Tuple[Box, str]]:
         x1 = max(data["left"][i] + data["width"][i] for i in idx)
         y1 = max(data["top"][i] + data["height"][i] for i in idx)
         out.append(((x0, y0, x1, y1),
-                    " ".join(str(data["text"][i]).strip() for i in idx)))
+                    " ".join(str(data["text"][i]).strip() for i in idx),
+                    round(sum(confs[i] for i in idx) / len(idx) / 100.0, 4)))
     return out
 
 
@@ -132,7 +156,7 @@ def _starts(n: int, tile: int, step: int) -> List[int]:
 
 
 def paddle_lines(image: Image.Image, backend, tile: int = 1600,
-                 overlap: int = 200) -> List[Tuple[Box, str]]:
+                 overlap: int = 200) -> List[Line]:
     """Paddle's detected lines over overlapping tiles, in page pixels. Paddle
     downsizes a whole drawing to its detector's side limit, which shrinks
     callout text below what it can find; a tile keeps full resolution, and the
@@ -143,21 +167,92 @@ def paddle_lines(image: Image.Image, backend, tile: int = 1600,
     for ty in _starts(h, tile, step):
         for tx in _starts(w, tile, step):
             crop = image.crop((tx, ty, min(w, tx + tile), min(h, ty + tile)))
-            for (x0, y0, x1, y1), text, _score in backend.detect_lines(crop):
-                found.append(((x0 + tx, y0 + ty, x1 + tx, y1 + ty), text))
-    return _dedupe(found, key=lambda it: it[0])
+            for (x0, y0, x1, y1), text, score in backend.detect_lines(crop):
+                found.append(((x0 + tx, y0 + ty, x1 + tx, y1 + ty), text, score))
+    return _dedupe(found)
 
 
-def propose(image: Image.Image, line_fn: Callable, existing: Sequence[Box]) -> List[Box]:
+def collect_lines(image: Image.Image, line_fn: Callable) -> List[Line]:
     """Dimension-shaped lines, read upright and rotated 90 degrees (a source
-    may only recognise horizontal text), one box per line, none on top of a
-    box the pipeline already has."""
+    may only recognise horizontal text), one per line, in page pixels."""
     w = image.width
-    boxes = dimension_lines(line_fn(image))
-    boxes += [unrotate_box(b, w)
-              for b in dimension_lines(line_fn(image.rotate(90, expand=True)))]
-    return not_covered(_dedupe(boxes), existing)
+    lines = dimension_lines(line_fn(image))
+    lines += [(unrotate_box(b, w), t, s) for b, t, s in
+              dimension_lines(line_fn(image.rotate(90, expand=True)))]
+    return _dedupe(lines)
 
+
+# ---- B-filter rules ----------------------------------------------------------
+
+def rule_parses(text: str) -> bool:
+    """A nominal parses AND at most two letters are left once MIN/MAX are gone
+    (Amendment 1: parse_value finds a nominal in 'Blatt 2' or 'ISO 1302')."""
+    from app.pipeline.parser import parse_value
+    from app.pipeline.scan_text import (_LIMIT, normalize_scan_text, scan_hint,
+                                        split_count)
+    t, _count = split_count(normalize_scan_text(text))
+    if not parse_value(t, hint=scan_hint(t)).nominal:
+        return False
+    return sum(ch.isalpha() for ch in _LIMIT.sub(" ", t)) <= _MAX_LETTERS
+
+
+@dataclass
+class DocContext:
+    """What the rules know about one drawing. None / [] means the drawing gave
+    the rule nothing to judge by, and the rule then keeps every line."""
+    height: Optional[float] = None
+    views: List[Box] = field(default_factory=list)
+    rects: list = field(default_factory=list)
+
+
+def calibration_height(lines: Sequence[Line], existing: Sequence[Box],
+                       margin: int = 8) -> Optional[float]:
+    """Median text height of the lines on boxes the pipeline already has: the
+    drawing's own callout height, found without gold."""
+    on = [_short_side(b) for b, _t, _s in lines
+          if any(_touches(b, e, margin) for e in existing)]
+    return float(statistics.median(on)) if len(on) >= _MIN_CALIBRATION else None
+
+
+def passes(line: Line, ctx: DocContext) -> Dict[str, bool]:
+    from app.pipeline.boxes import in_plain_rectangle
+    box, text, score = line
+    cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+    lo, hi = _HEIGHT_BAND
+    # A NaN score fails: `>=` against NaN is False, which is the safe side.
+    return {
+        "parses": rule_parses(text),
+        "confident": math.isfinite(score) and score >= _MIN_SCORE,
+        "callout_height": (ctx.height is None
+                           or lo <= _short_side(box) / ctx.height <= hi),
+        "in_view": (not ctx.views
+                    or any(v[0] <= cx <= v[2] and v[1] <= cy <= v[3]
+                           for v in ctx.views)),
+        "not_boxed": not in_plain_rectangle(box, ctx.rects),
+    }
+
+
+def _subsets() -> List[Tuple[str, ...]]:
+    return [c for n in range(1, len(RULES) + 1)
+            for c in itertools.combinations(RULES, n)]
+
+
+def select_filter(filters: Dict[str, Dict], isolated: int) -> Optional[str]:
+    """The registered rule: among subsets with at most 20 far proposals per
+    drawing that still cover >= 20% of isolated misses, the most covered;
+    ties to lower far-per-doc, then to fewer rules."""
+    eligible = [(name, f) for name, f in filters.items()
+                if f["far_per_doc"] is not None
+                and f["far_per_doc"] <= _MAX_FAR_PER_DOC
+                and f["isolated_covered"] >= _MIN_COVERED_FRAC * isolated]
+    if not eligible:
+        return None
+    return min(eligible, key=lambda nf: (-nf[1]["isolated_covered"],
+                                         nf[1]["far_per_doc"],
+                                         nf[0].count("+")))[0]
+
+
+# ---- counting ------------------------------------------------------------------
 
 def count_doc(dump, gold, score, proposals_px: Sequence[Box],
               params: MatchParams) -> Dict[str, int]:
@@ -215,6 +310,23 @@ def count_doc(dump, gold, score, proposals_px: Sequence[Box],
     return out
 
 
+def _context(page: Image.Image, lines, existing, scale: float) -> DocContext:
+    """The drawing-level evidence the rules use, from the UNMASKED page, as
+    the pipeline computes views and plain rectangles."""
+    from app.pipeline import title_block as tb
+    from app.pipeline.boxes import find_plain_rectangles
+    from app.pipeline.views import ink_views
+    tbr = tb.locate_title_block(page)
+    title_box = tuple(tbr.outer_box) if tbr is not None else None
+    try:
+        views = [tuple(v) for v in ink_views(page, title_box, scale)]
+    except Exception:
+        # Never fatal, as in extract(): no views means the rule keeps all.
+        views = []
+    return DocContext(height=calibration_height(lines, existing),
+                      views=views, rects=find_plain_rectangles(page))
+
+
 def _mask(image: Image.Image) -> Image.Image:
     from app.pipeline import marks_block as mb, title_block as tb
     masked = image
@@ -231,13 +343,29 @@ def _frac(num, den):
     return round(num / den, 4) if den else None
 
 
+def _add(total: Dict, counts: Dict) -> None:
+    for k, v in counts.items():
+        total[k] = total.get(k, 0) + v
+
+
+def _finish(t: Dict, docs: int) -> Dict:
+    t["isolated_covered_frac"] = _frac(t.get("isolated_covered", 0),
+                                       t.get("isolated", 0))
+    t["contended_covered_frac"] = _frac(t.get("contended_covered", 0),
+                                        t.get("contended", 0))
+    t["far_per_doc"] = _frac(t.get("far_from_gold", 0), docs)
+    return t
+
+
 def proposal_check(dumps, golds, scores, drawings: Dict[str, Path], params,
-                   proposer: Callable, source: str) -> Dict:
-    """Totals over every scored document. `proposer(image, existing_boxes)`
-    returns proposal boxes in the image's pixels; `drawings` maps doc id to
-    its original."""
+                   lines_fn: Callable, source: str) -> Dict:
+    """Totals over every scored document. `lines_fn(image)` returns
+    dimension-shaped Lines in the image's pixels (collect_lines over a
+    source); `drawings` maps doc id to its original."""
     total: Dict = {"source": source, "docs": 0, "no_drawing": 0,
                    "scale_mismatch": 0, "page_mismatch": 0}
+    subsets = _subsets()
+    filters: Dict[str, Dict] = {"+".join(s): {} for s in subsets}
     for s in scores:
         dump, gold = dumps[s.doc_id], golds[s.doc_id]
         if s.doc_id not in drawings:
@@ -257,13 +385,21 @@ def proposal_check(dumps, golds, scores, drawings: Dict[str, Path], params,
         existing = [c.target_region for c in
                     list(dump.result.characteristics) + list(dump.result.suggestions)
                     if c.target_region is not None]
-        c = count_doc(dump, gold, s, proposer(_mask(page), existing), params)
+        lines = lines_fn(_mask(page))
+        proposals = [ln for ln in lines
+                     if not any(_touches(ln[0], e, 8) for e in existing)]
+        ctx = _context(page, lines, existing, scale)
+        verdicts = [passes(ln, ctx) for ln in proposals]
+        _add(total, count_doc(dump, gold, s, [ln[0] for ln in proposals], params))
+        for subset in subsets:
+            kept = [ln[0] for ln, v in zip(proposals, verdicts)
+                    if all(v[r] for r in subset)]
+            _add(filters["+".join(subset)], count_doc(dump, gold, s, kept, params))
         total["docs"] += 1
-        for k, v in c.items():
-            total[k] = total.get(k, 0) + v
-    total["isolated_covered_frac"] = _frac(total.get("isolated_covered", 0),
-                                           total.get("isolated", 0))
-    total["contended_covered_frac"] = _frac(total.get("contended_covered", 0),
-                                            total.get("contended", 0))
-    total["far_per_doc"] = _frac(total.get("far_from_gold", 0), total["docs"])
+    _finish(total, total["docs"])
+    for f in filters.values():
+        _finish(f, total["docs"])
+    total["filters"] = filters
+    total["selected"] = (select_filter(filters, total.get("isolated", 0))
+                         if total["docs"] else None)
     return total

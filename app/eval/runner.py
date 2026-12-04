@@ -1376,11 +1376,11 @@ def _cmd_score(args):
     # Arm B (2026-12-04): proposals on the SCORED dumps (after --reapply-policy
     # if given), so the isolated misses are today's; the report is untouched.
     if getattr(args, "proposal_check", False):
-        from app.eval.proposal_check import propose, proposal_check
+        from app.eval.proposal_check import collect_lines, proposal_check
         line_fn = _proposal_line_fn(proposal_source)
         drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
         pc = proposal_check(dumps, gold, scores, drawings, params,
-                            lambda image, existing: propose(image, line_fn, existing),
+                            lambda image: collect_lines(image, line_fn),
                             source=proposal_source)
         if "proposal_out" in digest_targets:
             write_json_digest(digest_targets["proposal_out"],
@@ -1390,7 +1390,12 @@ def _cmd_score(args):
               f"covered={pc.get('isolated_covered', 0)} "
               f"far_per_doc={pc['far_per_doc']} "
               f"mismatch={pc['scale_mismatch']}/{pc['page_mismatch']} "
-              f"no_drawing={pc['no_drawing']}")
+              f"no_drawing={pc['no_drawing']} selected={pc['selected']}")
+        sel = pc["filters"].get(pc["selected"]) if pc["selected"] else None
+        if sel:
+            print(f"proposal-filter[{pc['selected']}]: "
+                  f"covered={sel['isolated_covered']} "
+                  f"far_per_doc={sel['far_per_doc']}")
     # The review deck holds client text, so it goes to a file inside a
     # protected root and only its row COUNT is printed -- this stdout may be an
     # agent's context.
