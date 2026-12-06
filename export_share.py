@@ -86,7 +86,7 @@ def check_out_dir(out, root) -> None:
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
-                   f1_views_out=None):
+                   f1_views_out=None, v2_views_out=None, v3_stats_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -105,6 +105,8 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     store what the review UI must renumber by. `f1_views_out`, a dict, gets the
     views the F1 detection (no grid barriers, no satellite folding) finds on the
     same page and rows, so numbering_check can say where F1.2 changed them.
+    `v2_views_out` gets v2's views (the unchanged control) and `v3_stats_out`,
+    a dict, v3's island/membership counts, so F1.3a can be measured against v2.
 
     `drop_boxed` None follows the pipeline's own switch
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
@@ -131,7 +133,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             ink = InkMap.from_image(im)
             from app.pipeline import title_block as tb
             from app.pipeline.numbering import point_of
-            from app.pipeline.views import detect_views
+            from app.pipeline.views import detect_views, detect_views_v3
             region = tb.locate_title_block(im)
             title_box = tuple(region.outer_box) if region is not None else None
 
@@ -142,8 +144,17 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             # Views come from the rows that SURVIVE the boxed drop, as in
             # extract.py (which detects after its policy drop): a dropped row's
             # anchor must not shape the clusters the survivors are numbered by.
-            views, views_method = detect_views(
-                im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale)
+            rows_for_views = [*kept, *kept_s]
+            views, views_method, members = detect_views_v3(
+                im, title_box, [point_of(c) for c in rows_for_views], scale,
+                stats=v3_stats_out)
+            # F1.3a: each row keeps its ink part, suggestions included, so a
+            # confirmed suggestion joins its own part in the review UI.
+            for c, m in zip(rows_for_views, members):
+                c.view = m
+            if v2_views_out is not None:
+                v2_views_out["views"], v2_views_out["views_method"] = detect_views(
+                    im, title_box, [point_of(c) for c in rows_for_views], scale)
             if f1_views_out is not None:
                 f1_views_out["views"], f1_views_out["views_method"] = detect_views(
                     im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale,

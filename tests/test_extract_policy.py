@@ -267,3 +267,54 @@ def test_extract_numbers_by_the_views_it_returns(sample_pdf, tmp_path, monkeypat
     by_pos = [c.id for c in sorted(res.characteristics, key=lambda c: c.pos)]
     assert by_pos == [c.id for c in numbering.order(
         res.characteristics, res.views, res.title_box)]
+
+
+def test_extract_stores_the_ink_part_on_suggestions_too(tmp_path, monkeypatch):
+    """F1.3a: a suggestion the reviewer later confirms must join its own ink
+    part, so extraction stores `view` on tray rows as well as on balloons."""
+    import app.pipeline.extract as extract_mod
+
+    monkeypatch.setattr("app.pipeline.notes_block.locate_notes_block",
+                        lambda image, backend: None)
+    monkeypatch.setattr("app.pipeline.marks_block.locate_marks_block",
+                        lambda image: None)
+    monkeypatch.setattr("app.pipeline.title_block.locate_title_block",
+                        lambda image: None)
+    # A page with real ink under every anchor (sample's fixture has none there,
+    # so every view would come back None and the test would prove nothing).
+    import fitz
+    drawing = tmp_path / ("ink." + "pdf")
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=400)
+    spots = [(120, 120), (320, 120), (320, 280)]
+    for x, y in spots:
+        # An outlined part with the callout inside: an island above the
+        # speck floor, so the ink path is usable.
+        page.draw_rect(fitz.Rect(x - 40, y - 40, x + 100, y + 40), width=2)
+        page.insert_text((x, y), "8.6 +0.1", fontsize=10)
+    doc.save(drawing)
+    doc.close()
+    k = 300 / 72.0
+    dets = [Detection(box=b, kind="dimension", conf=0.9, inner_box=b)
+            for b in [(int((x - 2) * k), int((y - 12) * k),
+                       int((x + 40) * k), int((y + 3) * k)) for x, y in spots]]
+    monkeypatch.setattr(extract_mod, "detect_characteristics",
+                        lambda image, backend, **kw: dets)
+    # Force the last row into the tray: which policy rule sends rows there is
+    # not what this test is about.
+    real = extract_mod._policy_with_suggestions
+
+    def tray_last(results, *a, **kw):
+        kept, sugg = real(results, *a, **kw)
+        return kept[:-1], [*sugg, kept[-1]]
+    monkeypatch.setattr(extract_mod, "_policy_with_suggestions", tray_last)
+
+    res = extract_mod.extract(drawing, work_dir=tmp_path, dpi=300,
+                              backend=StubVLMBackend(detections=[], text="20"))
+    assert res.suggestions and res.characteristics
+    assert res.views_method == "ink"
+    assert all(hasattr(c, "view") for c in [*res.characteristics, *res.suggestions])
+    assert any(c.view is not None for c in res.suggestions)
+    n = len(res.views)
+    assert all(c.view is None or 0 <= c.view < n
+               for c in [*res.characteristics, *res.suggestions])

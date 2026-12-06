@@ -183,6 +183,29 @@ def test_refresh_result_reports_the_views_it_numbered_with(tmp_path):
     assert len(export_share.refresh_result([row], pdf, scale)) == 3
 
 
+def test_refresh_result_stores_parts_and_reports_v2_and_stats(tmp_path):
+    """F1.3a: rows leave refresh_result carrying their ink part, and the
+    measurement tool can ask for the unchanged v2 detection and v3's stats."""
+    import export_share
+    scale = 300 / 72.0
+    pdf = tmp_path / "d.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.insert_text((150, 120), "8.6", fontsize=10)
+    page.insert_text((30, 40), "4.2", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+    row = Characteristic(pos=1, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
+    row2 = Characteristic(pos=2, target_region=(28 * scale, 28 * scale, 55 * scale, 42 * scale))
+    vo, v2, st = {}, {}, {}
+    kept, _, _ = export_share.refresh_result(
+        [row, row2], pdf, scale, views_out=vo, v2_views_out=v2, v3_stats_out=st)
+    assert all(c.view is None or 0 <= c.view < len(vo["views"]) for c in kept)
+    assert set(v2) == {"views", "views_method"}
+    if vo["views_method"] == "ink":
+        assert "islands" in st
+
+
 def test_refresh_result_detects_views_from_the_rows_that_survive_the_boxed_drop(
         tmp_path, monkeypatch):
     """extract.py detects views after its policy drop, so a dropped row's
@@ -202,12 +225,12 @@ def test_refresh_result_detects_views_from_the_rows_that_survive_the_boxed_drop(
     boxed = Characteristic(pos=1, target_region=(30 * scale, 30 * scale, 80 * scale, 50 * scale))
     plain = Characteristic(pos=2, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
     seen = {}
-    real = views_mod.detect_views
+    real = views_mod.detect_views_v3
 
-    def spy(image, title_box, anchors, sc):
+    def spy(image, title_box, anchors, sc, stats=None):
         seen["anchors"] = list(anchors)
-        return real(image, title_box, anchors, sc)
-    monkeypatch.setattr(views_mod, "detect_views", spy)
+        return real(image, title_box, anchors, sc, stats=stats)
+    monkeypatch.setattr(views_mod, "detect_views_v3", spy)
     export_share.refresh_result([boxed, plain], pdf, scale, drop_boxed=True)
     assert len(seen["anchors"]) == 1
 
