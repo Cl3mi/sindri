@@ -74,6 +74,17 @@ def test_move_target_moves_the_anchor_and_mismatches_compare_it():
     assert mismatches(rows, [_row()], []) == ["r1"]
 
 
+def test_move_target_forgets_the_row_ink_part():
+    """F1.3a: `view` is the ink part the OLD anchor sat on, and a valid one
+    overrides the box rule, so a sealed moved row that kept it would claim a
+    part it no longer sits in. Mirrors opMoveTarget in state.js; `view` is
+    derived like `pos`, so mismatches never compares it either way."""
+    rows = replay([_row(view=0)],
+                  [{"seq": 1, "type": "move_target", "id": "r1", "box": [2, 2, 12, 12]}])
+    assert rows["r1"]["view"] is None
+    assert mismatches(rows, [_row(target_region=[2, 2, 12, 12], view=0)], []) == []
+
+
 def test_set_note_changes_no_row_and_the_latest_note_wins():
     events = [{"seq": 1, "type": "set_note", "text": "a"},
               {"seq": 2, "type": "set_note", "text": "b"}]

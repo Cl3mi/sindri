@@ -313,8 +313,13 @@ export function opMoveRow(id, newXY) {
 // separate from where the bubble sits (opMoveRow). It renumbers because
 // target_region drives reading order; replay.py need not, since `pos` is
 // derived and replay.mismatches never compares it.
+// F1.3a: the row's `view` (the ink part its OLD anchor sat on) overrides the
+// box rule, so a moved anchor would stay numbered in the old part's spiral --
+// a long jump. Its membership is unknown once moved, so it becomes null and
+// the box rule follows the anchor, like a UI-added row. replay.py does the
+// same so a sealed moved row never claims its old part.
 export function opMoveTarget(id, newBox) {
-  let oldBox = null, pos = null;
+  let oldBox = null, pos = null, hadView = false, oldView = null;
   return {
     label: 'move anchor',
     describe: () => `move anchor of balloon ${pos ?? ''}`.trim(),
@@ -323,12 +328,20 @@ export function opMoveTarget(id, newBox) {
       if (!r) return;
       pos = r.pos;
       oldBox = r.target_region ? [...r.target_region] : null;
+      // Remember whether the key existed, so undo restores the row's exact
+      // shape (a pre-v3 row has no `view` at all, not a null one).
+      hadView = 'view' in r;
+      oldView = hadView ? r.view : null;
       r.target_region = [...newBox];
+      r.view = null;
       renumber();
     },
     undo() {
       const r = state.rows.find((x) => x.id === id);
-      if (r) { r.target_region = oldBox; renumber(); }
+      if (!r) return;
+      r.target_region = oldBox;
+      if (hadView) r.view = oldView; else delete r.view;
+      renumber();
     },
     event: () => ({ type: 'move_target', id, box: [...newBox] }),
   };
