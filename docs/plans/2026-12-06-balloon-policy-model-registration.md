@@ -27,7 +27,7 @@ check.
 * **Rows and label.** Every scored row (characteristics with a box) of every train
   document after `--reapply-policy`, flagged or not. Label 1 = paired with a gold row
   (the client ballooned it), 0 = a false detection.
-* **Features.** 25, gold-free, from the row and its page in the dump. No image and no
+* **Features.** 27, gold-free, from the row and its page in the dump. No image and no
   re-read, so the model runs wherever a dump exists:
   * one-hot `kind` (dimension, gdt, surface, note, material) and `subtype == theoretical`;
   * one-hot `char_type` (Diameter, Radius, Distance, Angle);
