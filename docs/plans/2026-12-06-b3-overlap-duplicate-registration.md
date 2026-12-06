@@ -86,3 +86,23 @@ run in the pipeline, and `tests/test_policy_rules.py::test_drop_rules_do_not_dep
 pins that no rule may read it: the pipeline's call and a reloaded dump would disagree,
 and the offline price would stop being exact. The tie now breaks on the box position;
 a complete tie keeps both rows.
+
+## Amendment 2 (2026-12-06, before measurement): what stage 2 already removes
+
+Found while writing the tests, on synthetic rows. Stage 2's `tight_cluster` sends EVERY
+unflagged box whose centre lies within 50 px of another box to the tray, both
+members of a close pair. So an unflagged twin pair close together is ALREADY in the
+tray, the real one with it, before this rule runs. The rule therefore reaches:
+* FLAGGED twins, which `tight_cluster` ignores;
+* unflagged twins whose centres are more than 50 px apart while still sharing half the
+  smaller box (wide boxes shifted along their length).
+
+The rule and the keep rule are unchanged. The expectation in §5 is revised DOWN to
+**0–10 firings per split, mostly flagged rows**. Because flagged rows do not count in
+delivered precision, expect delivered precision UNCHANGED and false detections down by
+the number fired.
+
+A separate question this raises, NOT priced here: `tight_cluster` also trays the REAL
+member of an unflagged close twin pair. A dedupe that kept the better twin before
+stage 2 would return it as a balloon. That would be a stage-1 change, with its own
+registration.
