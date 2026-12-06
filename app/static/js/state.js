@@ -188,8 +188,21 @@ export const canRedo = () => redoStack.length > 0;
 // the pipeline and the export produce. In place: callers and listeners hold
 // state.rows itself.
 export function renumber() {
-  const ordered = applyOrderMoves(orderRows(state.rows, state.views, state.titleBox, state.viewOutlines),
-                                  state.orderMoves);
+  // The pipeline and the export number CONFIRMED rows only, so the order is
+  // computed on them alone: a suggestion in the band peeling (v4) or the hull
+  // layers (v2) could shift d_min or end a band, and the confirmed numbers
+  // would then differ from the export's and jump on the first edit. A manual
+  // move whose anchor is a suggestion (only a table drop below a suggestion
+  // can make one) is skipped like any move with a missing anchor
+  // (reorder.js): suggestions are not in the numbered list it moves within.
+  const confirmed = state.rows.filter((r) => !r.suggested);
+  const suggestions = state.rows.filter((r) => r.suggested);
+  const ordered = [
+    ...applyOrderMoves(orderRows(confirmed, state.views, state.titleBox, state.viewOutlines),
+                       state.orderMoves),
+    // Among themselves, so the tray still reads spatially and is stable.
+    ...orderRows(suggestions, state.views, state.titleBox, state.viewOutlines),
+  ];
   state.rows.splice(0, state.rows.length, ...ordered);
   // Suggestions are not balloons: they keep pos 0 until confirmed, so the
   // numbers a reviewer sees are exactly the numbers that will be exported.

@@ -498,3 +498,30 @@ test('a fresh session starts with no manual order', () => {
   S.renumber();
   assert.deepEqual(order(), ['a', 'b']);
 });
+
+// F1.3b review fix: the pipeline numbers CONFIRMED rows only, so the UI must
+// order them without the suggestions. A suggestion just outside the outline
+// (depth 0) became its own band and ended where the confirmed band then
+// started, so confirmed numbers differed from the export's and jumped on the
+// reviewer's first edit. Suggestions are ordered among themselves afterwards.
+test('renumber orders confirmed rows without suggestions, which follow with pos 0', async () => {
+  const N = await import('../../app/static/js/numbering.js');
+  const views = [[0, 0, 1000, 1000]];
+  const outlines = [[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]];
+  const confirmed = () => [row('c0', 695, 695), row('c1', 295, 295), row('c2', 695, 295),
+                           row('c3', 295, 695)];
+  const sugg = row('s', 1005, 1005, { suggested: true });
+  const want = (() => {
+    const rows = confirmed();
+    return N.orderIndices(rows.map((r) => [(r.target_region[0] + r.target_region[2]) / 2,
+                                           (r.target_region[1] + r.target_region[3]) / 2]),
+                          rows.map((r) => r.id), views, null, null, outlines).map((i) => rows[i].id);
+  })();
+  S.setSession({ session_id: 's', image_url: '', notes: null, views, title_box: null,
+                 view_outlines: outlines, rows: [sugg, ...confirmed()] });
+  S.renumber();
+  const ids = S.state.rows.map((r) => r.id);
+  assert.deepEqual(ids.slice(0, 4), want);
+  assert.deepEqual(ids.slice(4), ['s']);
+  assert.deepEqual(S.state.rows.map((r) => r.pos), [1, 2, 3, 4, 0]);
+});
