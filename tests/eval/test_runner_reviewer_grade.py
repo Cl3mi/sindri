@@ -247,6 +247,7 @@ def test_reviewer_grade_refuses_show_ids(tmp_path, env, capsys):
     ["--proposal-check"], ["--proposal-out", "p.json"],
     ["--proposal-source", "paddle"], ["--balloon-model-fit"],
     ["--balloon-model", "m.json"], ["--balloon-out", "b.json"],
+    ["--table-check"], ["--table-out", "t.json"],
     ["--reparse-check"], ["--splits", "s.json"],
     ["--split", "test"], ["--split", "dev"], ["--policy-out", "p.json"], ["--gentol-out", "g.json"],
     ["--phantom-out", "x.json"], ["--drop-out", "d.json"], ["--pdfs", "dir"],

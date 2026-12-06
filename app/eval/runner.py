@@ -700,6 +700,7 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("second_read_variant", "pipeline"),
     ("proposal_check", False), ("proposal_out", None), ("proposal_source", None),
     ("balloon_model_fit", False), ("balloon_model", None), ("balloon_out", None),
+    ("table_check", False), ("table_out", None),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
@@ -766,7 +767,8 @@ _SCORE_DIGEST_FLAGS = (("policy_out", "policy-check-digest"),
                        ("class_out", "class-check-digest"),
                        ("second_read_out", "second-read-check-digest"),
                        ("proposal_out", "proposal-check-digest"),
-                       ("balloon_out", "balloon-policy-digest"))
+                       ("balloon_out", "balloon-policy-digest"),
+                       ("table_out", "table-check-digest"))
 # The flag that fills each of those digests, in the same order.
 _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--gentol-out", "gentol_check", "--gentol-check"),
@@ -778,7 +780,8 @@ _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--proposal-out", "proposal_check", "--proposal-check"),
                        # Either arm-C mode fills it; _cmd_score derives the attr.
                        ("--balloon-out", "balloon_check",
-                        "--balloon-model-fit or --balloon-model"))
+                        "--balloon-model-fit or --balloon-model"),
+                       ("--table-out", "table_check", "--table-check"))
 
 
 def _load_balloon_model(path):
@@ -1126,6 +1129,11 @@ def _cmd_score(args):
         print("ERROR: --proposal-source only means something with "
               "--proposal-check.", file=sys.stderr)
         return 1
+    if getattr(args, "table_check", False) and not getattr(args, "pdfs", None):
+        # B3b's tables are a property of the page, which no dump stores.
+        print("ERROR: --table-check needs --pdfs: it finds tables on the drawings.",
+              file=sys.stderr)
+        return 1
     # Arm C. The fit SELECTS a threshold, so it may only see train; the apply
     # re-scores a frozen, hash-checked model. Both vetted before any load.
     balloon_model = None
@@ -1391,6 +1399,22 @@ def _cmd_score(args):
                               "class-check-digest", cr)
         print(f"class-check: {len(cr['rules'])} rule(s) "
               f"diagnostic_only={cr['diagnostic_only']}")
+    # B3b (2026-12-07): like --class-check it re-applies its own PINNED base to
+    # the stored dumps, so it reads them as stored, not as --reapply-policy left them.
+    if getattr(args, "table_check", False):
+        from app.eval.table_check import table_check
+        drawings = {pth.stem: pth for pth in Path(args.pdfs).glob(_PDF_GLOB)}
+        tc = table_check(original_dumps, gold, doc_ids, drawings, weights, params)
+        if "table_out" in digest_targets:
+            write_json_digest(digest_targets["table_out"], "table-check-digest", tc)
+        c, a = tc["control"], tc["after"]
+        print(f"table-check: tables={tc['tables']} docs_with={tc['docs_with_tables']} "
+              f"fired={tc['dropped']['fired']} "
+              f"false={c['counts'].get('false_detection', 0)}"
+              f"->{a['counts'].get('false_detection', 0)} "
+              f"missed={c['counts'].get('missed', 0)}->{a['counts'].get('missed', 0)} "
+              f"delivered={c['delivered_precision']}->{a['delivered_precision']} "
+              f"passes={tc['passes']}")
     # The second-reader check (arm A, 2026-12-03): reads the SCORED dumps (after
     # --reapply-policy if given) because it holds the score's own pairs fixed;
     # the report itself is untouched, like every other diagnostic here.
@@ -1830,6 +1854,11 @@ def main(argv=None) -> int:
                    help="with --proposal-check: the text detector proposing lines")
     p.add_argument("--proposal-out", default=None,
                    help="write the --proposal-check JSON here (counts only)")
+    p.add_argument("--table-check", action="store_true",
+                   help="B3b: price dropping rows inside ruled tables, found on "
+                        "the rendered drawings (needs --pdfs); report untouched")
+    p.add_argument("--table-out", default=None,
+                   help="write the --table-check JSON here (counts only)")
     p.add_argument("--balloon-model-fit", action="store_true",
                    help="arm C: fit the ballooning-policy classifier and select "
                         "its threshold (train only); the report is untouched")
