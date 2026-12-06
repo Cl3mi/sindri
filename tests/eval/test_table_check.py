@@ -86,7 +86,8 @@ def test_a_mismatched_render_finds_no_table_and_drops_nothing(tmp_path, monkeypa
     r = _run(dumps, golds)
     assert (r["scale_mismatch"], r["tables"]) == (1, 0)
     assert r["dropped"]["fired"] == 0
-    assert r["passes"] is False          # clause 4: false detections must fall
+    # The rule never ran here: not exercised, never a fail (registration §4).
+    assert r["passes"] == "not_exercised"
 
 
 def test_a_document_without_its_drawing_is_counted(tmp_path, monkeypatch):

@@ -241,6 +241,18 @@ def test_the_b3_keep_rule_reads_missed_after_the_rescore():
     assert not cc.passes_b3(c, {**ok, "delivered_precision": None})
 
 
+def test_a_split_where_the_rule_never_fired_is_not_exercised_not_failed():
+    """B3a/B3b §4: clause 4 applies "wherever the rule fires". B3b's dev
+    (0 firings) read `passes: false` because the clause ran unconditionally,
+    which is the code disagreeing with the registration it implements."""
+    c = {"delivered_precision": 0.8, "matched_precision": 0.9, "escaped": 5,
+         "counts": {"false_detection": 10, "missed": 20}}
+    assert cc.passes_b3(c, c, fired=0) == "not_exercised"
+    assert cc.passes_b3(c, c, fired=1) is False
+    ok = {**c, "counts": {"false_detection": 9, "missed": 20}}
+    assert cc.passes_b3(c, ok, fired=1) is True
+
+
 def test_a_twin_box_is_dropped_and_the_survivor_keeps_the_match():
     dumps, golds = _setup()
     d = dumps["D"]

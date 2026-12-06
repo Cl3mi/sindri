@@ -1265,8 +1265,9 @@ GPU days.
   Tables are on nearly every drawing (the title block counts) but almost empty of
   balloons after masking and stages 2–3. Shipping needs table regions STORED in
   `ExtractionResult`, or `--reapply-policy` silently omits stage 4 on stored dumps,
-  the plain-rect filter's trap. `passes_b3` fails a split with zero firings, where the
-  registration says "not exercised"; read `dropped.fired` before quoting `passes`.
+  the plain-rect filter's trap. Digests written before 2026-12-07's fix read
+  `passes: false` for a split with zero firings (B3b dev); `passes_b3` now returns
+  `"not_exercised"` there, as the registration says.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any
