@@ -1259,6 +1259,14 @@ GPU days.
   re-pairs" assumed. Open and larger: stage 2's `tight_cluster` trays BOTH members of
   an unflagged close pair. `class_check` prices round-2 rules on a pinned B3 base
   (`B3_BASE_*`); B1 and B3 candidates cannot share a run.
+  **B3b (rows inside ruled tables → tray, `tables.table_drop`, 2026-12-07,
+  `docs/plans/2026-12-07-b3b-table-drop-result.md`) PASSES but is NOT shipped:** fires
+  5 / 0 / 6 (all flagged; false −5 / 0 / −5, missed 0 / 0 / +1, precision unchanged).
+  Tables are on nearly every drawing (the title block counts) but almost empty of
+  balloons after masking and stages 2–3. Shipping needs table regions STORED in
+  `ExtractionResult`, or `--reapply-policy` silently omits stage 4 on stored dumps,
+  the plain-rect filter's trap. `passes_b3` fails a split with zero firings, where the
+  registration says "not exercised"; read `dropped.fired` before quoting `passes`.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any
