@@ -73,6 +73,14 @@ def _pdfs_dir(tmp_path):
     return pdfs
 
 
+def _balloon_model(tmp_path):
+    """A frozen arm-C model file, as --balloon-model-fit writes one."""
+    from tests.eval.test_runner_balloon_model import _model_file
+    d = tmp_path / "bm-model"
+    d.mkdir(exist_ok=True)
+    return _model_file(d)
+
+
 def _report(tmp_path, roots, name="base"):
     """A scored report inside the root, as summary/compare read in real use."""
     out = roots / "reports" / f"{name}.report.json"
@@ -130,6 +138,9 @@ CLASS_A = {
         t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--proposal-check",
         "--proposal-source", "tesseract", "--proposal-out", str(o)),
         "proposal-check-digest"),
+    "balloon-out": (lambda t, r, o: _score_argv(
+        t, r, "policy", "--balloon-model", str(_balloon_model(t)),
+        "--balloon-out", str(o)), "balloon-policy-digest"),
     # The tally carries the deck's own kind as its first key already, and
     # review-serve writes the same file; using that kind keeps the two
     # writers able to replace each other's output (see runner).
@@ -547,7 +558,8 @@ def test_verify_claims_its_dir_and_never_writes_its_input(tmp_path, roots,
     ("--phantom-out", "--phantom-profile"), ("--drop-out", "--drop-check"),
     ("--class-out", "--class-check"),
     ("--second-read-out", "--second-read-check"),
-    ("--proposal-out", "--proposal-check")])
+    ("--proposal-out", "--proposal-check"),
+    ("--balloon-out", "--balloon-model-fit or --balloon-model")])
 def test_a_digest_flag_without_its_check_is_refused(out_flag, check_flag,
                                                     tmp_path, roots, capsys):
     """Review round 2 (F): `--phantom-out x` without `--phantom-profile`

@@ -699,6 +699,7 @@ _NOT_WITH_REVIEWER_GRADE = (
     ("second_read_check", False), ("second_read_out", None),
     ("second_read_variant", "pipeline"),
     ("proposal_check", False), ("proposal_out", None), ("proposal_source", None),
+    ("balloon_model_fit", False), ("balloon_model", None), ("balloon_out", None),
     ("reparse_check", False), ("splits", None), ("split", None),
     ("policy_out", None), ("gentol_out", None), ("phantom_out", None),
     ("drop_out", None), ("pdfs", None), ("max_pages", None),
@@ -764,7 +765,8 @@ _SCORE_DIGEST_FLAGS = (("policy_out", "policy-check-digest"),
                        ("drop_out", "drop-check-digest"),
                        ("class_out", "class-check-digest"),
                        ("second_read_out", "second-read-check-digest"),
-                       ("proposal_out", "proposal-check-digest"))
+                       ("proposal_out", "proposal-check-digest"),
+                       ("balloon_out", "balloon-policy-digest"))
 # The flag that fills each of those digests, in the same order.
 _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--gentol-out", "gentol_check", "--gentol-check"),
@@ -773,7 +775,39 @@ _SCORE_DIGEST_NEEDS = (("--policy-out", "policy_check", "--policy-check"),
                        ("--class-out", "class_check", "--class-check"),
                        ("--second-read-out", "second_read_check",
                         "--second-read-check"),
-                       ("--proposal-out", "proposal_check", "--proposal-check"))
+                       ("--proposal-out", "proposal_check", "--proposal-check"),
+                       # Either arm-C mode fills it; _cmd_score derives the attr.
+                       ("--balloon-out", "balloon_check",
+                        "--balloon-model-fit or --balloon-model"))
+
+
+def _load_balloon_model(path):
+    """The frozen model of a --balloon-model-fit digest, or None after a fixed
+    refusal. The file is operator-supplied: nothing of its content is echoed,
+    and its hash must match, so the dev and test digests provably used the
+    model train selected."""
+    from app.eval.balloon_model import FEATURES, model_sha256
+    try:
+        blob = json.loads(Path(path).read_text(encoding="utf-8"))
+        model = blob["model"]
+        ok_shape = (blob.get("kind") == "balloon-policy-digest"
+                    and blob.get("mode") == "fit"
+                    and model.get("features") == list(FEATURES))
+    except Exception:
+        ok_shape = False
+    if not ok_shape:
+        print("ERROR: --balloon-model is not a --balloon-model-fit digest.",
+              file=sys.stderr)
+        return None
+    if model.get("tau") is None:
+        print("ERROR: that fit selected no threshold (NO-GO at selection); "
+              "there is nothing to apply.", file=sys.stderr)
+        return None
+    if model_sha256(model) != blob.get("model_sha256"):
+        print("ERROR: the --balloon-model hash does not match its model; "
+              "refusing an edited model.", file=sys.stderr)
+        return None
+    return model
 
 
 def _proposal_source_available(source: str) -> bool:
@@ -817,7 +851,8 @@ def _check_score_digests(args) -> dict:
             targets[attr] = check_digest_out(
                 given[attr], kind,
                 avoid=_inputs(args, "run", "out", "gold", "splits", "weights",
-                              "pdfs", "manifest", "review_deck") + others)
+                              "pdfs", "manifest", "review_deck",
+                              "balloon_model") + others)
     return targets
 
 
@@ -968,6 +1003,8 @@ def _cmd_score(args):
         print("ERROR: --run is required (except with --reviewer-grade)",
               file=sys.stderr)
         return 1
+    args.balloon_check = bool(getattr(args, "balloon_model_fit", False)
+                              or getattr(args, "balloon_model", None))
     # A digest flag without the check that fills it used to be silently
     # ignored, which reads as if a digest had been written -- the same trap
     # as --manifest without --reviewer-grade, refused just above.
@@ -1082,6 +1119,21 @@ def _cmd_score(args):
         print("ERROR: --proposal-source only means something with "
               "--proposal-check.", file=sys.stderr)
         return 1
+    # Arm C. The fit SELECTS a threshold, so it may only see train; the apply
+    # re-scores a frozen, hash-checked model. Both vetted before any load.
+    balloon_model = None
+    if getattr(args, "balloon_model_fit", False) and getattr(args, "balloon_model", None):
+        print("ERROR: --balloon-model-fit or --balloon-model, not both.",
+              file=sys.stderr)
+        return 1
+    if getattr(args, "balloon_model_fit", False) and getattr(args, "split", None) != "train":
+        print("ERROR: --balloon-model-fit selects on train only (--split train).",
+              file=sys.stderr)
+        return 1
+    if getattr(args, "balloon_model", None):
+        balloon_model = _load_balloon_model(args.balloon_model)
+        if balloon_model is None:
+            return 1
     deck_out = getattr(args, "review_deck", None)
     if deck_out:
         # Checked BEFORE scoring: a bad path fails in seconds, and a refusal
@@ -1396,6 +1448,35 @@ def _cmd_score(args):
             print(f"proposal-filter[{pc['selected']}]: "
                   f"covered={sel['isolated_covered']} "
                   f"far_per_doc={sel['far_per_doc']}")
+    # Arm C (2026-12-06): on the SCORED dumps (after --reapply-policy if
+    # given), so the model learns and is priced against today's policy.
+    if getattr(args, "balloon_model_fit", False):
+        from app.eval.balloon_model import fit_check
+        try:
+            bm = fit_check(dumps, scores)
+        except ValueError:
+            print("ERROR: --balloon-model-fit needs at least 5 scored documents.",
+                  file=sys.stderr)
+            return 1
+        if "balloon_out" in digest_targets:
+            write_json_digest(digest_targets["balloon_out"],
+                              "balloon-policy-digest", bm)
+        print(f"balloon-model[fit]: rows={bm['n_rows']} "
+              f"positive={bm['n_positive']} docs={bm['n_docs']} "
+              f"oof_auc={bm['oof_auc']} tau={bm['tau']}")
+    if balloon_model is not None:
+        from app.eval.balloon_model import apply_check
+        bm = apply_check(balloon_model, dumps, gold, doc_ids, weights, params,
+                         split=sp_name)
+        if "balloon_out" in digest_targets:
+            write_json_digest(digest_targets["balloon_out"],
+                              "balloon-policy-digest", bm)
+        print(f"balloon-model[apply:{sp_name}]: flagged={bm['n_flagged_by_model']} "
+              f"phantoms={bm['flagged']['phantoms']} "
+              f"correct={bm['flagged']['correct']} "
+              f"delivered={bm['base']['delivered_precision']}"
+              f"->{bm['arm']['delivered_precision']} "
+              f"passes={bm['keep']['passes']}")
     # The review deck holds client text, so it goes to a file inside a
     # protected root and only its row COUNT is printed -- this stdout may be an
     # agent's context.
@@ -1742,6 +1823,15 @@ def main(argv=None) -> int:
                    help="with --proposal-check: the text detector proposing lines")
     p.add_argument("--proposal-out", default=None,
                    help="write the --proposal-check JSON here (counts only)")
+    p.add_argument("--balloon-model-fit", action="store_true",
+                   help="arm C: fit the ballooning-policy classifier and select "
+                        "its threshold (train only); the report is untouched")
+    p.add_argument("--balloon-model", default=None,
+                   help="arm C: apply a frozen --balloon-model-fit digest as a "
+                        "final flag and re-score")
+    p.add_argument("--balloon-out", default=None,
+                   help="write the arm-C fit or apply JSON here (coefficients "
+                        "and counts only)")
     p.add_argument("--reapply-policy", action="store_true",
                    help="score as if today's parser and ACTIVE policy rules "
                         "had produced the dumps -- DERIVED, exact for "
