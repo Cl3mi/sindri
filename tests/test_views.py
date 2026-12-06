@@ -352,8 +352,13 @@ def test_v3_falls_back_to_v2_clusters_with_no_membership():
 
 
 def test_v3_never_raises():
+    """Never fatal, and the fallback is v2's: a None image clusters with no
+    membership, a genuine internal failure gives the banded fallback."""
     from app.pipeline.views import detect_views_v3
-    assert detect_views_v3(None, None, [(1.0, 1.0)], SCALE) == (None, None, [None])
+    anchors = [(1.0, 1.0)]
+    assert detect_views_v3(None, None, anchors, SCALE) == (
+        *detect_views(None, None, anchors, SCALE), [None])
+    assert detect_views_v3(page(), None, [("x", "y")], SCALE) == (None, None, [None])
 
 
 def test_v3_stats_count_islands_reclassified_from_count_to_ink():

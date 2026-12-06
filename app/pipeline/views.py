@@ -310,8 +310,6 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
     cluster fallback is v2's exactly, members all None. Never raises: on any
     failure (None, None, [None] * len(anchors)) -- the banded order."""
     none = [None] * len(anchors)
-    if image is None:
-        return None, None, none
     try:
         try:
             islands, label, cell, reach = _islands(image, title_box, scale)
