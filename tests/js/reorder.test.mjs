@@ -104,3 +104,18 @@ test('dropMove then applyOrderMoves puts the row where it was dropped', () => {
   const m = dropMove(rs, 'a', 'c', false);             // before c: b [a] c d
   assert.deepEqual(ids(applyOrderMoves(rs, [m])), ['b', 'a', 'c', 'd']);
 });
+
+// renumber() puts every suggestion after the balloons, so a drop on or below a
+// suggestion row can only mean "after the last balloon"; naming the suggestion
+// would be skipped as a missing anchor and journal a move that does nothing.
+test('dropMove: a drop on a suggestion row lands after the last balloon', () => {
+  const rs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 's', suggested: true }];
+  const mv = dropMove(rs, 'a', 's', true);
+  assert.deepEqual(mv, { id: 'a', after: 'c' });
+  const balloons = rs.filter((r) => !r.suggested);
+  assert.deepEqual(ids(applyOrderMoves(balloons, [mv])), ['b', 'c', 'a']);
+  // already last: nothing to journal
+  assert.equal(dropMove(rs, 'c', 's', true), null);
+  // the only balloon: first, which is where it already is
+  assert.equal(dropMove([{ id: 'a' }, { id: 's', suggested: true }], 'a', 's', true), null);
+});

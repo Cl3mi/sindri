@@ -33,3 +33,39 @@ def rank_stats(points: Sequence[Tuple[float, float]], hard: int = 5) -> dict:
             "rank_mean": round(sum(ranks) / len(ranks), 3),
             "rank_p90": ordered[math.ceil(0.9 * len(ordered)) - 1],
             "hard_steps": sum(r >= hard for r in ranks)}
+
+
+def closes_on_start(points, views, outlines, title_box, min_n: int = 6, k: int = 3,
+                    frac: float = 0.10) -> dict:
+    """{"views", "closes"} for F1.3b (design §4): among views with an outline,
+    >= min_n balloons and >= 2 depth bands (geometry, so the same views for
+    every order), how many END within frac x the outline's larger side of one
+    of their first k balloons -- the operator's "jumps back to the start".
+    `points` is one order's sequence of anchor points. Views are assigned and
+    bands peeled by numbering's own helpers, so "a view" and "a band" mean
+    exactly what they mean to the rule being measured."""
+    from app.pipeline import numbering
+    eligible = closes = 0
+    if not views or not isinstance(outlines, (list, tuple)):
+        return {"views": 0, "closes": 0}
+    seqs = {}
+    for p in points:
+        # Title-block rows are never numbered by a view.
+        if title_box and numbering._contains(title_box, p):
+            continue
+        seqs.setdefault(numbering._assign(p, views), []).append(p)
+    for v, seq in seqs.items():
+        ol = outlines[v] if v < len(outlines) else None
+        if not numbering._outline_ok(ol) or len(seq) < min_n:
+            continue
+        bands, _, _ = numbering._outline_bands(list(range(len(seq))), seq, ol)
+        # A single ring has nowhere inward to go: the operator accepted those.
+        if len(bands) < 2:
+            continue
+        eligible += 1
+        xs, ys = [q[0] for q in ol], [q[1] for q in ol]
+        r = frac * max(max(xs) - min(xs), max(ys) - min(ys))
+        last = seq[-1]
+        if any((last[0] - q[0]) ** 2 + (last[1] - q[1]) ** 2 <= r * r for q in seq[:k]):
+            closes += 1
+    return {"views": eligible, "closes": closes}

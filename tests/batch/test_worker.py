@@ -517,3 +517,15 @@ def test_the_result_payload_carries_the_numbering_views():
     assert p["title_box"] == [1, 2, 3, 4]
     bare = result_payload(ExtractionResult(characteristics=[]))
     assert bare["views"] is None and bare["title_box"] is None and bare["views_method"] is None
+    assert bare["view_outlines"] is None
+
+
+def test_the_result_payload_carries_the_view_outlines():
+    """F1.3b: the UI orders each view along its stored outline, so it must
+    receive them (None for a view without one, or a result that has none)."""
+    from app.batch.worker import result_payload
+    from app.models import ExtractionResult
+    outlines = [[[0, 0], [9, 0], [9, 9]], None]
+    p = result_payload(ExtractionResult(characteristics=[], views=[(0, 0, 9, 9), (10, 0, 19, 9)],
+                                        view_outlines=outlines))
+    assert p["view_outlines"] == outlines

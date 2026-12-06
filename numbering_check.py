@@ -1,6 +1,7 @@
-"""Measure F1/F1.2's numbering rules on stored runs and the feedback drawings
-(docs/plans/2026-11-29-f1-numbering-registration.md, and for F1.2
-docs/plans/2026-11-29-f1.2-numbering-registration.md).
+"""Measure the numbering rules on stored runs and the feedback drawings
+(F1: docs/plans/2026-11-29-f1-numbering-registration.md; F1.2:
+docs/plans/2026-11-29-f1.2-numbering-registration.md; now F1.3b:
+docs/plans/2026-12-07-f1.3b-outline-spiral-design.md, section 4).
 
 Operator tool: it renders client drawings to find their views, so it is NOT
 in the agent allowlist. Run it from your own terminal:
@@ -9,32 +10,36 @@ in the agent allowlist. Run it from your own terminal:
 
 For each `*.pred.json` of each `--run` (default r5-control, r5-controltest) and
 of each run `feedback/out/class-check.json` names for a feedback part, it
-rebuilds the rows with export_share.refresh_result (numbered by v3, F1.3a, each
-row carrying its ink part), takes the v2 order (the previous rule: v2's own
-views, no membership) and the BANDED order from the same rows and points, and
-counts long jumps, path length and the next-balloon rank (mean, p90,
-hard_steps) for all three against one diagonal. F1's `old`/`new` keys stay:
-old = banded, new = v2. `views_v2` is v2's view count on the same page; the
-docs where it differs from `views` are listed by salted id
-(`view_count_changed`) and join the share manifest, so the visual check covers
-exactly where v3's parts changed the views. F1.3a's registered counters
-(design section 3) are totalled too: `rows_reassigned` (ink part differs from
-the box rule on v3's views), `islands_satellite_to_part` / `..._part_to_satellite`
-and `membership_none`, plus the instrumentation counters `members_via_satellite`
-(rows whose island was a satellite, so their part came by box distance) and
-`parts_without_balloons` (v3 parts no anchor's membership points at). Their
-populations differ: `rows_reassigned` and `membership_none` cover confirmed
-rows outside the title box, on ink documents only; `members_via_satellite`
-and `parts_without_balloons` cover every anchor detect_views_v3 saw,
-suggestions included. `_measure` refreshes with `drop_boxed=True`, so the
-measured rows are not exactly what r6-d1 delivered (it shipped with that
-filter off); v2 and v3 are compared on the same rows, so the comparison is
-fair. Output is counts and closed words keyed by SALTED doc id, to
-feedback/out/numbering-check.json (git-ignored); the terminal gets totals and
-the changed salted ids only.
+rebuilds the rows with export_share.refresh_result (numbered by v4: v2's
+views, each ink view ordered along its traced outline, spiralling in), takes
+the v2 order (the same points and the SAME views, no outlines) and the BANDED
+order from the same rows and points, and counts long jumps, path length and
+the next-balloon rank (mean, p90, hard_steps) for all three against one
+diagonal. v2 and v4 share their views, so any difference between them is the
+within-view rule's. F1's `old`/`new` keys stay: old = banded, new = v2.
+
+Per order, `closes_on_start` (app/eval/numbering_metrics.py) counts the views
+whose last balloon lands back beside one of their first three, over views
+with an outline, >= 6 balloons and >= 2 depth bands: a geometric set, the
+same for both orders. Counters, all over rows outside the title box:
+`views_with_outline` (non-None outlines; only ink documents have any, since
+clusters have no ink to trace), `outline_none` (ink views whose trace failed,
+so v4 fell back to v2's hull layers there) and `bands_sum` / `bands_views`
+(depth bands summed over outlined views holding >= 1 balloon; their pooled
+ratio is the totals' `bands_mean`). The docs where v4's sequence differs from
+v2's are listed by salted id (`order_changed`, largest hard_steps change
+first) and join the share manifest, so the visual check covers exactly where
+the outline rule moved something. F1.3a's counters (parts, membership) are
+gone: that rule was not kept, and its numbers live in
+docs/plans/2026-12-07-f1.3a-parts-result.md. `_measure` refreshes with
+`drop_boxed=True`, so the measured rows are not exactly what r6-d1 delivered
+(it shipped with that filter off); v2 and v4 are compared on the same rows,
+so the comparison is fair. Output is counts and closed words keyed by SALTED
+doc id, to feedback/out/numbering-check.json (git-ignored); the terminal gets
+totals and the changed salted ids only.
 
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
-every dump unchanged except `pos` on its stored rows (the positions v3 gave
+every dump unchanged except `pos` on its stored rows (the positions v4 gave
 them in the measurement; see `_renumbered` for rows the boxed drop
 removed), so the operator can re-score it and compare against R: the
 identity check, proving `pos` is only a sort key. Exit 0 every dump measured, 1 a dump
@@ -74,7 +79,7 @@ def _measure(dump_path: Path, originals: Path):
     import math
 
     from app.eval.dump import load_dump
-    from app.eval.numbering_metrics import jump_stats, rank_stats
+    from app.eval.numbering_metrics import closes_on_start, jump_stats, rank_stats
     from app.pipeline import numbering
     from export_share import ScaleMismatch, refresh_result
 
@@ -87,7 +92,7 @@ def _measure(dump_path: Path, originals: Path):
         return None, dump, None, "no_drawing"
     res = dump.result
     scale = res.render_scale or dump.scale
-    vo, v2v, st = {}, {}, {}
+    vo = {}
     # Copies: refresh_result renumbers and re-places in place, and the
     # source dump must stay as stored for _renumbered. Confirmed rows only as
     # characteristics, as export_one does; suggestions stay suggestions.
@@ -96,70 +101,75 @@ def _measure(dump_path: Path, originals: Path):
         rows, _, _ = refresh_result(
             copies, drawing, scale,
             suggestions=[c.model_copy(deep=True) for c in res.suggestions],
-            strict=True, views_out=vo, v2_views_out=v2v, v3_stats_out=st,
+            strict=True, views_out=vo,
             # Pinned: every recorded F1/F1.2 measurement ran with the boxed
             # drop on; the product default turned off at r6 must not move them.
             drop_boxed=True,
-            # Explicit: the product default is v2 again, and this side of the
-            # measurement is v3 (v2 comes back through v2_views_out).
-            rule="v3")
+            # Explicit, so a later default cannot silently change which rule
+            # this side measures. v2 needs no second detection: it uses the
+            # same views, only without the outlines.
+            rule="v4")
     except ScaleMismatch:
         return None, dump, None, "scale_mismatch"
     except Exception:   # the type alone is enough; its text may hold a value
         return None, dump, None, "refresh_failed"
     if not vo:
         return None, dump, None, "refresh_failed"
-    # v3's position for each stored confirmed row, aligned by index (ids may
+    # v4's position for each stored confirmed row, aligned by index (ids may
     # be blank on old dumps; refresh_result keeps the copies' identity), None
     # for a row the boxed drop removed. The identity twin must carry exactly
-    # these: the stored rows have no `view`, so re-ordering them with v3's
-    # views alone would be the box rule, an order that never ships.
+    # these: re-ordering the stored rows afresh could differ from what was
+    # measured (the measured order saw the views detected without the
+    # dropped rows), and the twin must certify the order that was measured.
     kept = {id(r) for r in rows}
-    vo["v3_pos"] = [c.pos if id(c) in kept else None for c in copies]
+    vo["v4_pos"] = [c.pos if id(c) in kept else None for c in copies]
     x0, y0, x1, y1 = dump.page_rect
     diag = math.hypot(x1 - x0, y1 - y0) * scale
-    # `rows` leave refresh_result numbered by v3 and in that order, so `pts`
-    # and `ids` are v3's sequence; the other orders are re-derived from the
+    # `rows` leave refresh_result numbered by v4 and in that order, so `pts`
+    # and `ids` are v4's sequence; the other orders are re-derived from the
     # same rows and points so every metric shares one diagonal.
     pts = [numbering.point_of(r) for r in rows]
     ids = [r.id or "" for r in rows]
     title = vo["title_box"]
+    outlines = vo.get("view_outlines")
     orders = {
-        "v3": pts,
+        "v4": pts,
         # No views means the banded branch whatever each row's `view` says.
         "banded": [numbering.point_of(r) for r in numbering.order(rows, None, None)],
-        # v2 = v2's own views and NO membership: the control must not see the
-        # ink parts stored on the rows.
-        "v2": [pts[i] for i in numbering.order_indices(pts, ids, v2v.get("views"), title)],
+        # v2 = the SAME views and NO outlines: the control must not see them,
+        # or it would silently become v4 and the comparison measure nothing.
+        "v2": [pts[i] for i in numbering.order_indices(pts, ids, vo["views"], title)],
     }
-    # Title-block rows are never numbered by a view, so they cannot be
-    # "reassigned" or lack a membership.
-    free = [r for r in rows
-            if not (title and numbering._contains(title, numbering.point_of(r)))]
+    # Bands per outlined view, on its members outside the title box, grouped
+    # exactly as order_indices groups them. Pure geometry: the band count does
+    # not depend on the order the members come in.
+    bands_sum = bands_views = 0
+    if vo["views"] and isinstance(outlines, (list, tuple)):
+        members = {}
+        for p in pts:
+            if not (title and numbering._contains(title, p)):
+                members.setdefault(numbering._assign(p, vo["views"]), []).append(p)
+        for v, seq in members.items():
+            ol = outlines[v] if v < len(outlines) else None
+            if numbering._outline_ok(ol):
+                bands_views += 1
+                bands_sum += len(numbering._outline_bands(list(range(len(seq))), seq, ol)[0])
     counts = {"n": len(rows), "views": len(vo["views"] or []),
-              "views_v2": len(v2v.get("views") or []),
               "views_method": vo["views_method"] or "none",
               "title_box": title is not None,
-              # Registered (design §3): rows whose ink part differs from what
-              # the box rule gives on v3's own views.
-              "rows_reassigned": sum(
-                  1 for r in free
-                  if r.view is not None and vo["views"]
-                  and r.view != numbering._assign(numbering.point_of(r), vo["views"])),
-              # Only on an ink document: a clusters/banded one has no ink
-              # membership to fall back from, so its None means nothing.
-              "membership_none": (sum(1 for r in free if r.view is None)
-                                  if vo["views_method"] == "ink" else 0),
-              "islands_satellite_to_part": st.get("islands_satellite_to_part", 0),
-              "islands_part_to_satellite": st.get("islands_part_to_satellite", 0),
-              # Instrumentation: rows whose island was a satellite, so their
-              # part came by box distance.
-              "members_via_satellite": st.get("members_via_satellite", 0),
-              # Instrumentation: v3 parts no anchor's membership points at.
-              "parts_without_balloons": st.get("parts_without_balloons", 0)}
+              "views_with_outline": sum(1 for o in (outlines or []) if o is not None),
+              # Only on an ink document: clusters have no ink to trace, so
+              # their missing outlines are not a failed trace.
+              "outline_none": (sum(1 for o in (outlines or []) if o is None)
+                               if vo["views_method"] == "ink" else 0),
+              "bands_sum": bands_sum, "bands_views": bands_views,
+              "closes_on_start": {o: closes_on_start(orders[o], vo["views"], outlines, title)
+                                  for o in ("v2", "v4")},
+              # Where the outline rule moved anything: these join the manifest.
+              "order_changed": orders["v4"] != orders["v2"]}
     for name, o in orders.items():
         counts[name] = {"jump": jump_stats(o, diag), "rank": rank_stats(o)}
-    # F1's keys stay readable: old = banded, new = the previous rule (v2).
+    # F1's keys stay readable: old = banded, new = the control (v2).
     counts["old"], counts["new"] = counts["banded"]["jump"], counts["v2"]["jump"]
     return counts, dump, vo, None
 
@@ -167,22 +177,22 @@ def _measure(dump_path: Path, originals: Path):
 def _renumbered(dump, vo):
     """A copy of `dump` whose confirmed rows carry the new `pos`; nothing else
     differs, RunConfig included (and no `view` is written), so a re-score
-    isolates the numbering. Rows `_measure` numbered take v3's pos exactly
-    (`vo["v3_pos"]`). Rows the boxed drop removed have none; they keep the
-    rule they had before v3 positions were carried over (the box rule on v3's
-    views, in the order it gives over all rows) and are numbered after the
-    v3 rows, so the v3 positions stay exactly what was measured and every
-    pos is still unique."""
+    isolates the numbering. Rows `_measure` numbered take v4's pos exactly
+    (`vo["v4_pos"]`). Rows the boxed drop removed have none; they are ordered
+    by v4 over all rows (the measured views and their outlines) and numbered
+    after the v4 rows, so the v4 positions stay exactly what was measured and
+    every pos is still unique."""
     from app.pipeline import numbering
     out = dump.model_copy(deep=True)
     rows = [c for c in out.result.characteristics if not c.suggested]
-    v3_pos = vo["v3_pos"]
-    dropped = {id(r) for r, p in zip(rows, v3_pos) if p is None}
-    for row, p in zip(rows, v3_pos):
+    v4_pos = vo["v4_pos"]
+    dropped = {id(r) for r, p in zip(rows, v4_pos) if p is None}
+    for row, p in zip(rows, v4_pos):
         if p is not None:
             row.pos = p
     k = len(rows) - len(dropped)
-    for row in numbering.order(rows, vo["views"], vo["title_box"]):
+    for row in numbering.order(rows, vo["views"], vo["title_box"],
+                               outlines=vo.get("view_outlines")):
         if id(row) in dropped:
             k += 1
             row.pos = k
@@ -201,31 +211,47 @@ def _reversed(dump):
     return out
 
 
-ORDERS = ("banded", "v2", "v3")
-COUNTERS = ("rows_reassigned", "membership_none", "islands_satellite_to_part",
-            "islands_part_to_satellite", "members_via_satellite",
-            "parts_without_balloons")
+ORDERS = ("banded", "v2", "v4")
+CLOSES = ("v2", "v4")
+COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
+
+
+def _hard_change(c) -> int:
+    """How far the outline rule moved a doc's search effort, either way."""
+    return abs(c["v4"]["rank"]["hard_steps"] - c["v2"]["rank"]["hard_steps"])
+
+
+def _rank_changed(changed):
+    """(run, hash, hard_change) triples, largest change first, ties by hash:
+    the manifest's few slots go to where v4 moved the most, and the order is
+    stable across reruns."""
+    return sorted(changed, key=lambda t: (-t[2], t[1]))
 
 
 class _Totals(dict):
     def __init__(self):
         super().__init__(docs=0, skipped=0, copied_unchanged=0, n=0, views=0,
                          old_long_jumps=0, new_long_jumps=0,
-                         docs_view_count_changed=0, view_count_changed=[],
+                         docs_order_changed=0, order_changed=[],
                          long_jumps=dict.fromkeys(ORDERS, 0),
                          hard_steps=dict.fromkeys(ORDERS, 0),
                          **dict.fromkeys(COUNTERS, 0),
+                         closes_on_start={o: {"views": 0, "closes": 0} for o in CLOSES},
                          methods={"ink": 0, "clusters": 0, "none": 0})
         self._ratios = []
         self._rank = {o: [0, 0] for o in ORDERS}    # sum of ranks, steps
+        self._changed = []                          # (hard_change, hash)
 
     def add(self, c, h):
         self["docs"] += 1
         for k in COUNTERS:
             self[k] += c[k]
-        if c["views_v2"] != c["views"]:      # v3's parts moved the view count
-            self["docs_view_count_changed"] += 1
-            self["view_count_changed"].append(h)
+        for o in CLOSES:
+            for k in ("views", "closes"):
+                self["closes_on_start"][o][k] += c["closes_on_start"][o][k]
+        if c["order_changed"]:              # the outline rule moved something
+            self["docs_order_changed"] += 1
+            self._changed.append((_hard_change(c), h))
         self["n"] += c["n"]
         self["views"] += c["views"]
         self["methods"][c["views_method"]] = self["methods"].get(c["views_method"], 0) + 1
@@ -246,22 +272,28 @@ class _Totals(dict):
         # Pooled over every step of every doc, not a mean of per-doc means.
         self["rank_mean"] = {o: (round(s / n, 3) if n else None)
                              for o, (s, n) in self._rank.items()}
+        self["bands_mean"] = self._bands_mean()
+        self["order_changed"] = [h for _, h in sorted(self._changed, key=lambda t: (-t[0], t[1]))]
         return dict(self)
+
+    def _bands_mean(self):
+        # Pooled over outlined views; None, not 0, when there were none.
+        return round(self["bands_sum"] / self["bands_views"], 3) if self["bands_views"] else None
 
     def line(self):
         lj, hs = self["long_jumps"], self["hard_steps"]
         return (f"docs {self['docs']} skipped {self['skipped']} "
-                f"long_jumps banded/v2/v3 {lj['banded']}/{lj['v2']}/{lj['v3']} "
-                f"hard_steps banded/v2/v3 {hs['banded']}/{hs['v2']}/{hs['v3']} "
-                + self._counters())
+                f"long_jumps banded/v2/v4 {lj['banded']}/{lj['v2']}/{lj['v4']} "
+                f"hard_steps banded/v2/v4 {hs['banded']}/{hs['v2']}/{hs['v4']} "
+                + _counters_line(self["closes_on_start"], self) + f" bands_mean {self._bands_mean()}")
 
-    def _counters(self):
-        return (f"reassigned {self['rows_reassigned']} "
-                f"s2p {self['islands_satellite_to_part']} "
-                f"p2s {self['islands_part_to_satellite']} "
-                f"none {self['membership_none']} "
-                f"viasat {self['members_via_satellite']} "
-                f"empty {self['parts_without_balloons']}")
+
+def _counters_line(closes, c) -> str:
+    """The F1.3b counters as one line, per doc or per total. The eligible view
+    set is geometric, so v4's count stands for both orders."""
+    return (f"closes v2/v4 {closes['v2']['closes']}/{closes['v4']['closes']} "
+            f"of {closes['v4']['views']} "
+            f"outline {c['views_with_outline']} none {c['outline_none']}")
 
 
 def main(argv=None) -> int:
@@ -357,15 +389,15 @@ def _main(argv) -> int:
                 continue
             docs[h] = {"run": run, **counts}
             totals.add(counts, h)
-            if counts["views_v2"] != counts["views"]:
-                changed.append((run, h))
+            if counts["order_changed"]:
+                changed.append((run, h, _hard_change(counts)))
             write_twins(run, path, dump, vo)
             if run == run_names[0] and counts["views_method"] != "none":
                 dev_candidates.append((counts["n"], h))
         result["runs"][run] = {"docs": docs, "totals": totals.done()}
         print(f"{run}: {totals.line()}")
-        for h in totals["view_count_changed"]:
-            print(f"view_count_changed {h} {run}")
+        for h in totals["order_changed"]:
+            print(f"order_changed {h} {run}")
 
     cc = Path(a.class_check)
     if not cc.is_file():
@@ -393,20 +425,19 @@ def _main(argv) -> int:
             continue
         result["feedback"][h] = {"run": info["run"], **counts}
         ftotals.add(counts, h)
-        if counts["views_v2"] != counts["views"]:
-            changed.append((info["run"], h))
+        if counts["order_changed"]:
+            changed.append((info["run"], h, _hard_change(counts)))
         feedback_picks.setdefault(info["run"], []).append(h)
-        print(f"feedback {h}: long_jumps banded/v2/v3 "
+        print(f"feedback {h}: long_jumps banded/v2/v4 "
               + "/".join(str(counts[o]["jump"]["long_jumps"]) for o in ORDERS)
-              + " hard_steps banded/v2/v3 "
+              + " hard_steps banded/v2/v4 "
               + "/".join(str(counts[o]["rank"]["hard_steps"]) for o in ORDERS)
-              + " " + "reassigned {rows_reassigned} s2p {islands_satellite_to_part} "
-              "p2s {islands_part_to_satellite} none {membership_none} "
-              "viasat {members_via_satellite} empty {parts_without_balloons}".format(**counts))
+              + " " + _counters_line(counts["closes_on_start"], counts)
+              + f" bands {counts['bands_sum']}")
     result["feedback_totals"] = ftotals.done()
     print(f"feedback: {ftotals.line()}")
-    for h in ftotals["view_count_changed"]:
-        print(f"view_count_changed {h} feedback")
+    for h in ftotals["order_changed"]:
+        print(f"order_changed {h} feedback")
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
@@ -419,10 +450,11 @@ def _main(argv) -> int:
         for run, hs in feedback_picks.items():
             cur = by_run.setdefault(run, [])
             cur.extend(h for h in hs if h not in cur)
-        # Then the docs barriers or folding changed (up to N_CHANGED_PICKS), so the
-        # visual check covers exactly where F1.2's views differ from F1's.
+        # Then the docs whose order v4 changed (up to N_CHANGED_PICKS), the
+        # largest hard_steps change first, so the visual check covers where
+        # the outline rule moved the most.
         added = 0
-        for run, h in changed:
+        for run, h, _ in _rank_changed(changed):
             cur = by_run.setdefault(run, [])
             if h not in cur and added < N_CHANGED_PICKS:
                 cur.append(h)

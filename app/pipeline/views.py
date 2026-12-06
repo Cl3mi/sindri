@@ -368,3 +368,115 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
         return None, None, none
     except Exception:  # noqa: BLE001 -- numbering must never fail a drawing
         return None, None, none
+
+
+MAX_OUTLINE_VERTICES = 64   # F1.3b: the stored outline's size cap (fixed by the registration)
+
+# A step from corner c in direction d runs along one cell edge; these are the
+# (right, left) cells of that edge as offsets from c, with y pointing down.
+_SIDES = {(1, 0): ((0, 0), (0, -1)), (0, 1): ((-1, 0), (0, 0)),
+          (-1, 0): ((-1, -1), (-1, 0)), (0, -1): ((0, -1), (-1, -1))}
+_LEFT = {(1, 0): (0, -1), (0, -1): (-1, 0), (-1, 0): (0, 1), (0, 1): (1, 0)}
+_RIGHT = {v: k for k, v in _LEFT.items()}
+
+
+def _trace_outer(mask) -> List[tuple]:
+    """The outer boundary of the region holding `mask`'s raster-first True
+    cell, as cell-CORNER points (x, y): clockwise on screen, from that cell's
+    top-left corner, one point per change of direction. The walk starts on
+    the outer edge and keeps the region on its right, so holes (the inside of
+    an outlined part) are never visited."""
+    import numpy as np
+    H, W = mask.shape
+    ys, xs = np.nonzero(mask)
+    if not len(ys):
+        return []
+
+    def filled(x, y):
+        return 0 <= y < H and 0 <= x < W and bool(mask[y, x])
+
+    def boundary(c, d):
+        (rx, ry), (lx, ly) = _SIDES[d]
+        return filled(c[0] + rx, c[1] + ry) and not filled(c[0] + lx, c[1] + ly)
+    start = (int(xs[0]), int(ys[0]))
+    c, d, pts = start, (1, 0), [start]
+    for _ in range(4 * (H + 1) * (W + 1)):     # a bound, never reached on a closed walk
+        c = (c[0] + d[0], c[1] + d[1])
+        nd = next((n for n in (_LEFT[d], d, _RIGHT[d]) if boundary(c, n)), None)
+        if nd is None or (c == start and nd == (1, 0)):
+            break
+        if nd != d:
+            pts.append(c)
+        d = nd
+    return pts
+
+
+def _dp(chain, eps2: float) -> list:
+    """Douglas-Peucker on an open chain, iterative (a staircase boundary has
+    thousands of corners: recursion would hit Python's limit)."""
+    from app.pipeline.numbering import _seg_d2
+    keep = [False] * len(chain)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(chain) - 1)]
+    while stack:
+        lo, hi = stack.pop()
+        k, best = None, eps2
+        for i in range(lo + 1, hi):
+            dd = _seg_d2(chain[i], chain[lo], chain[hi])
+            if dd > best:
+                k, best = i, dd
+        if k is not None:
+            keep[k] = True
+            stack += [(lo, k), (k, hi)]
+    return [p for p, f in zip(chain, keep) if f]
+
+
+def _simplify_closed(pts, eps: float) -> list:
+    """A closed ring simplified: split at vertex 0 and the vertex farthest
+    from it, Douglas-Peucker on both halves."""
+    if len(pts) <= 3:
+        return list(pts)
+    far = max(range(len(pts)), key=lambda i: ((pts[i][0] - pts[0][0]) ** 2
+                                              + (pts[i][1] - pts[0][1]) ** 2, -i))
+    ring = list(pts) + [pts[0]]
+    a, b = _dp(ring[:far + 1], eps * eps), _dp(ring[far:], eps * eps)
+    return a[:-1] + b[:-1]
+
+
+def _outline_of(mask, cell: int, image) -> Optional[list]:
+    pts = _trace_outer(mask)
+    px = [[min(x * cell, image.width), min(y * cell, image.height)] for x, y in pts]
+    eps = float(cell)
+    poly = _simplify_closed(px, eps)
+    while len(poly) > MAX_OUTLINE_VERTICES:
+        eps *= 2
+        poly = _simplify_closed(px, eps)
+    if len(poly) < 3:
+        return None
+    s = min(range(len(poly)), key=lambda i: (poly[i][0] + poly[i][1], poly[i][1], i))
+    return [[int(x), int(y)] for x, y in poly[s:] + poly[:s]]
+
+
+def view_outlines(image, title_box, views, scale: float):
+    """Per view, aligned with `views`: the outer boundary of its ink island
+    (the part plus its dimension lines and text, which the GAP_MM dilation
+    joins) in page pixels -- whole pixels, clockwise, from its top-left-most
+    vertex, at most MAX_OUTLINE_VERTICES -- or None for a view no island has
+    (a cluster view) or on any failure. None when there are no views. F1.3b
+    orders a view's balloons along it. Never raises."""
+    if not views:
+        return None
+    try:
+        islands, label, cell, _ = _islands(image, title_box, scale)
+    except Exception:  # noqa: BLE001 -- no outline is v2's hull layers, not a failure
+        return [None] * len(views)
+    by_box = {tuple(i["box"]): i["label"] for i in islands}
+    out = []
+    for v in views:
+        try:
+            k = by_box.get(tuple(float(c) for c in v))
+            out.append(None if k is None or label is None
+                       else _outline_of(label == k, cell, image))
+        except Exception:  # noqa: BLE001 -- one bad view never costs the others
+            out.append(None)
+    return out

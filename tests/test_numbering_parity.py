@@ -22,5 +22,5 @@ def test_js_and_python_order_identically(seed):
     assert r.returncode == 0, r.stderr
     bad = [i for i, c in enumerate(json.loads(r.stdout))
            if order_indices([tuple(p) for p in c["points"]], c["ids"], c["views"],
-                            c["titleBox"], c["membership"]) != c["order"]]
+                            c["titleBox"], c["membership"], c["outlines"]) != c["order"]]
     assert bad == [], f"{len(bad)} cases differ, first: {bad[:5]}"

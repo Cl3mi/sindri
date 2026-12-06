@@ -232,10 +232,15 @@ def test_open_serves_the_numbering_views_and_old_results_get_none(sample_pdf, st
     doc = client.post(f"/api/documents/{sid}/open").json()
     assert doc["views"] == [[0, 0, 10, 10]] and doc["views_method"] == "ink"
     assert doc["title_box"] == [1, 2, 3, 4]
-    for k in ("views", "views_method", "title_box"):
+    outline = [[[0, 0], [10, 0], [10, 10]]]
+    result.update(view_outlines=outline)
+    path.write_text(_json.dumps(result))
+    assert client.post(f"/api/documents/{sid}/open").json()["view_outlines"] == outline
+    for k in ("views", "views_method", "title_box", "view_outlines"):
         result.pop(k, None)
     path.write_text(_json.dumps(result))
     r = client.post(f"/api/documents/{sid}/open")
     assert r.status_code == 200
     body = r.json()
     assert body["views"] is None and body["views_method"] is None and body["title_box"] is None
+    assert body["view_outlines"] is None

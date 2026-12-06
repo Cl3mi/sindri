@@ -45,8 +45,15 @@ export function dropMove(rows, dragId, overId, below) {
   const from = rows.findIndex((r) => r.id === dragId);
   const over = rows.findIndex((r) => r.id === overId);
   if (from < 0 || over < 0 || from === over) return null;
-  const after = below ? overId : (over === 0 ? null : rows[over - 1].id);
+  let after = below ? overId : (over === 0 ? null : rows[over - 1].id);
+  // Suggestions are numbered by nobody and sit after every balloon, so an anchor on one means "last balloon".
+  if (after !== null && rows.find((r) => r.id === after).suggested) {
+    const lastBalloon = rows.filter((r) => !r.suggested && r.id !== dragId).pop();
+    after = lastBalloon ? lastBalloon.id : null;
+  }
   if (after === dragId) return null;
-  const moved = applyOrderMoves(rows, [{ id: dragId, after }]);
-  return moved.findIndex((r) => r.id === dragId) === from ? null : { id: dragId, after };
+  const balloons = rows.filter((r) => !r.suggested);
+  const moved = applyOrderMoves(balloons, [{ id: dragId, after }]);
+  return moved.findIndex((r) => r.id === dragId) === balloons.findIndex((r) => r.id === dragId)
+    ? null : { id: dragId, after };
 }

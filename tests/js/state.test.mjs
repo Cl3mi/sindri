@@ -404,6 +404,34 @@ test('renumber reorders state.rows in place', () => {
   assert.equal(S.state.rows, same);
 });
 
+// F1.3b: the proposal's stored outlines make the UI order each view along its
+// outline (v4), the same as the pipeline did at extraction.
+test('renumber orders by the view outlines the session carries; clearSession forgets them', async () => {
+  const N = await import('../../app/static/js/numbering.js');
+  const views = [[0, 0, 1000, 1000]];
+  const outlines = [[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]];
+  const mk = () => [row('r0', 295, 495), row('r1', 95, 5), row('r2', 5, 495)];
+  const payload = (extra) => ({ session_id: 's', image_url: '', notes: null,
+                                views, title_box: null, rows: mk(), ...extra });
+  S.setSession(payload({ view_outlines: outlines }));
+  S.renumber();
+  const pos = (id) => S.state.rows.find((r) => r.id === id).pos;
+  assert.deepEqual([pos('r1'), pos('r2'), pos('r0')], [1, 2, 3]);
+  assert.deepEqual(S.state.viewOutlines, outlines);
+  // Without outlines: whatever the outline-free rule gives, computed here.
+  const rows = mk();
+  const want = N.orderIndices(rows.map((r) => [(r.target_region[0] + r.target_region[2]) / 2,
+                                               (r.target_region[1] + r.target_region[3]) / 2]),
+                              rows.map((r) => r.id), views, null).map((i) => rows[i].id);
+  S.setSession(payload({}));
+  assert.equal(S.state.viewOutlines, null);
+  S.renumber();
+  assert.deepEqual(S.state.rows.map((r) => r.id), want);
+  S.setSession(payload({ view_outlines: outlines }));
+  S.clearSession();
+  assert.equal(S.state.viewOutlines, null);
+});
+
 test('clearSession forgets the views', () => {
   S.setSession({ session_id: 's', image_url: '', notes: null, views: [[0, 0, 1, 1]],
                  title_box: [0, 0, 1, 1], rows: [] });
@@ -469,4 +497,31 @@ test('a fresh session starts with no manual order', () => {
   load([row('a', 0, 0), row('b', 100, 0)]);
   S.renumber();
   assert.deepEqual(order(), ['a', 'b']);
+});
+
+// F1.3b review fix: the pipeline numbers CONFIRMED rows only, so the UI must
+// order them without the suggestions. A suggestion just outside the outline
+// (depth 0) became its own band and ended where the confirmed band then
+// started, so confirmed numbers differed from the export's and jumped on the
+// reviewer's first edit. Suggestions are ordered among themselves afterwards.
+test('renumber orders confirmed rows without suggestions, which follow with pos 0', async () => {
+  const N = await import('../../app/static/js/numbering.js');
+  const views = [[0, 0, 1000, 1000]];
+  const outlines = [[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]];
+  const confirmed = () => [row('c0', 695, 695), row('c1', 295, 295), row('c2', 695, 295),
+                           row('c3', 295, 695)];
+  const sugg = row('s', 1005, 1005, { suggested: true });
+  const want = (() => {
+    const rows = confirmed();
+    return N.orderIndices(rows.map((r) => [(r.target_region[0] + r.target_region[2]) / 2,
+                                           (r.target_region[1] + r.target_region[3]) / 2]),
+                          rows.map((r) => r.id), views, null, null, outlines).map((i) => rows[i].id);
+  })();
+  S.setSession({ session_id: 's', image_url: '', notes: null, views, title_box: null,
+                 view_outlines: outlines, rows: [sugg, ...confirmed()] });
+  S.renumber();
+  const ids = S.state.rows.map((r) => r.id);
+  assert.deepEqual(ids.slice(0, 4), want);
+  assert.deepEqual(ids.slice(4), ['s']);
+  assert.deepEqual(S.state.rows.map((r) => r.pos), [1, 2, 3, 4, 0]);
 });

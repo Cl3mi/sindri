@@ -270,9 +270,10 @@ def test_extract_numbers_by_the_views_it_returns(sample_pdf, tmp_path, monkeypat
 
 
 def test_extract_ships_v2_and_stores_no_ink_part(tmp_path, monkeypatch):
-    """Extraction ships views-spiral-v2: F1.3a's ink parts were measured and
-    not kept (docs/plans/2026-12-07-f1.3a-parts-result.md), so no row, balloon
-    or suggestion stores a `view`, and the views are detect_views' own."""
+    """Extraction ships views-spiral-v4: the views are still v2's (F1.3a's ink
+    parts were not kept, docs/plans/2026-12-07-f1.3a-parts-result.md, so no row,
+    balloon or suggestion stores a `view`), plus each ink view's outline, which
+    numbering reads the balloons along (F1.3b)."""
     import app.pipeline.extract as extract_mod
 
     monkeypatch.setattr("app.pipeline.notes_block.locate_notes_block",
@@ -323,3 +324,5 @@ def test_extract_ships_v2_and_stores_no_ink_part(tmp_path, monkeypatch):
             [point_of(c) for c in [*res.characteristics, *res.suggestions]], res.render_scale)
     assert [list(v) for v in res.views] == [list(v) for v in want]
     assert res.views_method == method
+    assert res.view_outlines is not None and len(res.view_outlines) == len(res.views)
+    assert any(o is not None for o in res.view_outlines)

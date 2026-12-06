@@ -54,7 +54,7 @@ def test_ties_break_on_y_then_x_then_id():
 
 
 def test_the_version_is_recorded():
-    assert NUMBERING == "views-spiral-v2"
+    assert NUMBERING == "views-spiral-v4"
 
 
 def test_title_block_wins_over_a_view_containing_the_point():
@@ -273,5 +273,64 @@ def test_order_reads_the_stored_view_of_each_row():
     assert [r.id for r in order(rows(None), views)] == ["b", "c", "a"]
     # Ink membership puts a in view 0: one diagonal run, read from top-left.
     assert [r.id for r in order(rows(0), views)] == ["b", "a", "c"]
-    assert NUMBERING == "views-spiral-v2"
+    assert NUMBERING == "views-spiral-v4"
     assert Characteristic(pos=1).view is None        # never a made-up 0
+
+
+SQUARE = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
+
+
+def test_v4_reads_the_outer_band_along_the_outline_then_spirals_in():
+    """F1.3b: band 0 clockwise along the outline from its top-left-most
+    balloon; the inner band starts where band 0 ended (left side), not back
+    at the top-left, and the order ends inside."""
+    from app.pipeline.numbering import order_indices
+    pts = [(500, 700), (10, 500), (700, 500), (990, 500), (100, 10),
+           (300, 500), (500, 990), (500, 300)]
+    ids = [f"r{i}" for i in range(len(pts))]
+    got = [pts[i] for i in order_indices(pts, ids, [[0, 0, 1000, 1000]], None,
+                                         outlines=[SQUARE])]
+    assert got == [(100, 10), (990, 500), (500, 990), (10, 500),
+                   (300, 500), (500, 300), (700, 500), (500, 700)]
+
+
+def test_v4_follows_a_concave_notch_edge_by_edge():
+    """The "7, 8, 10, 11, 9" fault: on an L the inner-corner balloons are far
+    from the convex hull but on the outline, so they are read in turn."""
+    from app.pipeline.numbering import order_indices
+    L = [[0, 0], [200, 0], [200, 800], [1000, 800], [1000, 1000], [0, 1000]]
+    walk = [(50, 10), (190, 300), (190, 700), (500, 810), (990, 900),
+            (600, 990), (100, 990), (10, 500)]          # clockwise along the L
+    shuffled = [walk[i] for i in (4, 0, 6, 2, 7, 1, 5, 3)]
+    ids = [f"r{i}" for i in range(len(shuffled))]
+    got = [shuffled[i] for i in order_indices(shuffled, ids, [[0, 0, 1000, 1000]], None,
+                                              outlines=[L])]
+    assert got == walk
+
+
+def test_v4_without_a_usable_outline_is_v2():
+    from app.pipeline.numbering import order_indices
+    pts = [(500, 700), (10, 500), (700, 500), (990, 500), (100, 10)]
+    ids = [f"r{i}" for i in range(len(pts))]
+    views = [[0, 0, 1000, 1000]]
+    v2 = order_indices(pts, ids, views, None)
+    for bad in (None, [None], [], [[[0, 0], [1, 1]]], [[[0, 0], [1, None], [2, 2]]],
+                [[[0, 0], [1, float("nan")], [2, 2]]], "junk"):
+        assert order_indices(pts, ids, views, None, outlines=bad) == v2
+
+
+def test_a_point_outside_the_outline_is_in_the_outer_band():
+    from app.pipeline.numbering import _outline_bands
+    bands, pos, depth = _outline_bands([0, 1, 2], [(1200, 500), (10, 500), (500, 500)],
+                                       SQUARE)
+    assert depth[0] == 0.0 and bands[0] == [0, 1] and bands[1] == [2]
+
+
+def test_order_passes_outlines_and_the_rule_is_v4():
+    from app.models import Characteristic
+    from app.pipeline.numbering import NUMBERING, order
+    rows = [Characteristic(pos=0, id=f"r{i}", target_region=(x - 5, y - 5, x + 5, y + 5))
+            for i, (x, y) in enumerate([(300, 500), (100, 10), (10, 500)])]
+    got = [r.id for r in order(rows, [[0, 0, 1000, 1000]], None, outlines=[SQUARE])]
+    assert got == ["r1", "r2", "r0"]
+    assert NUMBERING == "views-spiral-v4"
