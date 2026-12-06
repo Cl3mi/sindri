@@ -54,7 +54,7 @@ def test_ties_break_on_y_then_x_then_id():
 
 
 def test_the_version_is_recorded():
-    assert NUMBERING == "views-spiral-v2"
+    assert NUMBERING == "views-spiral-v3"
 
 
 def test_title_block_wins_over_a_view_containing_the_point():
@@ -237,3 +237,41 @@ def test_a_row_is_read_from_the_end_nearer_the_top_left():
     assert order_indices(up, ids(6), BIG, None) == list(range(6))
     down = [(100 * k, 500 + 10 * k) for k in range(6)]
     assert order_indices(list(reversed(down)), ids(6), BIG, None) == [5, 4, 3, 2, 1, 0]
+
+
+def test_membership_overrides_box_assignment_and_none_is_v2():
+    """F1.3a (b): a row's stored view wins over the smallest containing box;
+    a row without one (UI-added, pre-v3 record) keeps v2's box rule."""
+    from app.pipeline.numbering import order_indices
+    views = [[0, 0, 1000, 1000], [400, 400, 600, 600]]     # 1 sits inside 0's box
+    pts = [(450, 450), (100, 100), (900, 900)]
+    ids = ["a", "b", "c"]
+    v2 = order_indices(pts, ids, views, None)
+    assert order_indices(pts, ids, views, None, [None, None, None]) == v2
+    # Point 0 belongs to view 0 by ink: it joins the other two, not view 1.
+    v3 = order_indices(pts, ids, views, None, [0, 0, 0])
+    assert v3 != v2 and sorted(v3) == [0, 1, 2]
+
+
+def test_an_out_of_range_membership_falls_back_to_the_box():
+    from app.pipeline.numbering import order_indices
+    views = [[0, 0, 100, 100]]
+    assert order_indices([(5, 5)], ["a"], views, None, [7]) == \
+        order_indices([(5, 5)], ["a"], views, None)
+
+
+def test_order_reads_the_stored_view_of_each_row():
+    from app.models import Characteristic
+    from app.pipeline.numbering import NUMBERING, order
+    views = [[0, 0, 1000, 1000], [400, 400, 600, 600]]
+
+    def rows(view):
+        return [Characteristic(pos=0, id=i, target_region=(x - 10, y - 10, x + 10, y + 10),
+                               view=view)
+                for i, (x, y) in (("a", (450, 450)), ("b", (100, 100)), ("c", (900, 900)))]
+    # Box rule: a sits in view 1's box, numbered after view 0's b and c.
+    assert [r.id for r in order(rows(None), views)] == ["b", "c", "a"]
+    # Ink membership puts a in view 0: one diagonal run, read from top-left.
+    assert [r.id for r in order(rows(0), views)] == ["b", "a", "c"]
+    assert NUMBERING == "views-spiral-v3"
+    assert Characteristic(pos=1).view is None        # never a made-up 0

@@ -72,6 +72,11 @@ class Characteristic(BaseModel):
     # (pipeline/verifier.py). None = never asked, or no answer -- including
     # every dump written before the verifier existed.
     verifier_p: OptionalProbability = None
+    # F1.3a: index into ExtractionResult.views of the part this row's anchor
+    # belongs to by ink (views.detect_views_v3). None = unknown -- a pre-v3
+    # record, a UI-added row, or an anchor in open paper -- and numbering then
+    # keeps v2's box assignment. Derived, like pos: replay never compares it.
+    view: Optional[int] = None
     # True for a row a drop stage >= 2 removed (low confidence etc.): shown to
     # the reviewer, never exported until confirmed. The API and the UI carry
     # it; the scorer never sees such rows (they live in
