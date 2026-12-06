@@ -10,16 +10,21 @@ kept (docs/plans/2026-12-07-f1.3a-parts-result.md): the rule shipped is v2. The
 optional `membership` (a row's own view by ink) stays as dormant plumbing for
 that measurement tooling; a row without one keeps v2's smallest-containing-box
 assignment, so with no membership anywhere the order IS v2.
+v4 (F1.3b, docs/plans/2026-12-07-f1.3b-outline-spiral-design.md): a view with a
+stored ink outline is peeled into depth bands from that outline and read along
+it, each band starting where the previous ended; a view without one is v2.
 
 Mirrored line for line in app/static/js/numbering.js and pinned by
 tests/test_numbering_parity.py, so the pipeline, the export and the live
 review UI agree. That is why only + - * /, floor, min, max, abs and
 comparisons appear here: they are IEEE-exact in CPython and V8, where atan2
-or sqrt may differ in the last digit and flip a tie."""
+may differ in the last digit and flip a tie. `math.sqrt` is used once, for v4's
+depth: IEEE 754 requires it correctly rounded, and CPython and V8 both are;
+atan2 stays out."""
 import math
 from typing import List, Optional, Sequence
 
-NUMBERING = "views-spiral-v2"
+NUMBERING = "views-spiral-v4"
 BAND_PX = 60          # the banded fallback's row height, as before F1
 LAYER_TOL_FRAC = 0.08  # a point this close to the hull (x its bbox side) is on it
 VIEW_BAND_FRAC = 0.1  # views whose tops lie within 10% of the views' extent share a row
@@ -151,15 +156,113 @@ def _layer_keys(layer, points, ids):
     return keys
 
 
+def _outline_ok(poly) -> bool:
+    """A usable v4 outline: >= 3 vertices of two finite numbers each. Anything
+    else (None, a stored glitch) means v2's hull layers, never an error."""
+    if not isinstance(poly, (list, tuple)) or len(poly) < 3:
+        return False
+    for v in poly:
+        if not isinstance(v, (list, tuple)) or len(v) != 2:
+            return False
+        for c in v:
+            if isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c):
+                return False
+    return True
+
+
+def _inside_poly(p, poly) -> bool:
+    """Even-odd test, exact arithmetic (a point exactly on an edge may land
+    either way -- identically in JS)."""
+    inside, n = False, len(poly)
+    for k in range(n):
+        a, b = poly[k], poly[(k + 1) % n]
+        if (a[1] > p[1]) != (b[1] > p[1]):
+            x = a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+            if p[0] < x:
+                inside = not inside
+    return inside
+
+
+def _contour_pos(p, poly):
+    """(j, t, d2): the nearest outline segment j (ties: the smaller j), the
+    projection parameter t in [0, 1] on it and the squared distance. (j, t)
+    sorts along the outline without an arc length, so it stays exact."""
+    best, n = None, len(poly)
+    for j in range(n):
+        a, b = poly[j], poly[(j + 1) % n]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        seg = dx * dx + dy * dy
+        t = 0.0 if seg == 0 else min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg))
+        qx, qy = a[0] + t * dx - p[0], a[1] + t * dy - p[1]
+        d2 = qx * qx + qy * qy
+        if best is None or d2 < best[2]:
+            best = (j, t, d2)
+    return best
+
+
+def _outline_bands(idx, points, poly):
+    """(bands, pos, depth) for v4 (design §2.1-2): depth = distance to the
+    outline (0 outside it); bands peeled outside-in, each every remaining
+    point within w of the shallowest, in input order; pos[i] = (j, t)."""
+    xs, ys = [v[0] for v in poly], [v[1] for v in poly]
+    w = LAYER_TOL_FRAC * max(max(xs) - min(xs), max(ys) - min(ys))
+    pos, depth = {}, {}
+    for i in idx:
+        j, t, d2 = _contour_pos(points[i], poly)
+        pos[i] = (j, t)
+        depth[i] = math.sqrt(d2) if _inside_poly(points[i], poly) else 0.0
+    remaining, bands = list(idx), []
+    while remaining:
+        dmin = min(depth[i] for i in remaining)
+        band = [i for i in remaining if depth[i] <= dmin + w]
+        bands.append(band)
+        taken = set(band)
+        remaining = [i for i in remaining if i not in taken]
+    return bands, pos, depth
+
+
+def _cyc(p, ref, n):
+    """Position p relative to ref going clockwise: a point on ref's own
+    segment but behind it is a whole turn away. Never %: Python and JS differ
+    on negatives."""
+    jj = p[0] - ref[0] if p[0] >= ref[0] else p[0] - ref[0] + n
+    if jj == 0 and p[1] < ref[1]:
+        jj = n
+    return jj, p[1]
+
+
+def _outline_order(idx, points, ids, poly):
+    """idx in v4 order (design §2.3-4): band 0 clockwise along the outline
+    from its top-left-most point; every later band from its first point at
+    or after where the previous band ended -- one continuous inward spiral,
+    ending in the deepest band, never back beside the first balloon."""
+    n = len(poly)
+    bands, pos, depth = _outline_bands(idx, points, poly)
+    out, ref = [], None
+    for band in bands:
+        start = None
+        if ref is None:
+            start = min(band, key=lambda i: (points[i][0] + points[i][1], points[i][1], ids[i]))
+            ref = pos[start]
+        band = sorted(band, key=lambda i: (*_cyc(pos[i], ref, n), 0 if i == start else 1,
+                                           depth[i], points[i][1], points[i][0], ids[i]))
+        out.extend(band)
+        ref = pos[band[-1]]
+    return out
+
+
 def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
                   title_box: Optional[Sequence],
-                  membership: Optional[Sequence] = None) -> List[int]:
+                  membership: Optional[Sequence] = None,
+                  outlines: Optional[Sequence] = None) -> List[int]:
     """Indices of `points` in numbering order. `points[i]` is row i's anchor
     centre (see point_of); `ids[i]` breaks exact ties. Boxes are 4 finite
     numbers [x0, y0, x1, y1] (or None) and points are finite: callers
     validate, this stays branch-free on purpose so the JS mirror can match.
     `membership[i]` (F1.3a) is row i's view index by ink, or None: a valid
-    index wins over the box rule, None/invalid falls back to `_assign`."""
+    index wins over the box rule, None/invalid falls back to `_assign`.
+    `outlines[v]` (F1.3b) is view v's stored ink outline, or None: a usable one
+    orders that view by v4, anything else by v2's hull layers."""
     n = len(points)
     if not views:
         return sorted(range(n), key=lambda i: (_band(points[i][1], BAND_PX), points[i][0],
@@ -191,6 +294,12 @@ def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
             members.setdefault(view_of[i], []).append(i)
     place = {}
     for v in members:
+        ol = outlines[v] if isinstance(outlines, (list, tuple)) and v < len(outlines) else None
+        if _outline_ok(ol):
+            # v4: one sequence per view; its index is the in-view key.
+            for k, i in enumerate(_outline_order(members[v], points, ids, ol)):
+                place[i] = (0, k)
+            continue
         for li, layer in enumerate(_layers(members[v], points)):
             for i, off in _layer_keys(layer, points, ids).items():
                 place[i] = (li, off)
@@ -209,12 +318,13 @@ def point_of(row) -> tuple:
     return (0.0, 0.0)
 
 
-def order(rows, views=None, title_box=None) -> list:
+def order(rows, views=None, title_box=None, outlines=None) -> list:
     """`rows` (Characteristics or dicts) in numbering order."""
     get_id = (lambda r: r.get("id") or "") if rows and isinstance(rows[0], dict) \
         else (lambda r: getattr(r, "id", "") or "")
     get_view = (lambda r: r.get("view")) if rows and isinstance(rows[0], dict) \
         else (lambda r: getattr(r, "view", None))
     idx = order_indices([point_of(r) for r in rows], [get_id(r) for r in rows],
-                        views, title_box, [get_view(r) for r in rows])
+                        views, title_box, [get_view(r) for r in rows],
+                        outlines=outlines)
     return [rows[i] for i in idx]

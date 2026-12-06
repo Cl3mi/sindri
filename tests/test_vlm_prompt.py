@@ -302,4 +302,4 @@ def test_predict_extra_records_the_numbering_order():
     numbers follow."""
     from app.eval.runner import _predict_extra
     from app.pipeline.numbering import NUMBERING
-    assert _predict_extra(detect_only=False)["numbering"] == NUMBERING == "views-spiral-v2"
+    assert _predict_extra(detect_only=False)["numbering"] == NUMBERING == "views-spiral-v4"
