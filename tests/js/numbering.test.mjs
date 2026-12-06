@@ -95,7 +95,7 @@ test('an empty title box is no title box', () => {
 });
 
 test('the version is recorded', () => {
-  assert.equal(NUMBERING, 'views-spiral-v3');
+  assert.equal(NUMBERING, 'views-spiral-v2');
 });
 
 test('stored view wins over the containing box; none keeps v2', () => {
@@ -104,7 +104,7 @@ test('stored view wins over the containing box; none keeps v2', () => {
   const v2 = orderIndices(pts, ids, views, null);
   assert.deepEqual(orderIndices(pts, ids, views, null, [null, null, null]), v2);
   assert.notDeepEqual(orderIndices(pts, ids, views, null, [0, 0, 0]), v2);
-  assert.equal(NUMBERING, 'views-spiral-v3');
+  assert.equal(NUMBERING, 'views-spiral-v2');
 });
 
 test('orderRows reads the stored view of each row', () => {

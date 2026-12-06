@@ -5,9 +5,11 @@ the anchors' convex hull, outside-in, each layer clockwise from its
 top-left-most point (F1.2: the layers come from the balloons, not the view
 box, so an unballooned region cannot shift the spiral); title-block rows last;
 no views -> the banded raster order every record before F1 carries.
-v3 (F1.3a, docs/plans/2026-12-07-f1.3a-parts-design.md): views are ink parts and
-a row may carry its own view (ink membership); a row without one keeps v2's
-smallest-containing-box assignment, so v3 with no membership IS v2.
+v3 (F1.3a, docs/plans/2026-12-07-f1.3a-parts-design.md) was measured and NOT
+kept (docs/plans/2026-12-07-f1.3a-parts-result.md): the rule shipped is v2. The
+optional `membership` (a row's own view by ink) stays as dormant plumbing for
+that measurement tooling; a row without one keeps v2's smallest-containing-box
+assignment, so with no membership anywhere the order IS v2.
 
 Mirrored line for line in app/static/js/numbering.js and pinned by
 tests/test_numbering_parity.py, so the pipeline, the export and the live
@@ -17,7 +19,7 @@ or sqrt may differ in the last digit and flip a tie."""
 import math
 from typing import List, Optional, Sequence
 
-NUMBERING = "views-spiral-v3"
+NUMBERING = "views-spiral-v2"
 BAND_PX = 60          # the banded fallback's row height, as before F1
 LAYER_TOL_FRAC = 0.08  # a point this close to the hull (x its bbox side) is on it
 VIEW_BAND_FRAC = 0.1  # views whose tops lie within 10% of the views' extent share a row

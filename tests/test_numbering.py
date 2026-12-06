@@ -54,7 +54,7 @@ def test_ties_break_on_y_then_x_then_id():
 
 
 def test_the_version_is_recorded():
-    assert NUMBERING == "views-spiral-v3"
+    assert NUMBERING == "views-spiral-v2"
 
 
 def test_title_block_wins_over_a_view_containing_the_point():
@@ -273,5 +273,5 @@ def test_order_reads_the_stored_view_of_each_row():
     assert [r.id for r in order(rows(None), views)] == ["b", "c", "a"]
     # Ink membership puts a in view 0: one diagonal run, read from top-left.
     assert [r.id for r in order(rows(0), views)] == ["b", "a", "c"]
-    assert NUMBERING == "views-spiral-v3"
+    assert NUMBERING == "views-spiral-v2"
     assert Characteristic(pos=1).view is None        # never a made-up 0

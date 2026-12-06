@@ -199,7 +199,8 @@ def test_refresh_result_stores_parts_and_reports_v2_and_stats(tmp_path):
     row2 = Characteristic(pos=2, target_region=(28 * scale, 28 * scale, 55 * scale, 42 * scale))
     vo, v2, st = {}, {}, {}
     kept, _, _ = export_share.refresh_result(
-        [row, row2], pdf, scale, views_out=vo, v2_views_out=v2, v3_stats_out=st)
+        [row, row2], pdf, scale, views_out=vo, v2_views_out=v2, v3_stats_out=st,
+        rule="v3")
     assert all(c.view is None or 0 <= c.view < len(vo["views"]) for c in kept)
     assert set(v2) == {"views", "views_method"}
     if vo["views_method"] == "ink":
@@ -231,7 +232,7 @@ def test_refresh_result_detects_views_from_the_rows_that_survive_the_boxed_drop(
         seen["anchors"] = list(anchors)
         return real(image, title_box, anchors, sc, stats=stats)
     monkeypatch.setattr(views_mod, "detect_views_v3", spy)
-    export_share.refresh_result([boxed, plain], pdf, scale, drop_boxed=True)
+    export_share.refresh_result([boxed, plain], pdf, scale, drop_boxed=True, rule="v3")
     assert len(seen["anchors"]) == 1
 
 
@@ -276,3 +277,35 @@ def test_vertical_stack_of_boxed_numbers_is_still_plain():
         d.text((95, y + 20), str(101 + i), fill="black")
     rects = bx.find_plain_rectangles(img)
     assert len(rects) >= 3
+
+
+def test_refresh_result_defaults_to_v2(tmp_path):
+    """v3 was measured and not kept (docs/plans/2026-12-07-f1.3a-parts-result.md),
+    so exports, campaign builds and share packs must number by v2: no stored
+    part on any row, and the views are detect_views' own."""
+    import export_share
+    from app.pipeline.views import detect_views
+    from app.pipeline.numbering import point_of
+    from app.pipeline import title_block as tb
+    from PIL import Image
+    scale = 300 / 72.0
+    pdf = tmp_path / ("d." + "pdf")
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.insert_text((150, 120), "8.6", fontsize=10)
+    page.insert_text((30, 40), "4.2", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+    row = Characteristic(pos=1, target_region=(148 * scale, 108 * scale, 175 * scale, 122 * scale))
+    row2 = Characteristic(pos=2, target_region=(28 * scale, 28 * scale, 55 * scale, 42 * scale))
+    vo, page_png = {}, tmp_path / "page_copy.png"
+    kept, _, _ = export_share.refresh_result([row, row2], pdf, scale, views_out=vo,
+                                             page_out=page_png)
+    assert all(c.view is None for c in kept)
+    with Image.open(page_png) as im:
+        im = im.convert("RGB")
+        region = tb.locate_title_block(im)
+        box = tuple(region.outer_box) if region is not None else None
+        # input order: detection saw the rows before renumbering reordered them
+        views, method = detect_views(im, box, [point_of(c) for c in (row, row2)], scale)
+    assert vo["views"] == views and vo["views_method"] == method

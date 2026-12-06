@@ -4,7 +4,9 @@
 // the pipeline and the export do. Only + - * /, floor, min, max, abs and
 // comparisons -- IEEE-exact in V8 and CPython; atan2/sqrt could flip a tie.
 
-export const NUMBERING = 'views-spiral-v3';
+// v3 (F1.3a ink membership) was measured and not kept: the shipped rule is v2.
+// `membership` below is dormant plumbing; with none it is v2 exactly.
+export const NUMBERING = 'views-spiral-v2';
 const BAND_PX = 60;
 const LAYER_TOL_FRAC = 0.08;
 const VIEW_BAND_FRAC = 0.1;

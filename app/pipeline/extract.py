@@ -519,16 +519,12 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # in view detection (their anchors are on the same drawing) but not in
     # numbering. Detection never raises; (None, None) keeps the banded order.
     from app.pipeline.numbering import point_of
-    from app.pipeline.views import detect_views_v3
+    # v3 (ink parts, `Characteristic.view`) was measured and not kept, so no row
+    # stores a part: docs/plans/2026-12-07-f1.3a-parts-result.md.
+    from app.pipeline.views import detect_views
     title_box = tuple(tb_region.outer_box) if tb_region is not None else None
-    rows_for_views = [*results, *suggestions]
-    views, views_method, members = detect_views_v3(
-        image, title_box, [point_of(c) for c in rows_for_views], render.scale)
-    # F1.3a: each row keeps the part its anchor belongs to by ink, so the
-    # review UI renumbers by membership too; suggestions included, so a
-    # confirmed suggestion joins its own part.
-    for c, m in zip(rows_for_views, members):
-        c.view = m
+    views, views_method = detect_views(
+        image, title_box, [point_of(c) for c in [*results, *suggestions]], render.scale)
     number_characteristics(results, views=views, title_box=title_box)
     # render.dpi, not the requested dpi: the gap is specified in PDF points and
     # converted to pixels, so a clamped render must use the resolution it was
