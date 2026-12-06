@@ -277,6 +277,54 @@ def _repeated_value_nearby(c, chars):
     return False
 
 
+# B3a (docs/plans/2026-12-06-b3-overlap-duplicate-registration.md): one callout
+# returned twice by overlapping detect tiles. Overlap, not distance, is the
+# point: `repeated_value_nearby` (rejected 2026-09-25) also reached two REAL
+# callouts with the same value side by side, which the client may balloon twice.
+OVERLAP_FRAC = 0.5
+
+
+def _same_value(c, o):
+    """Same kind and the same non-empty nominal; for GD&T, whose nominal is
+    "0" by parser construction, the whole read must agree."""
+    if c.kind != o.kind or not c.nominal or c.nominal != o.nominal:
+        return False
+    return c.kind != "gdt" or _same_read(c, o)
+
+
+def _overlap_rank(c):
+    """Higher wins: confidence, then size, then up-and-left. Never `pos`: it
+    is assigned after the rules run (test_drop_rules_do_not_depend_on_pos)."""
+    b = c.target_region
+    return (c.confidence, _area(b), -b[1], -b[0])
+
+
+def _overlap_peers(c, chars):
+    a = c.target_region
+    out = []
+    for o in chars:
+        b = o.target_region
+        if o is c or b is None or not _same_value(c, o):
+            continue
+        smaller = min(_area(a), _area(b))
+        if smaller > 0 and _inter(a, b) >= OVERLAP_FRAC * smaller:
+            out.append(o)
+    return out
+
+
+def _overlap_duplicate(c, chars):
+    if c.target_region is None:
+        return False
+    mine = _overlap_rank(c)
+    for o in _overlap_peers(c, chars):
+        # The winner must top its OWN neighbourhood, as in
+        # `_repeated_value_nearby`, or a chain of three could drop them all.
+        if _overlap_rank(o) > mine and all(
+                _overlap_rank(p) <= _overlap_rank(o) for p in _overlap_peers(o, chars)):
+            return True
+    return False
+
+
 def _no_digit(c, chars):
     return c.kind == "dimension" and not _DIGIT.search(c.raw_text or "")
 
@@ -402,6 +450,7 @@ DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]
     "single_letter": _single_letter,
     "note_number_list": _note_number_list,
     "dimension_no_value": _dimension_no_value,
+    "overlap_duplicate": _overlap_duplicate,
 }
 
 # The B1 candidates, priced by app/eval/class_check.py. theoretical_no_nominal
@@ -411,6 +460,9 @@ POLICY_CLASS_DROPS: Tuple[str, ...] = (
     "reference_dim", "count_multiplier", "gdt_no_zone",
     "theoretical_no_nominal", "single_letter", "note_number_list",
     "dimension_no_value")
+# The B3 candidates (round 2), priced by class_check against a pinned copy of
+# the policy shipped when they were registered, not B1's older base.
+B3_DROPS: Tuple[str, ...] = ("overlap_duplicate",)
 
 # A tray row reaches the reviewer with its reasons as a tooltip; a policy
 # class says WHY it is not ballooned, where the phantom drops' generic
@@ -429,6 +481,8 @@ DROP_REASONS: Dict[str, str] = {
     "note_number_list": "note numbers — they point to the notes, not "
                         "ballooned; confirm to add",
     "dimension_no_value": "no value read — often a view label; confirm to add",
+    "overlap_duplicate": "same value as the balloon it overlaps — detected "
+                         "twice; confirm to add",
 }
 
 

@@ -25,7 +25,7 @@ from app.eval.normalize import canon_char_type
 from app.eval.policy_check import _score_all
 from app.eval.reapply import reapply_current_code
 from app.pipeline import policy_classes as cls
-from app.pipeline.policy_rules import (DROP_RULES, FLAG_RULES,
+from app.pipeline.policy_rules import (B3_DROPS, DROP_RULES, FLAG_RULES,
                                        POLICY_CLASS_DROPS, apply_drop_rules)
 
 # Shipped when the candidates were registered (2026-11-28). Pinned, never read
@@ -34,6 +34,12 @@ BASE_FLAGS = ("nondim_kind", "no_tolerance", "limit_filled")
 BASE_STAGES = (("contained_duplicate",),
                ("conf_below_099", "material_kind", "tight_cluster"))
 CANDIDATE_FLAGS = ("material_core",)
+# B3 (round 2, registered 2026-12-06): pinned to the policy shipped THEN, i.e.
+# B1's stage 3 and material_core included. Also pinned, not read from ACTIVE_*,
+# so a B3 rule that later ships is never priced against itself.
+B3_BASE_FLAGS = BASE_FLAGS + ("material_core",)
+B3_BASE_STAGES = BASE_STAGES + (("count_multiplier", "theoretical_no_nominal",
+                                 "note_number_list"),)
 # Gold's own label for a rule's class, canonicalised (normalize.canon_char_type).
 # The other classes have no gold label, so every matched drop is collateral.
 POLICY_CLASS_GOLD = {"reference_dim": frozenset({"Reference"})}
@@ -77,6 +83,21 @@ def passes(control: Dict, arm: Dict, dropped: Dict) -> bool:
             + dropped["collateral_fully_correct_unflagged"]) <= COLLATERAL_BOUND
 
 
+def passes_b3(control: Dict, arm: Dict) -> bool:
+    """B3a's keep rule (registration §4). Clause 5 reads `missed` AFTER the
+    re-score: a dropped twin that was the matched one usually re-pairs through
+    the survivor, which B1's collateral count would charge as a loss."""
+    for k in ("delivered_precision", "matched_precision"):
+        if arm[k] is None or (control[k] is not None and arm[k] < control[k]):
+            return False
+    if arm["escaped"] > control["escaped"]:
+        return False
+    cc_, ac = control["counts"], arm["counts"]
+    if ac.get("false_detection", 0) >= cc_.get("false_detection", 0):
+        return False
+    return ac.get("missed", 0) <= cc_.get("missed", 0) + 1
+
+
 def _identified(dump):
     """A copy whose rows are keyed by a unique `id`, which reapply restores.
     Stored ids are kept when every one is present and distinct; otherwise rows
@@ -91,7 +112,8 @@ def _identified(dump):
     return d
 
 
-def _control(dumps, doc_ids, flags=BASE_FLAGS, renumber=False):
+def _control(dumps, doc_ids, flags=BASE_FLAGS, renumber=False,
+             stages=BASE_STAGES):
     """The pinned policy over the stored dumps. A kept row must carry a unique
     position, or the scorer would pair or miscount it by accident. A stored
     tray row the flags put back in the list has pos 0 (the tray zeroes it);
@@ -99,7 +121,7 @@ def _control(dumps, doc_ids, flags=BASE_FLAGS, renumber=False):
     fresh positions past the largest, which nothing scored them under before."""
     out = {}
     for i in doc_ids:
-        d = reapply_current_code(dumps[i], drop_stages=BASE_STAGES,
+        d = reapply_current_code(dumps[i], drop_stages=stages,
                                  flag_rules=flags)
         rows = d.result.characteristics
         if renumber:
@@ -243,22 +265,30 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
                  doc_ids: Sequence[str], weights: ReviewCostWeights,
                  params: MatchParams, rules: Optional[Sequence[str]] = None,
                  diagnostic_only: bool = False) -> Dict:
-    known = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
-    names = list(rules) if rules is not None else list(known)
+    b1 = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
+    known = (*b1, *B3_DROPS)
+    # The default prices B1's family, as it always has; B3 is asked for by name.
+    names = list(rules) if rules is not None else list(b1)
     unknown = [n for n in names if n not in known]
     if unknown:
         raise ValueError(f"unknown class rule(s): {unknown}; known: {list(known)}")
     if not doc_ids:
         raise ValueError("class_report: doc_ids is empty -- nothing to price")
-    assert all(n in DROP_RULES for n in POLICY_CLASS_DROPS)
+    assert all(n in DROP_RULES for n in (*POLICY_CLASS_DROPS, *B3_DROPS))
+    b3 = [nm in B3_DROPS for nm in names]
+    if any(b3) and not all(b3):
+        raise ValueError("B1 and B3 candidates are priced on different bases; "
+                         "price them in separate runs")
+    flags, stages, keep = ((B3_BASE_FLAGS, B3_BASE_STAGES, True) if all(b3)
+                           else (BASE_FLAGS, BASE_STAGES, False))
 
     n = len(doc_ids)
     dumps = {i: _identified(dumps[i]) for i in doc_ids}
-    control = _control(dumps, doc_ids)
+    control = _control(dumps, doc_ids, flags=flags, stages=stages)
     c_scores = _score_all(control, golds, doc_ids, weights, params)
     c_stats = _stats(c_scores, n)
-    out: Dict = {"n_docs": n, "base_flags": list(BASE_FLAGS),
-                 "base_stages": [list(s) for s in BASE_STAGES],
+    out: Dict = {"n_docs": n, "base_flags": list(flags),
+                 "base_stages": [list(s) for s in stages],
                  "diagnostic_only": diagnostic_only,
                  # Counts and rule names only: which policy produced each input.
                  "input_drop_rules": [list(t) for t in sorted({
@@ -274,7 +304,8 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
         if not diagnostic_only:
             a_stats = _stats(_score_all(arm, golds, doc_ids, weights, params), n)
             entry["after"] = a_stats
-            entry["passes"] = passes(c_stats, a_stats, entry["dropped"])
+            entry["passes"] = (passes_b3(c_stats, a_stats) if keep
+                               else passes(c_stats, a_stats, entry["dropped"]))
         return entry
 
     for name in names:
@@ -282,7 +313,7 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
             _flag_entry(dumps, control, doc_ids, golds, weights, params,
                         c_stats, name, diagnostic_only)
             if name in CANDIDATE_FLAGS else drop_entry((name,)))
-    drops = tuple(nm for nm in names if nm in POLICY_CLASS_DROPS)
+    drops = tuple(nm for nm in names if nm in POLICY_CLASS_DROPS or nm in B3_DROPS)
     if not diagnostic_only and len(drops) > 1:
         out["joint"] = {"rules": list(drops), **drop_entry(drops)}
     return out

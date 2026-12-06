@@ -1062,15 +1062,22 @@ def _cmd_score(args):
     class_rules = None
     if getattr(args, "class_check", False):
         from app.eval.class_check import CANDIDATE_FLAGS
-        from app.pipeline.policy_rules import POLICY_CLASS_DROPS
-        known = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
+        from app.pipeline.policy_rules import B3_DROPS, POLICY_CLASS_DROPS
+        b1 = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
+        known = (*b1, *B3_DROPS)
+        # No --class-rules prices B1's family, as before B3 existed.
         class_rules = ([n for n in args.class_rules.split(",") if n]
-                       if args.class_rules else list(known))
+                       if args.class_rules else list(b1))
         unknown = [n for n in class_rules if n not in known]
         if unknown:
             # Checked before scoring, like --drop-configs.
             print(f"ERROR: unknown class rule(s) {unknown}; known: "
                   f"{list(known)}", file=sys.stderr)
+            return 1
+        in_b3 = [n in B3_DROPS for n in class_rules]
+        if any(in_b3) and not all(in_b3):
+            print("ERROR: B1 and B3 class rules are priced on different bases; "
+                  "run them separately.", file=sys.stderr)
             return 1
     if getattr(args, "second_read_check", False) and not getattr(args, "pdfs", None):
         # Fixed sentence, before anything loads: the crops are cut from the

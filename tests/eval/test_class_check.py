@@ -207,3 +207,56 @@ def test_the_keep_rule():
     assert not cc.passes(c, {**ok, "counts": {"false_detection": 10}}, clean)
     assert not cc.passes(c, ok, {**clean, "collateral_fully_correct_flagged": 1})
     assert not cc.passes(c, {**ok, "delivered_precision": None}, clean)
+
+
+# ---- B3a (docs/plans/2026-12-06-b3-overlap-duplicate-registration.md) -------
+
+def test_b3_candidates_are_priced_on_todays_pinned_policy():
+    """B1's pinned base predates B1's own stage 3; pricing a round-2 rule on it
+    would credit the new rule with what stage 3 already removes."""
+    r = _report(rules=["overlap_duplicate"])
+    assert r["base_stages"][-1] == ["count_multiplier", "theoretical_no_nominal",
+                                    "note_number_list"]
+    assert "material_core" in r["base_flags"]
+    assert cc.B3_BASE_STAGES[:2] == cc.BASE_STAGES
+
+
+def test_b1_and_b3_candidates_are_never_priced_in_one_run():
+    with pytest.raises(ValueError, match="different bases"):
+        _report(rules=["overlap_duplicate", "count_multiplier"])
+
+
+def test_the_b3_keep_rule_reads_missed_after_the_rescore():
+    """A dropped twin that was the matched one usually re-pairs through the
+    survivor, so B1's collateral count would charge a swap as a loss."""
+    c = {"delivered_precision": 0.8, "matched_precision": 0.9, "escaped": 5,
+         "counts": {"false_detection": 10, "missed": 20}}
+    ok = {**c, "counts": {"false_detection": 8, "missed": 21}}
+    assert cc.passes_b3(c, ok)
+    assert not cc.passes_b3(c, {**ok, "counts": {"false_detection": 8, "missed": 22}})
+    assert not cc.passes_b3(c, {**ok, "counts": {"false_detection": 10, "missed": 20}})
+    assert not cc.passes_b3(c, {**ok, "escaped": 6})
+    assert not cc.passes_b3(c, {**ok, "delivered_precision": 0.79})
+    assert not cc.passes_b3(c, {**ok, "matched_precision": 0.89})
+    assert not cc.passes_b3(c, {**ok, "delivered_precision": None})
+
+
+def test_a_twin_box_is_dropped_and_the_survivor_keeps_the_match():
+    dumps, golds = _setup()
+    d = dumps["D"]
+    twin = d.result.characteristics[0].model_copy(deep=True)
+    x0, y0, x1, y1 = twin.target_region
+    twin.pos, twin.confidence = 9, 0.990
+    # 55 px across a 125 px box: 56% overlap, but centres beyond stage 2's
+    # tight_cluster radius (50 px), which would otherwise send BOTH unflagged
+    # boxes to the tray before this rule ever saw them.
+    twin.target_region = (x0 + 55, y0, x1 + 55, y1)
+    d.result.characteristics.append(twin)
+    r = cc.class_report(dumps, golds, ["D"], ReviewCostWeights(), MatchParams(),
+                        rules=["overlap_duplicate"])
+    e = r["rules"]["overlap_duplicate"]
+    assert e["dropped"]["fired"] == 1
+    c_counts, a_counts = r["control"]["counts"], e["after"]["counts"]
+    assert a_counts.get("false_detection", 0) == c_counts.get("false_detection", 0) - 1
+    assert a_counts.get("missed", 0) == c_counts.get("missed", 0)
+    assert e["passes"] is True
