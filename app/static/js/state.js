@@ -37,6 +37,8 @@ export const state = {
   // which keeps the banded order (numbering.js).
   views: null,
   titleBox: null,
+  // F1.3b: each view's outline (or null per view); null = a record from before it.
+  viewOutlines: null,
   // The reviewer's manual corrections to the spiral order, oldest first
   // ({id, after}; reorder.js). renumber() applies them on top of the spiral.
   orderMoves: [],
@@ -67,6 +69,7 @@ export function setSession(payload) {
   state.title_block = payload.title_block ?? [];
   state.views     = payload.views ?? null;
   state.titleBox  = payload.title_box ?? null;
+  state.viewOutlines = payload.view_outlines ?? null;
   state.orderMoves = [];
   state.fileName  = payload.fileName ?? state.fileName;
   state.selectedId = null;
@@ -106,6 +109,7 @@ export function clearSession() {
   state.title_block = [];
   state.views     = null;
   state.titleBox  = null;
+  state.viewOutlines = null;
   state.orderMoves = [];
   state.selectedId = null;
   state.anchorId  = null;
@@ -184,7 +188,7 @@ export const canRedo = () => redoStack.length > 0;
 // the pipeline and the export produce. In place: callers and listeners hold
 // state.rows itself.
 export function renumber() {
-  const ordered = applyOrderMoves(orderRows(state.rows, state.views, state.titleBox),
+  const ordered = applyOrderMoves(orderRows(state.rows, state.views, state.titleBox, state.viewOutlines),
                                   state.orderMoves);
   state.rows.splice(0, state.rows.length, ...ordered);
   // Suggestions are not balloons: they keep pos 0 until confirmed, so the

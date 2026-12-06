@@ -404,6 +404,34 @@ test('renumber reorders state.rows in place', () => {
   assert.equal(S.state.rows, same);
 });
 
+// F1.3b: the proposal's stored outlines make the UI order each view along its
+// outline (v4), the same as the pipeline did at extraction.
+test('renumber orders by the view outlines the session carries; clearSession forgets them', async () => {
+  const N = await import('../../app/static/js/numbering.js');
+  const views = [[0, 0, 1000, 1000]];
+  const outlines = [[[0, 0], [1000, 0], [1000, 1000], [0, 1000]]];
+  const mk = () => [row('r0', 295, 495), row('r1', 95, 5), row('r2', 5, 495)];
+  const payload = (extra) => ({ session_id: 's', image_url: '', notes: null,
+                                views, title_box: null, rows: mk(), ...extra });
+  S.setSession(payload({ view_outlines: outlines }));
+  S.renumber();
+  const pos = (id) => S.state.rows.find((r) => r.id === id).pos;
+  assert.deepEqual([pos('r1'), pos('r2'), pos('r0')], [1, 2, 3]);
+  assert.deepEqual(S.state.viewOutlines, outlines);
+  // Without outlines: whatever the outline-free rule gives, computed here.
+  const rows = mk();
+  const want = N.orderIndices(rows.map((r) => [(r.target_region[0] + r.target_region[2]) / 2,
+                                               (r.target_region[1] + r.target_region[3]) / 2]),
+                              rows.map((r) => r.id), views, null).map((i) => rows[i].id);
+  S.setSession(payload({}));
+  assert.equal(S.state.viewOutlines, null);
+  S.renumber();
+  assert.deepEqual(S.state.rows.map((r) => r.id), want);
+  S.setSession(payload({ view_outlines: outlines }));
+  S.clearSession();
+  assert.equal(S.state.viewOutlines, null);
+});
+
 test('clearSession forgets the views', () => {
   S.setSession({ session_id: 's', image_url: '', notes: null, views: [[0, 0, 1, 1]],
                  title_box: [0, 0, 1, 1], rows: [] });

@@ -42,6 +42,9 @@ def result_payload(result) -> dict:
         # F1: what the UI renumbers with (state.js renumber -> numbering.js).
         "views": [list(v) for v in result.views] if result.views is not None else None,
         "views_method": result.views_method,
+        # F1.3b: each view's stored outline (None per view without one), so the UI
+        # orders a view along it (v4) exactly as extraction did.
+        "view_outlines": result.view_outlines,
         "title_box": list(result.title_box) if result.title_box is not None else None,
     }
 

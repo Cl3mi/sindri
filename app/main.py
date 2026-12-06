@@ -723,6 +723,7 @@ def open_document(doc_id: str):
                   # must open with the banded order, not a 409.
                   "views": result.get("views"),
                   "views_method": result.get("views_method"),
+                  "view_outlines": result.get("view_outlines"),
                   "title_box": result.get("title_box")}
     except (OSError, ValueError, KeyError, TypeError) as e:
         # Handled, not a 500: the traceback would log the full path, and
