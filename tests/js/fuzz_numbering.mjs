@@ -86,6 +86,12 @@ function outline() {
   if (r < 0.1) return null;
   if (r < 0.15) return [[x0, y0], [x0 + w, y0]];                       // too short
   if (r < 0.2) return [[x0, y0], [x0 + w, null], [x0, y0 + h]];        // a non-number
+  // Degenerate rectangles, carved out of the rectangle branch so the shape
+  // mix above stays about the same: a zero-length segment, clockwise vs
+  // counter-clockwise winding, and a vertex that is not an array at all.
+  if (r < 0.23) return [[x0, y0], [x0 + w, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
+  if (r < 0.26) return [[x0, y0], [x0, y0 + h], [x0 + w, y0 + h], [x0 + w, y0]];
+  if (r < 0.29) return [[x0, y0], 7, [x0 + w, y0 + h], [x0, y0 + h]];
   if (r < 0.5) return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
   const a = Math.floor(w / 30) * 10, b = Math.floor(h / 30) * 10;
   if (r < 0.75) return [[x0, y0], [x0 + a, y0], [x0 + a, y0 + h - b], [x0 + w, y0 + h - b],
@@ -124,6 +130,8 @@ for (let c = 0; c < N; c++) {
   if (views && views.length && rnd() < 0.67) {
     outlines = views.map(() => outline());
     if (rnd() < 0.15) outlines.pop();
+    // Not a list at all: both orderers must fall back to v2, not throw.
+    if (rnd() < 0.03) outlines = 'junk';
   }
   cases.push({ points, ids, views, titleBox, membership, outlines,
                order: orderIndices(points, ids, views, titleBox, membership, outlines) });
