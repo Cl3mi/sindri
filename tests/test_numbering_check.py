@@ -377,3 +377,82 @@ def test_measure_counts_an_island_that_v3_promotes_from_satellite_to_part(two_pa
     assert counts["rows_reassigned"] >= 0 and "members_via_satellite" in counts
     assert counts["membership_none"] >= 0 and counts["views_v2"] < counts["views"]
 
+
+
+# --- F1.3a: the identity twin carries v3's positions -------------------------
+
+@pytest.fixture()
+def l_shape(corpus):
+    """An L whose bounding box covers a second, inked part (tests/test_views.py
+    `test_membership_follows_ink_not_the_bounding_box`, drawn here as a real
+    page): ink membership and the box rule disagree on the anchors in the inner
+    part's margin. One more row sits exactly inside a small plain rectangle, so
+    the boxed drop `_measure` pins removes it."""
+    import fitz
+    tmp, runs, originals = corpus
+    mm = 72 / 25.4
+    scale = 300 / 72.0
+    w, h = 420 * mm, 297 * mm
+    doc = fitz.open()
+    page = doc.new_page(width=w, height=h)
+    for x0, y0, x1, y1 in ((40, 40, 60, 200), (40, 180, 260, 200)):     # the L
+        page.draw_rect(fitz.Rect(x0 * mm, y0 * mm, x1 * mm, y1 * mm),
+                       color=None, fill=(0, 0, 0))
+    page.draw_rect(fitz.Rect(120 * mm, 60 * mm, 220 * mm, 150 * mm),
+                   color=(0, 0, 0), width=3 * mm)
+    page.draw_rect(fitz.Rect(300 * mm, 240 * mm, 312 * mm, 248 * mm),  # boxed note
+                   color=(0, 0, 0), width=0.5 * mm)
+    doc.save(originals / (DOC + _DRAWING))
+    doc.close()
+
+    def box(x_mm, y_mm, dx=5, dy=3):
+        return tuple(v * mm * scale for v in (x_mm - dx, y_mm - dy, x_mm + dx, y_mm + dy))
+    anchors = [(50, 100), (150, 190), (121, 100), (225, 100), (50, 60),
+               (100, 190), (170, 60), (170, 150), (224, 130)]
+    rows = [Characteristic(pos=i + 1, id=f"r{i + 1}", raw_text="1", nominal="1",
+                           kind="dimension", target_region=box(x, y), confidence=0.995)
+            for i, (x, y) in enumerate(anchors)]
+    rows.append(Characteristic(pos=len(rows) + 1, id="boxed", raw_text="7", nominal="7",
+                               kind="note", target_region=box(306, 244, 5, 3),
+                               confidence=0.995))
+    save_dump(PredictionDump(doc_id=DOC, config=RunConfig(), scale=scale,
+                             page_rect=(0, 0, w, h),
+                             result=ExtractionResult(characteristics=rows)),
+              runs / "r5-control")
+    return corpus
+
+
+def test_the_identity_twin_carries_the_v3_positions_not_the_box_rule(l_shape):
+    """Keep-rule term 4 certifies the order in the renumbered twin, so the twin
+    must hold v3's order. Stored rows predate v3 (no `view`), so ordering them
+    with v3's views alone falls back to the box rule: v3's views, not v3."""
+    from app.pipeline import numbering
+    from export_share import refresh_result
+    tmp, runs, originals = l_shape
+    src_path = runs / "r5-control" / f"{DOC}{cli._PRED}"
+    counts, dump, vo, reason = cli._measure(src_path, originals)
+    assert reason is None, reason
+    # The integration case: ink moved rows, and v3's order is not v2's.
+    assert counts["rows_reassigned"] > 0
+    src = [c for c in dump.result.characteristics if not c.suggested]
+    v2v = {}
+    rows, _, _ = refresh_result([c.model_copy(deep=True) for c in src], originals / (DOC + _DRAWING),
+                                dump.scale, strict=True, v2_views_out=v2v, drop_boxed=True)
+    v3_pos = {r.id: r.pos for r in rows}
+    assert "boxed" not in v3_pos and len(v3_pos) == len(src) - 1
+    pts = [numbering.point_of(r) for r in rows]
+    v2_ids = [rows[i].id for i in numbering.order_indices(
+        pts, [r.id for r in rows], v2v["views"], vo["title_box"])]
+    assert v2_ids != [r.id for r in rows]
+
+    assert cli.main(_args(tmp, runs, originals, "--write-run-prefix", "f1renum-")) == 0
+    twin = load_dump(runs / "f1renum-r5-control" / f"{DOC}{cli._PRED}")
+    got = {c.id: c.pos for c in twin.result.characteristics}
+    assert {k: got[k] for k in v3_pos} == v3_pos
+    # The box rule on v3's views gives a different order, so the test can tell.
+    box_rule = {c.id: k for k, c in enumerate(numbering.order(
+        [c for c in src if c.id in v3_pos], vo["views"], vo["title_box"]), 1)}
+    assert box_rule != v3_pos
+    # The boxed row has no v3 position; it is numbered after them.
+    assert got["boxed"] == len(src)
+    assert all(c.view is None for c in twin.result.characteristics)

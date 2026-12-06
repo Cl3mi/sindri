@@ -27,8 +27,8 @@ feedback/out/numbering-check.json (git-ignored); the terminal gets totals and
 the changed salted ids only.
 
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
-every dump unchanged except `pos` on its stored rows (renumbered by the new
-rule), so the operator can re-score it and compare against R: the identity
+every dump unchanged except `pos` on its stored rows (the positions v3 gave
+them in the measurement; see `_renumbered` for rows the boxed drop removed), so the operator can re-score it and compare against R: the identity
 check, proving `pos` is only a sort key. Exit 0 every dump measured, 1 a dump
 skipped or the class-check file is missing (reason is a fixed word), 2 refused.
 
@@ -80,14 +80,13 @@ def _measure(dump_path: Path, originals: Path):
     res = dump.result
     scale = res.render_scale or dump.scale
     vo, v2v, st = {}, {}, {}
+    # Copies: refresh_result renumbers and re-places in place, and the
+    # source dump must stay as stored for _renumbered. Confirmed rows only as
+    # characteristics, as export_one does; suggestions stay suggestions.
+    copies = [c.model_copy(deep=True) for c in res.characteristics if not c.suggested]
     try:
-        # Copies: refresh_result renumbers and re-places in place, and the
-        # source dump must stay as stored for _renumbered. Confirmed rows
-        # only as characteristics, as export_one does; suggestions stay
-        # suggestions.
         rows, _, _ = refresh_result(
-            [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
-            drawing, scale,
+            copies, drawing, scale,
             suggestions=[c.model_copy(deep=True) for c in res.suggestions],
             strict=True, views_out=vo, v2_views_out=v2v, v3_stats_out=st,
             # Pinned: every recorded F1/F1.2 measurement ran with the boxed
@@ -99,6 +98,13 @@ def _measure(dump_path: Path, originals: Path):
         return None, dump, None, "refresh_failed"
     if not vo:
         return None, dump, None, "refresh_failed"
+    # v3's position for each stored confirmed row, aligned by index (ids may
+    # be blank on old dumps; refresh_result keeps the copies' identity), None
+    # for a row the boxed drop removed. The identity twin must carry exactly
+    # these: the stored rows have no `view`, so re-ordering them with v3's
+    # views alone would be the box rule, an order that never ships.
+    kept = {id(r) for r in rows}
+    vo["v3_pos"] = [c.pos if id(c) in kept else None for c in copies]
     x0, y0, x1, y1 = dump.page_rect
     diag = math.hypot(x1 - x0, y1 - y0) * scale
     # `rows` leave refresh_result numbered by v3 and in that order, so `pts`
@@ -144,12 +150,26 @@ def _measure(dump_path: Path, originals: Path):
 
 def _renumbered(dump, vo):
     """A copy of `dump` whose confirmed rows carry the new `pos`; nothing else
-    differs, RunConfig included, so a re-score isolates the numbering."""
+    differs, RunConfig included (and no `view` is written), so a re-score
+    isolates the numbering. Rows `_measure` numbered take v3's pos exactly
+    (`vo["v3_pos"]`). Rows the boxed drop removed have none; they keep the
+    rule they had before v3 positions were carried over (the box rule on v3's
+    views, in the order it gives over all rows) and are numbered after the
+    v3 rows, so the v3 positions stay exactly what was measured and every
+    pos is still unique."""
     from app.pipeline import numbering
     out = dump.model_copy(deep=True)
     rows = [c for c in out.result.characteristics if not c.suggested]
-    for k, row in enumerate(numbering.order(rows, vo["views"], vo["title_box"]), 1):
-        row.pos = k
+    v3_pos = vo["v3_pos"]
+    dropped = {id(r) for r, p in zip(rows, v3_pos) if p is None}
+    for row, p in zip(rows, v3_pos):
+        if p is not None:
+            row.pos = p
+    k = len(rows) - len(dropped)
+    for row in numbering.order(rows, vo["views"], vo["title_box"]):
+        if id(row) in dropped:
+            k += 1
+            row.pos = k
     return out
 
 
