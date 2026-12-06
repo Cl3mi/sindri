@@ -439,3 +439,58 @@ def test_a_satellites_balloons_go_to_the_nearest_part():
     assert len(views) == 2 and members[0] != members[1]
     assert members[2] == members[1]
     assert stats["members_via_satellite"] == 1
+
+
+def test_trace_outer_walks_a_region_clockwise_and_skips_its_hole():
+    """F1.3b's outline is the island's OUTER boundary only: a hole (the
+    inside of an outlined part) must not become part of it."""
+    import numpy as np
+    from app.pipeline.views import _trace_outer
+    m = np.zeros((6, 7), dtype=bool)
+    m[1:5, 1:6] = True
+    m[2:4, 2:5] = False                       # a hole
+    assert _trace_outer(m) == [(1, 1), (6, 1), (6, 5), (1, 5)]
+
+
+def test_trace_outer_follows_a_concave_notch():
+    import numpy as np
+    from app.pipeline.views import _trace_outer
+    m = np.zeros((5, 5), dtype=bool)
+    m[0:4, 0:1] = True                        # an L: a column...
+    m[3:4, 0:4] = True                        # ...and a foot
+    assert _trace_outer(m) == [(0, 0), (1, 0), (1, 3), (4, 3), (4, 4), (0, 4)]
+
+
+def test_view_outlines_are_aligned_clockwise_and_capped():
+    from app.pipeline.views import MAX_OUTLINE_VERTICES, detect_views, view_outlines
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)
+    anchors = [(40 * MM, 60 * MM)] * 3 + [(220 * MM, 90 * MM)] * 3
+    views, method = detect_views(im, None, anchors, SCALE)
+    outs = view_outlines(im, None, views, SCALE)
+    assert method == "ink" and len(outs) == len(views) == 2
+    for v, o in zip(views, outs):
+        assert 3 <= len(o) <= MAX_OUTLINE_VERTICES
+        assert all(isinstance(c, int) for p in o for c in p)
+        # Starts at its top-left-most vertex and stays near its view box.
+        assert o[0] == min(o, key=lambda p: (p[0] + p[1], p[1]))
+        xs, ys = [p[0] for p in o], [p[1] for p in o]
+        assert min(xs) <= v[0] and max(xs) >= v[2] - 1
+        # Clockwise on screen (y down) = positive shoelace sum.
+        s = sum(o[k][0] * o[(k + 1) % len(o)][1] - o[(k + 1) % len(o)][0] * o[k][1]
+                for k in range(len(o)))
+        assert s > 0
+
+
+def test_view_outlines_none_where_there_is_no_island():
+    from app.pipeline.views import view_outlines
+    im = page()
+    rect(ImageDraw.Draw(im), 40, 40, 140, 140)
+    assert view_outlines(im, None, None, SCALE) is None
+    assert view_outlines(im, None, [], SCALE) is None
+    # A cluster-style box no island has: None for that view only.
+    outs = view_outlines(im, None, [[1.0, 2.0, 3.0, 4.0]], SCALE)
+    assert outs == [None]
+    assert view_outlines(None, None, [[1.0, 2.0, 3.0, 4.0]], SCALE) == [None]
