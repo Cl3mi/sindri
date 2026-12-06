@@ -309,7 +309,7 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
     island under anchor i (_label_near), None where no island is near. The
     cluster fallback is v2's exactly, members all None. Never raises: on any
     failure (None, None, [None] * len(anchors)) -- the banded order."""
-    none = [None] * len(anchors)
+    none = [None] * len(anchors or ())
     try:
         try:
             islands, label, cell, reach = _islands(image, title_box, scale)
@@ -320,19 +320,22 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
                                              for a in anchors) >= len(anchors)):
             parts, host = parts_by_ink(islands)
             part_of_label = {isl["label"]: host[k] for k, isl in enumerate(islands)}
+            part_labels = {islands[k]["label"] for k in parts}
             radius = MEMBER_REACH_X * reach
-            members = []
+            members, via_sat = [], 0
             for a in anchors:
                 lab = _label_near(label, int(a[1] // cell), int(a[0] // cell),
                                   radius, part_of_label)
                 members.append(None if lab is None else part_of_label[lab])
+                via_sat += lab is not None and lab not in part_labels
             if stats is not None:
                 v2 = fold_satellites(boxes, anchors)
-                was = [b in v2 for b in boxes]
+                was = [any(b is x for x in v2) for b in boxes]
                 now = [k in parts for k in range(len(boxes))]
                 stats.update(islands=len(boxes),
                              islands_satellite_to_part=sum(n and not w for w, n in zip(was, now)),
-                             islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)))
+                             islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)),
+                             members_via_satellite=via_sat)
             return [boxes[k] for k in parts], "ink", members
         if anchors:
             views = cluster_views(anchors, scale * 72.0 / 25.4)
