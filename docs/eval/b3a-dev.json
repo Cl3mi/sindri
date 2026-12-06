@@ -1,0 +1,150 @@
+{
+ "kind": "class-check-digest",
+ "n_docs": 15,
+ "base_flags": [
+  "nondim_kind",
+  "no_tolerance",
+  "limit_filled",
+  "material_core"
+ ],
+ "base_stages": [
+  [
+   "contained_duplicate"
+  ],
+  [
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster"
+  ],
+  [
+   "count_multiplier",
+   "theoretical_no_nominal",
+   "note_number_list"
+  ]
+ ],
+ "diagnostic_only": false,
+ "input_drop_rules": [
+  [
+   "contained_duplicate",
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster",
+   "count_multiplier",
+   "theoretical_no_nominal",
+   "note_number_list"
+  ]
+ ],
+ "shapes": {
+  "bracketed": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "count_multiplier": {
+   "all": 2,
+   "matched": 0,
+   "false": 0,
+   "tray": 2
+  },
+  "single_letter": {
+   "all": 16,
+   "matched": 2,
+   "false": 6,
+   "tray": 8
+  },
+  "number_list": {
+   "all": 5,
+   "matched": 0,
+   "false": 2,
+   "tray": 3
+  },
+  "material_core": {
+   "all": 1,
+   "matched": 0,
+   "false": 1,
+   "tray": 0
+  },
+  "has_paren": {
+   "all": 10,
+   "matched": 3,
+   "false": 6,
+   "tray": 1
+  },
+  "ends_x": {
+   "all": 7,
+   "matched": 0,
+   "false": 5,
+   "tray": 2
+  }
+ },
+ "rules": {
+  "overlap_duplicate": {
+   "dropped": {
+    "false_flagged": 2,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 0,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 2,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 4
+   },
+   "after": {
+    "correct": 43,
+    "escaped": 6,
+    "phantom": 30,
+    "delivered": 79,
+    "delivered_precision": 0.5443,
+    "matched_precision": 0.8776,
+    "recall": 0.6624,
+    "cost": 116.4667,
+    "cost_per_weighting": [
+     116.4667,
+     187.6667,
+     81.0667,
+     160.9333,
+     86.6667,
+     49.2667
+    ],
+    "counts": {
+     "flagged_correct": 58,
+     "correct": 43,
+     "flagged_error": 99,
+     "escaped_error": 6,
+     "missed": 105,
+     "false_detection": 255
+    }
+   },
+   "passes": true
+  }
+ },
+ "control": {
+  "correct": 42,
+  "escaped": 6,
+  "phantom": 31,
+  "delivered": 79,
+  "delivered_precision": 0.5316,
+  "matched_precision": 0.875,
+  "recall": 0.6656,
+  "cost": 116.3333,
+  "cost_per_weighting": [
+   116.3333,
+   186.8667,
+   81.2667,
+   161.3333,
+   86.4667,
+   49.4
+  ],
+  "counts": {
+   "flagged_correct": 58,
+   "correct": 42,
+   "flagged_error": 101,
+   "escaped_error": 6,
+   "missed": 104,
+   "false_detection": 258
+  }
+ }
+}
