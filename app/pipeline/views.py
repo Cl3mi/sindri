@@ -307,8 +307,11 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
     """(views, method, members) for rule views-spiral-v3 (F1.3a design §2).
     Ink path: parts by ink (parts_by_ink), members[i] = the part index of the
     island under anchor i (_label_near), None where no island is near. The
-    cluster fallback is v2's exactly, members all None. Never raises: on any
-    failure (None, None, [None] * len(anchors)) -- the banded order."""
+    cluster fallback is v2's exactly, members all None. Never raises: a
+    membership failure gives all-None members on the v3 views (v2's box rule),
+    a stats failure leaves `stats` unset (members_via_satellite is omitted when
+    membership failed), and any other failure (None, None, [None] *
+    len(anchors)) -- the banded order."""
     none = [None] * len(anchors or ())
     try:
         try:
@@ -322,20 +325,32 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
             part_of_label = {isl["label"]: host[k] for k, isl in enumerate(islands)}
             part_labels = {islands[k]["label"] for k in parts}
             radius = MEMBER_REACH_X * reach
-            members, via_sat = [], 0
-            for a in anchors:
-                lab = _label_near(label, int(a[1] // cell), int(a[0] // cell),
-                                  radius, part_of_label)
-                members.append(None if lab is None else part_of_label[lab])
-                via_sat += lab is not None and lab not in part_labels
+            # Design §2.6: a membership failure costs the rows their part
+            # (v2's box rule on v3's views), not the drawing its views.
+            try:
+                members, via_sat = [], 0
+                for a in anchors:
+                    lab = _label_near(label, int(a[1] // cell), int(a[0] // cell),
+                                      radius, part_of_label)
+                    members.append(None if lab is None else part_of_label[lab])
+                    via_sat += lab is not None and lab not in part_labels
+            except Exception:  # noqa: BLE001 -- membership is optional
+                members, via_sat = list(none), None
             if stats is not None:
-                v2 = fold_satellites(boxes, anchors)
-                was = [any(b is x for x in v2) for b in boxes]
-                now = [k in parts for k in range(len(boxes))]
-                stats.update(islands=len(boxes),
-                             islands_satellite_to_part=sum(n and not w for w, n in zip(was, now)),
-                             islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)),
-                             members_via_satellite=via_sat)
+                # Instrumentation only: a failure here leaves stats unset and
+                # must not lose the views it would have described.
+                try:
+                    v2 = fold_satellites(boxes, anchors)
+                    was = [any(b is x for x in v2) for b in boxes]
+                    now = [k in parts for k in range(len(boxes))]
+                    got = dict(islands=len(boxes),
+                               islands_satellite_to_part=sum(n and not w for w, n in zip(was, now)),
+                               islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)))
+                    if via_sat is not None:
+                        got["members_via_satellite"] = via_sat
+                    stats.update(got)
+                except Exception:  # noqa: BLE001 -- stats never cost the views
+                    pass
             return [boxes[k] for k in parts], "ink", members
         if anchors:
             views = cluster_views(anchors, scale * 72.0 / 25.4)

@@ -368,6 +368,32 @@ def test_v3_never_raises():
     assert detect_views_v3(page(), None, None, SCALE) == (None, None, [])
 
 
+def test_a_membership_failure_keeps_the_v3_views(monkeypatch):
+    """Design §2.6: a membership failure yields None for the rows (v2's box
+    rule on v3's views), not the banded order for the whole drawing; and a
+    stats failure must not lose the views either."""
+    from app.pipeline import views as V
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)
+    anchors = [(40 * MM, 90 * MM), (220 * MM, 90 * MM)]
+    want, _, _ = V.detect_views_v3(im, None, anchors, SCALE)
+    assert want and len(want) == 2
+
+    def boom(*a, **k):
+        raise RuntimeError("membership")
+    monkeypatch.setattr(V, "_label_near", boom)
+    stats = {}
+    views, method, members = V.detect_views_v3(im, None, anchors, SCALE, stats=stats)
+    assert (views, method, members) == (want, "ink", [None, None])
+
+    monkeypatch.undo()
+    monkeypatch.setattr(V, "fold_satellites", boom)     # only the stats call it on this path
+    views, method, members = V.detect_views_v3(im, None, anchors, SCALE, stats={})
+    assert views == want and method == "ink" and None not in members
+
+
 def test_v3_stats_count_islands_reclassified_from_count_to_ink():
     from app.pipeline.views import detect_views_v3
     im = page()
