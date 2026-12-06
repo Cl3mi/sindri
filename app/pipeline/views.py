@@ -29,6 +29,8 @@ CLUSTER_MM = 25.0
 CLUSTER_PAD_MM = 5.0
 MIN_PART_ANCHORS = 3    # fewer balloons than this is a satellite, not a part
 BARRIER_FRAC = 0.5      # a straight run this long (x page side) separates parts
+PART_INK_FRAC = 0.10    # F1.3a: less ink than this x the largest island = satellite
+MEMBER_REACH_X = 4      # F1.3a: nearest-island search radius, x the dilation reach
 
 
 def cluster_views(anchors: Sequence[Tuple[float, float]], px_per_mm: float) -> List[list]:
@@ -256,3 +258,87 @@ def detect_views(image, title_box, anchors, scale: float, barriers: bool = True,
         return None, None
     except Exception:  # noqa: BLE001 -- numbering must never fail a drawing
         return None, None
+
+
+def parts_by_ink(islands) -> Tuple[List[int], dict]:
+    """(parts, host): `parts` are the indices of the islands whose ink is at
+    least PART_INK_FRAC of the largest island's; host[k] is the index INTO
+    `parts` of island k's part (a satellite: the part nearest its box centre,
+    ties by area then index, as numbering._assign). Balloon counts decide
+    nothing: detection is incomplete, so a real part can hold one balloon."""
+    from app.pipeline.numbering import _area, _dist2
+    if not islands:
+        return [], {}
+    big = max(i["ink"] for i in islands)
+    parts = [k for k, i in enumerate(islands) if i["ink"] >= PART_INK_FRAC * big]
+    host = {}
+    for k, isl in enumerate(islands):
+        if k in parts:
+            host[k] = parts.index(k)
+            continue
+        b = isl["box"]
+        c = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
+        host[k] = min(range(len(parts)), key=lambda j: (
+            _dist2(islands[parts[j]]["box"], c), _area(islands[parts[j]]["box"]), j))
+    return parts, host
+
+
+def _label_near(label, cy: int, cx: int, radius: int, valid) -> Optional[int]:
+    """The island label at (cy, cx), else the nearest valid one within
+    `radius` cells (Chebyshev rings, ties by the smaller label), else None.
+    Labels of islands discarded as specks are not valid."""
+    H, W = label.shape
+
+    def ok(y, x):
+        return 0 <= y < H and 0 <= x < W and int(label[y, x]) in valid
+    if ok(cy, cx):
+        return int(label[cy, cx])
+    for r in range(1, radius + 1):
+        found = [int(label[y, x])
+                 for y in range(cy - r, cy + r + 1)
+                 for x in ((cx - r, cx + r) if cy - r < y < cy + r else range(cx - r, cx + r + 1))
+                 if ok(y, x)]
+        if found:
+            return min(found)
+    return None
+
+
+def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
+    """(views, method, members) for rule views-spiral-v3 (F1.3a design §2).
+    Ink path: parts by ink (parts_by_ink), members[i] = the part index of the
+    island under anchor i (_label_near), None where no island is near. The
+    cluster fallback is v2's exactly, members all None. Never raises: on any
+    failure (None, None, [None] * len(anchors)) -- the banded order."""
+    none = [None] * len(anchors)
+    if image is None:
+        return None, None, none
+    try:
+        try:
+            islands, label, cell, reach = _islands(image, title_box, scale)
+        except Exception:  # noqa: BLE001 -- any ink failure falls back
+            islands, label = [], None
+        boxes = [i["box"] for i in islands]
+        if boxes and (not anchors or 2 * sum(any(_inside(b, a) for b in boxes)
+                                             for a in anchors) >= len(anchors)):
+            parts, host = parts_by_ink(islands)
+            part_of_label = {isl["label"]: host[k] for k, isl in enumerate(islands)}
+            radius = MEMBER_REACH_X * reach
+            members = []
+            for a in anchors:
+                lab = _label_near(label, int(a[1] // cell), int(a[0] // cell),
+                                  radius, part_of_label)
+                members.append(None if lab is None else part_of_label[lab])
+            if stats is not None:
+                v2 = fold_satellites(boxes, anchors)
+                was = [b in v2 for b in boxes]
+                now = [k in parts for k in range(len(boxes))]
+                stats.update(islands=len(boxes),
+                             islands_satellite_to_part=sum(n and not w for w, n in zip(was, now)),
+                             islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)))
+            return [boxes[k] for k in parts], "ink", members
+        if anchors:
+            views = cluster_views(anchors, scale * 72.0 / 25.4)
+            return fold_satellites(views, anchors), "clusters", none
+        return None, None, none
+    except Exception:  # noqa: BLE001 -- numbering must never fail a drawing
+        return None, None, none
