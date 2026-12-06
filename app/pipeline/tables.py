@@ -79,3 +79,13 @@ def in_table(box, regions: Sequence[Box]) -> bool:
     """Is the box's CENTRE inside a table region?"""
     cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
     return any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions)
+
+
+def table_drop(c, regions: Sequence[Box]) -> bool:
+    """The B3b rule: a row inside a table goes to the tray, except material /
+    coating / weight (the client wants them "99% of the time", wherever they
+    are printed -- the same test as the shipped material_core flag) and GD&T."""
+    from app.pipeline.policy_rules import FLAG_RULES
+    if c.target_region is None or c.kind == "gdt":
+        return False
+    return in_table(c.target_region, regions) and not FLAG_RULES["material_core"](c)

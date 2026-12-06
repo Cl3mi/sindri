@@ -138,6 +138,10 @@ CLASS_A = {
         t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--proposal-check",
         "--proposal-source", "tesseract", "--proposal-out", str(o)),
         "proposal-check-digest"),
+    # Page mismatch on the sample drawing: no table found, digest still written.
+    "table-out": (lambda t, r, o: _score_argv(
+        t, r, "policy", "--pdfs", str(_pdfs_dir(t)), "--table-check",
+        "--table-out", str(o)), "table-check-digest"),
     "balloon-out": (lambda t, r, o: _score_argv(
         t, r, "policy", "--balloon-model", str(_balloon_model(t)),
         "--balloon-out", str(o)), "balloon-policy-digest"),
@@ -559,7 +563,8 @@ def test_verify_claims_its_dir_and_never_writes_its_input(tmp_path, roots,
     ("--class-out", "--class-check"),
     ("--second-read-out", "--second-read-check"),
     ("--proposal-out", "--proposal-check"),
-    ("--balloon-out", "--balloon-model-fit or --balloon-model")])
+    ("--balloon-out", "--balloon-model-fit or --balloon-model"),
+    ("--table-out", "--table-check")])
 def test_a_digest_flag_without_its_check_is_refused(out_flag, check_flag,
                                                     tmp_path, roots, capsys):
     """Review round 2 (F): `--phantom-out x` without `--phantom-profile`

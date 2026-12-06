@@ -70,3 +70,20 @@ def test_in_table_reads_the_box_centre():
     assert in_table((150, 250, 260, 270), region)
     assert not in_table((100, 250, 180, 270), region)
     assert not in_table((600, 250, 640, 270), region)
+
+
+def test_table_drop_spares_material_core_and_gdt_rows():
+    """The client wants material, coating and weight "99% of the time", from
+    the table or anywhere; and a GD&T row is never a table cell's text."""
+    from app.models import Characteristic
+    from app.pipeline.tables import table_drop
+    region = [(200, 200, 560, 360)]
+    box = (300, 250, 340, 270)
+
+    def row(**kw):
+        return Characteristic(pos=1, target_region=box, **kw)
+    assert table_drop(row(kind="dimension", raw_text="12"), region)
+    assert not table_drop(row(kind="material", raw_text="S235JR"), region)
+    assert not table_drop(row(kind="gdt", raw_text="0.1"), region)
+    assert not table_drop(row(kind="dimension", raw_text="12"), [])
+    assert not table_drop(Characteristic(pos=1, kind="dimension"), region)
