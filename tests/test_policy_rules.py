@@ -439,8 +439,11 @@ def test_a_flagged_material_row_is_out_of_material_kinds_reach():
 
 
 def test_every_policy_class_drop_has_a_reviewer_reason_and_nothing_else_does():
-    assert set(pr.DROP_REASONS) == set(pr.POLICY_CLASS_DROPS)
-    assert set(pr.POLICY_CLASS_DROPS) <= set(pr.DROP_RULES)
+    """Tray drops (B1 classes and B3) say why; stage 1-2 drops do not need
+    to, since their rows vanish or carry the generic low-confidence reason."""
+    tray = set(pr.POLICY_CLASS_DROPS) | set(pr.B3_DROPS)
+    assert set(pr.DROP_REASONS) == tray
+    assert tray <= set(pr.DROP_RULES)
     assert all(r and "rule:" not in r for r in pr.DROP_REASONS.values())
 
 
@@ -461,3 +464,79 @@ def test_exactly_the_kept_candidates_are_active():
     for name in ("gdt_no_zone", "single_letter", "dimension_no_value",
                  "reference_dim"):
         assert name not in active
+
+
+# ---- B3a: overlap_duplicate (docs/plans/2026-12-06-b3-overlap-duplicate-registration.md)
+
+def _dup(box, conf=0.9, nominal="20", kind="dimension", **kw):
+    return _c(box=box, confidence=conf, nominal=nominal, raw_text=nominal,
+              kind=kind, **kw)
+
+
+def test_overlap_duplicate_drops_the_weaker_of_one_callout_seen_twice():
+    """Round-2 finding U: overlapping detect tiles return the same callout
+    with slightly different boxes; contained_duplicate needs full containment."""
+    a = _dup((0, 0, 100, 40), conf=0.95)
+    b = _dup((20, 5, 120, 45), conf=0.90)       # shares 80x35 of a 100x40 box
+    assert pr.apply_drop_rules([a, b], ("overlap_duplicate",)) == [a]
+
+
+def test_overlap_duplicate_keeps_two_real_neighbours_with_the_same_value():
+    """The difference from the rejected repeated_value_nearby: side-by-side
+    callouts reading the same value (a symmetric part) do not overlap."""
+    a = _dup((0, 0, 100, 40))
+    b = _dup((110, 0, 210, 40), conf=0.5)
+    assert pr.apply_drop_rules([a, b], ("overlap_duplicate",)) == [a, b]
+
+
+def test_overlap_duplicate_needs_half_the_smaller_box():
+    a = _dup((0, 0, 100, 40), conf=0.95)
+    b = _dup((60, 0, 160, 40), conf=0.90)       # 40% of the smaller box
+    assert pr.apply_drop_rules([a, b], ("overlap_duplicate",)) == [a, b]
+
+
+def test_overlap_duplicate_needs_the_same_kind_and_value():
+    a = _dup((0, 0, 100, 40), conf=0.95)
+    assert pr.apply_drop_rules([a, _dup((10, 0, 110, 40), nominal="25")],
+                               ("overlap_duplicate",))[1:] != []
+    assert len(pr.apply_drop_rules([a, _dup((10, 0, 110, 40), kind="note")],
+                                   ("overlap_duplicate",))) == 2
+    # An empty value is never "the same value".
+    e1, e2 = _dup((0, 0, 100, 40), nominal=""), _dup((10, 0, 110, 40), nominal="")
+    assert len(pr.apply_drop_rules([e1, e2], ("overlap_duplicate",))) == 2
+
+
+def test_overlap_duplicate_compares_gdt_rows_on_the_full_read():
+    """GD&T rows all carry nominal '0'; two frames overlapping a little must
+    not collide unless their whole read agrees."""
+    a = _dup((0, 0, 100, 40), nominal="0", kind="gdt", upper_tol="0.1")
+    b = _dup((10, 0, 110, 40), nominal="0", kind="gdt", upper_tol="0.05", conf=0.5)
+    assert len(pr.apply_drop_rules([a, b], ("overlap_duplicate",))) == 2
+    c = _dup((10, 0, 110, 40), nominal="0", kind="gdt", upper_tol="0.1", conf=0.5)
+    assert pr.apply_drop_rules([a, c], ("overlap_duplicate",)) == [a]
+
+
+def test_overlap_duplicate_ties_break_on_size_then_position_never_pos():
+    big = _dup((0, 0, 100, 40), pos=9)
+    small = _dup((5, 2, 100, 40), pos=1)
+    assert pr.apply_drop_rules([big, small], ("overlap_duplicate",)) == [big]
+    upper = _dup((0, 0, 100, 40), pos=9)
+    lower = _dup((0, 4, 100, 44), pos=1)
+    assert pr.apply_drop_rules([upper, lower], ("overlap_duplicate",)) == [upper]
+    # A complete tie keeps both, the drop rules' convention.
+    twin1, twin2 = _dup((0, 0, 100, 40)), _dup((0, 0, 100, 40))
+    assert len(pr.apply_drop_rules([twin1, twin2], ("overlap_duplicate",))) == 2
+
+
+def test_overlap_duplicate_chain_keeps_the_local_maximum():
+    """a overlaps b, b overlaps c, a and c do not. b is weakest: it goes;
+    a and c each top their own neighbourhood and both stay."""
+    a = _dup((0, 0, 100, 40), conf=0.95)
+    b = _dup((50, 0, 150, 40), conf=0.80)
+    c = _dup((100, 0, 200, 40), conf=0.90)
+    assert pr.apply_drop_rules([a, b, c], ("overlap_duplicate",)) == [a, c]
+
+
+def test_overlap_duplicate_is_a_b3_drop_with_a_reviewer_reason():
+    assert "overlap_duplicate" in pr.B3_DROPS
+    assert "overlap_duplicate" in pr.DROP_REASONS
