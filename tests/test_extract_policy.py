@@ -269,9 +269,10 @@ def test_extract_numbers_by_the_views_it_returns(sample_pdf, tmp_path, monkeypat
         res.characteristics, res.views, res.title_box)]
 
 
-def test_extract_stores_the_ink_part_on_suggestions_too(tmp_path, monkeypatch):
-    """F1.3a: a suggestion the reviewer later confirms must join its own ink
-    part, so extraction stores `view` on tray rows as well as on balloons."""
+def test_extract_ships_v2_and_stores_no_ink_part(tmp_path, monkeypatch):
+    """Extraction ships views-spiral-v2: F1.3a's ink parts were measured and
+    not kept (docs/plans/2026-12-07-f1.3a-parts-result.md), so no row, balloon
+    or suggestion stores a `view`, and the views are detect_views' own."""
     import app.pipeline.extract as extract_mod
 
     monkeypatch.setattr("app.pipeline.notes_block.locate_notes_block",
@@ -312,9 +313,13 @@ def test_extract_stores_the_ink_part_on_suggestions_too(tmp_path, monkeypatch):
     res = extract_mod.extract(drawing, work_dir=tmp_path, dpi=300,
                               backend=StubVLMBackend(detections=[], text="20"))
     assert res.suggestions and res.characteristics
-    assert res.views_method == "ink"
-    assert all(hasattr(c, "view") for c in [*res.characteristics, *res.suggestions])
-    assert any(c.view is not None for c in res.suggestions)
-    n = len(res.views)
-    assert all(c.view is None or 0 <= c.view < n
-               for c in [*res.characteristics, *res.suggestions])
+    assert all(c.view is None for c in [*res.characteristics, *res.suggestions])
+    from PIL import Image
+    from app.pipeline.numbering import point_of
+    from app.pipeline.views import detect_views
+    with Image.open(tmp_path / "page.png") as im:
+        want, method = detect_views(
+            im.convert("RGB"), None,
+            [point_of(c) for c in [*res.characteristics, *res.suggestions]], res.render_scale)
+    assert [list(v) for v in res.views] == [list(v) for v in want]
+    assert res.views_method == method

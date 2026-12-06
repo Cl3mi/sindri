@@ -195,6 +195,15 @@ it never ran on real drawings. Measured with the operator CLI
 `numbering_check.py` plus `feedback/f1/measure.sh` (git-ignored); the
 agent-side feedback-marks numbers in the registration were seen first and are
 diagnostic only. **F1.2 KEPT (2026-12-01; rule `views-spiral-v2`: hull layers, satellite folding, grid-line barriers, next-balloon rank metric).** hard_steps v1 → v2 dev 160 → 152, test 121 → 103 (banded 273 / 177); identity and reversal 0.0; operator: "the logic worked great" (`docs/plans/2026-11-29-f1.2-numbering-registration.md` §7). What remains is in `docs/plans/2026-12-01-feedback-round2-plan.md`: F2b coordinate frame, D1 detect truncation, B3 table/duplicate drops, F1.3, F3 placement.
+**F1.3a NOT KEPT (2026-12-07, `docs/plans/2026-12-07-f1.3a-parts-result.md`; v2 ships again).**
+Rule `views-spiral-v3` (parts by INK ≥ 10% of the largest island, balloons by the island under
+the anchor, stored as `Characteristic.view`) failed term 1: hard_steps dev 153 → 154, test
+103 → 108, feedback 1 of 4 lower. Fault (b), the L-box, is rare (6 rows per split); the damage is
+ink DEMOTING small detail views that hold balloons. The code stays as dormant tooling:
+`detect_views_v3`, `order_indices(membership=)` (v2 when unused; the parity fuzzer covers it),
+`refresh_result(rule="v2"|"v3")` (default v2), `export_share.py --numbering`, `numbering_check`
+banded/v2/v3. A moved anchor forgets its `view`. Identity AND pos-reversal re-score at Δ 0.0, so
+`pos` never reaches scoring on dev/test and F1's identity term cannot fail there.
 
 **D1 SHIPPED, PLAIN-RECT FILTER OFF (2026-12-02, r6 MEASURED, `docs/plans/2026-12-01-d1-result.md`).**
 The registered shipping gate FAILED on dev (missed 106 → 115) and the attribution says why:

@@ -437,7 +437,8 @@ def test_the_identity_twin_carries_the_v3_positions_not_the_box_rule(l_shape):
     src = [c for c in dump.result.characteristics if not c.suggested]
     v2v = {}
     rows, _, _ = refresh_result([c.model_copy(deep=True) for c in src], originals / (DOC + _DRAWING),
-                                dump.scale, strict=True, v2_views_out=v2v, drop_boxed=True)
+                                dump.scale, strict=True, v2_views_out=v2v, drop_boxed=True,
+                                rule="v3")
     v3_pos = {r.id: r.pos for r in rows}
     assert "boxed" not in v3_pos and len(v3_pos) == len(src) - 1
     pts = [numbering.point_of(r) for r in rows]
@@ -475,7 +476,7 @@ def test_refresh_result_rule_v2_numbers_by_v2_and_sets_no_membership(l_shape):
     dump, src, drawing = _l_shape_rows(l_shape)
     vo, v2v = {}, {}
     v3, _, _ = refresh_result([c.model_copy(deep=True) for c in src], drawing, dump.scale,
-                              strict=True, drop_boxed=True, v2_views_out=v2v)
+                              strict=True, drop_boxed=True, v2_views_out=v2v, rule="v3")
     v2, _, _ = refresh_result([c.model_copy(deep=True) for c in src], drawing, dump.scale,
                               strict=True, drop_boxed=True, rule="v2", views_out=vo)
     assert all(r.view is None for r in v2)
@@ -483,7 +484,8 @@ def test_refresh_result_rule_v2_numbers_by_v2_and_sets_no_membership(l_shape):
     want = [r.id for r in numbering.order(
         [c.model_copy(update={"view": None}) for c in v2], v2v["views"], vo["title_box"])]
     assert [r.id for r in v2] == want and [r.pos for r in v2] == list(range(1, len(v2) + 1))
-    # The default stays v3, which orders this page differently.
+    # v3 orders this page differently (the default is v2: see
+    # test_refresh_result_defaults_to_v2).
     assert [r.id for r in v3] != want
 
 
@@ -501,12 +503,12 @@ def test_export_share_numbering_flag_reaches_refresh_result(l_shape, monkeypatch
     real = export_share.refresh_result
 
     def spy(*a, **k):
-        seen.append(k.get("rule", "v3"))
+        seen.append(k.get("rule", "default"))
         return real(*a, **k)
     monkeypatch.setattr(export_share, "refresh_result", spy)
     base = ["--root", str(tmp / "client-root"), "--pdfs", str(originals), "--run", str(runs / "r5-control"),
             "--ids", DOC]
-    assert export_share.main([*base, "--out", str(tmp / "v3")]) == 0
+    assert export_share.main([*base, "--numbering", "v3", "--out", str(tmp / "v3")]) == 0
     assert export_share.main([*base, "--numbering", "v2", "--out", str(tmp / "v2")]) == 0
     assert seen == ["v3", "v2"]
 

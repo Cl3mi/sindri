@@ -86,7 +86,7 @@ def check_out_dir(out, root) -> None:
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
-                   v2_views_out=None, v3_stats_out=None, rule: str = "v3"):
+                   v2_views_out=None, v3_stats_out=None, rule: str = "v2"):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -106,10 +106,12 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     (the unchanged control) and `v3_stats_out`, a dict, v3's island/membership
     counts, so F1.3a can be measured against v2.
 
-    `rule` is MEASUREMENT-ONLY: "v2" numbers by v2 (`detect_views`, no ink
-    membership: every row's `view` is set to None, so a stale part can never
-    leak in) for F1.3a's visual check, v3 renders against v2 renders. The
-    default "v3" is what ships; nothing in the product passes `rule`.
+    `rule` "v2" (the default, and what ships) numbers by v2: `detect_views`,
+    no ink membership, every row's `view` set to None so a stale part can never
+    leak in. "v3" (ink parts, F1.3a) was measured and NOT kept
+    (docs/plans/2026-12-07-f1.3a-parts-result.md); it stays for
+    numbering_check and the visual comparison, and nothing in the product
+    passes it.
 
     `drop_boxed` None follows the pipeline's own switch
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
@@ -177,17 +179,15 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
 
 def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None,
-                 rule: str = "v3"):
+                 rule: str = "v2"):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
     client-share export writes (it never exports suggestions)."""
-    # `rule` only when asked, so the default call is exactly today's.
-    extra = {} if rule == "v3" else {"rule": rule}
-    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, **extra)
+    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, rule=rule)
     return kept, n
 
 
 def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
-               keep_boxed: bool = False, rule: str = "v3") -> tuple:
+               keep_boxed: bool = False, rule: str = "v2") -> tuple:
     dump = load_dump(dump_path)
     res = dump.result
     rows = [c for c in res.characteristics if not c.suggested]
@@ -254,9 +254,9 @@ def main(argv=None) -> int:
     ap.add_argument("--keep-boxed", action="store_true",
                     help="never drop rows inside plain rectangles (the default "
                          "unless SINDRI_DROP_PLAIN_RECTS=1)")
-    ap.add_argument("--numbering", choices=("v3", "v2"), default="v3",
-                    help="measurement only: number by v2 for F1.3a's visual check "
-                         "(v3 renders against v2 renders); never for the client")
+    ap.add_argument("--numbering", choices=("v3", "v2"), default="v2",
+                    help="v2 ships; v3 (F1.3a ink parts) was measured and not kept, "
+                         "so it is for the visual comparison only, never the client")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)

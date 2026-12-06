@@ -99,7 +99,10 @@ def _measure(dump_path: Path, originals: Path):
             strict=True, views_out=vo, v2_views_out=v2v, v3_stats_out=st,
             # Pinned: every recorded F1/F1.2 measurement ran with the boxed
             # drop on; the product default turned off at r6 must not move them.
-            drop_boxed=True)
+            drop_boxed=True,
+            # Explicit: the product default is v2 again, and this side of the
+            # measurement is v3 (v2 comes back through v2_views_out).
+            rule="v3")
     except ScaleMismatch:
         return None, dump, None, "scale_mismatch"
     except Exception:   # the type alone is enough; its text may hold a value
