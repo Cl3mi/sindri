@@ -406,7 +406,23 @@ def test_v3_stats_count_islands_reclassified_from_count_to_ink():
     # members_via_satellite: anchors whose label belongs to a satellite island
     # (their part comes from box distance, design §2.1); none here, both are parts.
     assert stats == {"islands": 2, "islands_satellite_to_part": 1,
-                     "islands_part_to_satellite": 0, "members_via_satellite": 0}
+                     "islands_part_to_satellite": 0, "members_via_satellite": 0,
+                     "parts_without_balloons": 0}
+
+
+def test_v3_stats_count_parts_no_anchor_belongs_to():
+    """v3 keeps a part with no balloon on it (a table or notes block outside
+    the title box) where v2's fold_satellites dropped it; such a view enters
+    view ranking, so it is counted."""
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)                 # no anchor near it
+    stats = {}
+    views, _, members = detect_views_v3(im, None, [(40 * MM, 90 * MM)], SCALE, stats=stats)
+    assert len(views) == 2 and members == [0]
+    assert stats["parts_without_balloons"] == 1
 
 
 def test_a_satellites_balloons_go_to_the_nearest_part():

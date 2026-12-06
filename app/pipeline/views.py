@@ -309,9 +309,15 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
     island under anchor i (_label_near), None where no island is near. The
     cluster fallback is v2's exactly, members all None. Never raises: a
     membership failure gives all-None members on the v3 views (v2's box rule),
-    a stats failure leaves `stats` unset (members_via_satellite is omitted when
-    membership failed), and any other failure (None, None, [None] *
-    len(anchors)) -- the banded order."""
+    a stats failure leaves `stats` unset, and any other failure (None, None, [None] *
+    len(anchors)) -- the banded order.
+
+    `stats` (ink path only): islands, islands_satellite_to_part,
+    islands_part_to_satellite, and, when membership succeeded,
+    members_via_satellite (anchors whose island is a satellite) and
+    parts_without_balloons (parts no anchor's membership points at). Both
+    count over EVERY anchor passed in -- characteristics plus suggestions --
+    so a part holding only suggestions is not balloonless here."""
     none = [None] * len(anchors or ())
     try:
         try:
@@ -348,6 +354,10 @@ def detect_views_v3(image, title_box, anchors, scale: float, stats=None):
                                islands_part_to_satellite=sum(w and not n for w, n in zip(was, now)))
                     if via_sat is not None:
                         got["members_via_satellite"] = via_sat
+                        # v2's fold_satellites dropped a balloonless island;
+                        # v3 keeps it as a view that enters view ranking.
+                        got["parts_without_balloons"] = sum(
+                            j not in members for j in range(len(parts)))
                     stats.update(got)
                 except Exception:  # noqa: BLE001 -- stats never cost the views
                     pass
