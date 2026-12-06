@@ -98,7 +98,12 @@ The export folder and the manifest stay out of git and out of the repo.
 
 ## 2. Where things stand
 
-**NEWEST (2026-11-26): the client's first feedback round is in, and a reader
+**NEWEST (2026-12-07): READ `docs/plans/2026-12-07-session-handoff.md` FIRST.** It
+covers what this development path is (client feedback round 2), its long-term goal,
+and what to do next: implement F1.3a (`2026-12-07-f1.3a-parts-{design,plan}.md`,
+branch `feature/f13a-parts`) with subagent-driven development, then F1.3b and F3.
+
+**(2026-11-26) the client's first feedback round is in, and a reader
 for it is merged** (`app/feedback/`, operator CLI `read_feedback.py`). Open
 items, in order: `docs/plans/2026-11-26-session-handoff.md`. The workbooks in
 the git-ignored `feedback/` may be read by an agent (operator decision,
