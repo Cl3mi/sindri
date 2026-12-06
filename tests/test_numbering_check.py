@@ -188,36 +188,56 @@ def test_a_refused_output_is_a_fixed_message_not_a_traceback(corpus, monkeypatch
     assert "refused: fixed sentence" in capsys.readouterr().err
 
 
-# --- F1.3a: banded / v2 / v3 side by side, with the rank metric --------------
+# --- F1.3b: banded / v2 / v4 side by side, with the rank metric --------------
 
-def test_each_doc_reports_jump_and_rank_stats_for_banded_v2_and_v3(corpus):
+ORDERS = ("banded", "v2", "v4")
+
+
+def test_each_doc_reports_jump_and_rank_stats_for_banded_v2_and_v4(corpus):
     tmp, runs, originals = corpus
     assert cli.main(_args(tmp, runs, originals)) == 0
     (doc,) = _out(tmp)["runs"]["r5-control"]["docs"].values()
-    for order in ("banded", "v2", "v3"):
+    for order in ORDERS:
         assert set(doc[order]) == {"jump", "rank"}
         assert set(doc[order]["jump"]) == {"n", "long_jumps", "path"}
         assert set(doc[order]["rank"]) == {"steps", "rank_sum", "rank_mean", "rank_p90", "hard_steps"}
         assert doc[order]["rank"]["steps"] == 7
-    # F1's keys stay readable: old = the banded order, new = today's (v2) rule.
+    # F1's keys stay readable: old = the banded order, new = the v2 control.
     assert doc["old"] == doc["banded"]["jump"] and doc["new"] == doc["v2"]["jump"]
+    # F1.3a is closed; its counters live in its result doc, not here.
+    assert not {"v3", "views_v2", "rows_reassigned", "membership_none"} & set(doc)
 
 
-def test_v2_is_run_on_the_same_points_with_v2_views_and_no_membership(corpus, monkeypatch):
-    """v3's rows carry ink membership; the control must not see it, or v2 would
-    silently become v3 and the comparison would measure nothing."""
+def test_measure_refreshes_by_v4(corpus, monkeypatch):
+    import export_share
+    tmp, runs, originals = corpus
+    seen = []
+    real = export_share.refresh_result
+
+    def spy(*a, **k):
+        seen.append(k.get("rule"))
+        return real(*a, **k)
+    monkeypatch.setattr(export_share, "refresh_result", spy)
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    assert seen == ["v4"]
+
+
+def test_v2_is_run_on_the_same_points_and_views_with_no_outlines(corpus, monkeypatch):
+    """v4's views carry outlines; the control must not see them, or v2 would
+    silently become v4 and the comparison would measure nothing."""
     from app.pipeline import numbering
     tmp, runs, originals = corpus
     seen = []
     real = numbering.order_indices
 
-    def spy(points, ids, views, title_box, membership=None):
-        seen.append((len(points), views, membership))
-        return real(points, ids, views, title_box, membership)
+    def spy(points, ids, views, title_box, membership=None, outlines=None):
+        seen.append((len(points), views, membership, outlines))
+        return real(points, ids, views, title_box, membership, outlines)
     monkeypatch.setattr(numbering, "order_indices", spy)
     assert cli.main(_args(tmp, runs, originals)) == 0
-    # The one call with views and no membership is the v2 control.
-    v2 = [c for c in seen if c[1] and c[2] is None]
+    # order() always passes a membership list; the one call with views, no
+    # membership and no outlines is the v2 control.
+    v2 = [c for c in seen if c[1] and c[2] is None and c[3] is None]
     assert len(v2) == 1 and v2[0][0] == 8
 
 
@@ -227,91 +247,42 @@ def test_totals_sum_long_jumps_and_hard_steps_per_order_and_pool_the_rank_mean(c
     out = _out(tmp)
     t = out["runs"]["r5-control"]["totals"]
     (doc,) = out["runs"]["r5-control"]["docs"].values()
-    for order in ("banded", "v2", "v3"):
+    for order in ORDERS:
         assert t["long_jumps"][order] == doc[order]["jump"]["long_jumps"]
         assert t["hard_steps"][order] == doc[order]["rank"]["hard_steps"]
         assert t["rank_mean"][order] == doc[order]["rank"]["rank_mean"]
     assert t["old_long_jumps"] == t["long_jumps"]["banded"]
     assert t["new_long_jumps"] == t["long_jumps"]["v2"]
     line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("r5-control:"))
-    b, v2, v3 = (t["long_jumps"][o] for o in ("banded", "v2", "v3"))
-    hb, h2, h3 = (t["hard_steps"][o] for o in ("banded", "v2", "v3"))
-    assert f"long_jumps banded/v2/v3 {b}/{v2}/{v3}" in line
-    assert f"hard_steps banded/v2/v3 {hb}/{h2}/{h3}" in line
-    assert "reassigned 0 s2p 0 p2s 0 none" in line and "viasat" in line
+    b, v2, v4 = (t["long_jumps"][o] for o in ORDERS)
+    hb, h2, h4 = (t["hard_steps"][o] for o in ORDERS)
+    assert f"long_jumps banded/v2/v4 {b}/{v2}/{v4}" in line
+    assert f"hard_steps banded/v2/v4 {hb}/{h2}/{h4}" in line
+    assert "closes v2/v4 " in line and "reassigned" not in line
 
 
 def test_feedback_totals_carry_the_same_per_order_keys(corpus):
     tmp, runs, originals = corpus
     assert cli.main(_args(tmp, runs, originals, parts={DOC: {"run": "r5-control"}})) == 0
     ft = _out(tmp)["feedback_totals"]
-    assert set(ft["long_jumps"]) == set(ft["hard_steps"]) == {"banded", "v2", "v3"}
+    assert set(ft["long_jumps"]) == set(ft["hard_steps"]) == set(ORDERS)
+    assert set(ft["closes_on_start"]) == {"v2", "v4"}
 
 
-# --- views_v2: where v3's parts changed the view count ------------------------
-
-@pytest.fixture()
-def f1_differs(monkeypatch):
-    """v2's detection finds one more view than v3's, whatever the drawing.
-    detect_views_v3 never calls detect_views, so only the control is patched."""
-    from app.pipeline import views as views_mod
-    real = views_mod.detect_views
-
-    def fake(image, title_box, anchors, scale, barriers=True, fold=True):
-        views, method = real(image, title_box, anchors, scale, barriers, fold)
-        if views:
-            views = list(views) + [[0.0, 0.0, 1.0, 1.0]]
-        return views, method
-    monkeypatch.setattr(views_mod, "detect_views", fake)
-
-
-def test_each_doc_records_the_v2_view_count_next_to_views(corpus):
-    tmp, runs, originals = corpus
-    assert cli.main(_args(tmp, runs, originals)) == 0
-    out = _out(tmp)
-    (h, doc), = out["runs"]["r5-control"]["docs"].items()
-    assert doc["views_v2"] == doc["views"]          # the sample has no satellite
-    t = out["runs"]["r5-control"]["totals"]
-    assert t["docs_view_count_changed"] == 0 and t["view_count_changed"] == []
-
-
-def test_a_doc_whose_view_count_changed_is_listed_by_salted_id(corpus, f1_differs, capsys):
-    tmp, runs, originals = corpus
-    parts = {DOC: {"run": "r5-control"}}
-    assert cli.main(_args(tmp, runs, originals, parts=parts)) == 0
-    out = _out(tmp)
-    (h, doc), = out["runs"]["r5-control"]["docs"].items()
-    assert doc["views_v2"] == doc["views"] + 1
-    t = out["runs"]["r5-control"]["totals"]
-    assert t["docs_view_count_changed"] == 1 and t["view_count_changed"] == [h]
-    ft = out["feedback_totals"]
-    assert ft["docs_view_count_changed"] == 1 and len(ft["view_count_changed"]) == 1
-    assert f"view_count_changed {h}" in capsys.readouterr().out
-    assert DOC not in json.dumps(out)
-
-
-def test_changed_docs_join_the_manifest_after_the_picks_without_duplicates(corpus, f1_differs):
-    tmp, runs, originals = corpus
-    parts = {DOC: {"run": "r5-control"}}
-    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"),
-                          parts=parts)) == 0
-    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
-    assert len(entry["hashes"]) == len(set(entry["hashes"])) == 1
-
-
-def test_at_most_five_changed_docs_are_added_to_the_manifest(corpus, f1_differs):
-    tmp, runs, originals = corpus
-    src = runs / "r5-control" / f"{DOC}{cli._PRED}"
-    for k in range(8):       # eight more docs sharing the one sample drawing
-        d = load_dump(src)
-        d.doc_id = f"DOC-X{k}"
-        save_dump(d, runs / "r5-control")
-        shutil.copy(originals / (DOC + _DRAWING), originals / (f"DOC-X{k}" + _DRAWING))
-    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"))) == 0
-    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
-    # 3 dev picks (by balloon count), then up to 5 changed docs not already picked.
-    assert 3 < len(entry["hashes"]) <= 3 + 5
-    assert len(entry["hashes"]) == len(set(entry["hashes"]))
+def _doc_counts(steps, rank_sum, hard=(0, 0), closes=((1, 1), (1, 0)), bands=(2, 1)):
+    r = {"steps": steps, "rank_sum": rank_sum, "rank_mean": round(rank_sum / steps, 3),
+         "rank_p90": 0, "hard_steps": 0}
+    j = {"n": steps + 1, "long_jumps": 0, "path": 0.0}
+    c = {"n": steps + 1, "views": 1, "views_method": "ink", "old": j, "new": j,
+         "views_with_outline": 1, "outline_none": 0,
+         "bands_sum": bands[0], "bands_views": bands[1],
+         "closes_on_start": {o: {"views": v, "closes": k}
+                             for o, (v, k) in zip(("v2", "v4"), closes)},
+         "order_changed": hard[0] != hard[1]}
+    c.update({o: {"jump": j, "rank": r} for o in ORDERS})
+    c["v2"] = {"jump": j, "rank": {**r, "hard_steps": hard[0]}}
+    c["v4"] = {"jump": j, "rank": {**r, "hard_steps": hard[1]}}
+    return c
 
 
 def test_the_pooled_rank_mean_comes_from_the_raw_sum_not_rounded_means(corpus):
@@ -319,67 +290,215 @@ def test_the_pooled_rank_mean_comes_from_the_raw_sum_not_rounded_means(corpus):
     t = _Totals()
     # 6 steps with rank sums 3 and 4: the raw pool is 7/12 = 0.583, while the
     # rounded per-doc means (0.5, 0.667) pool to 0.584.
-    def doc(steps, rank_sum):
-        r = {"steps": steps, "rank_sum": rank_sum, "rank_mean": round(rank_sum / steps, 3),
-             "rank_p90": 0, "hard_steps": 0}
-        j = {"n": steps + 1, "long_jumps": 0, "path": 0.0}
-        c = {"n": steps + 1, "views": 1, "views_v2": 1, "views_method": "ink",
-             "old": j, "new": j, "rows_reassigned": 2, "membership_none": 1,
-             "islands_satellite_to_part": 1, "islands_part_to_satellite": 0,
-             "members_via_satellite": 3, "parts_without_balloons": 1}
-        c.update({o: {"jump": j, "rank": r} for o in ("banded", "v2", "v3")})
-        return c
-    t.add(doc(6, 3), "a")
-    t.add(doc(6, 4), "b")
+    t.add(_doc_counts(6, 3), "a")
+    t.add(_doc_counts(6, 4, bands=(3, 1)), "b")
     done = t.done()
     assert done["rank_mean"]["v2"] == 0.583
-    # The F1.3a counters are summed across documents.
-    assert (done["rows_reassigned"], done["membership_none"],
-            done["islands_satellite_to_part"], done["islands_part_to_satellite"],
-            done["members_via_satellite"], done["parts_without_balloons"]) == (4, 2, 2, 0, 6, 2)
+    # The F1.3b counters are summed across documents.
+    assert (done["views_with_outline"], done["outline_none"],
+            done["bands_sum"], done["bands_views"]) == (2, 0, 5, 2)
+    assert done["closes_on_start"] == {"v2": {"views": 2, "closes": 2},
+                                       "v4": {"views": 2, "closes": 0}}
+    # Mean bands per outlined view with balloons, pooled: 5 / 2.
+    assert done["bands_mean"] == 2.5
 
 
-@pytest.fixture()
-def two_parts(corpus):
-    """Two equal rectangular parts, the second holding ONE balloon: v2 folds it
-    away as a satellite, v3 keeps it as a part (it has as much ink)."""
+def test_the_line_prints_closes_outline_counts_and_bands_mean():
+    from numbering_check import _Totals
+    t = _Totals()
+    t.add(_doc_counts(6, 3), "a")
+    t.done()
+    line = t.line()
+    assert line.endswith("closes v2/v4 1/0 of 1 outline 1 none 0 bands_mean 2.0")
+
+
+def test_bands_mean_is_none_without_an_outlined_view():
+    from numbering_check import _Totals
+    t = _Totals()
+    t.add(_doc_counts(6, 3, closes=((0, 0), (0, 0)), bands=(0, 0)), "a")
+    assert t.done()["bands_mean"] is None
+    assert t.line().endswith("bands_mean None")
+
+
+def test_order_changed_is_ranked_by_the_hard_steps_change_then_hash():
+    from numbering_check import _Totals
+    t = _Totals()
+    t.add(_doc_counts(6, 3, hard=(2, 3)), "b")      # changed by 1
+    t.add(_doc_counts(6, 3, hard=(0, 0)), "z")      # same hard_steps: unchanged here
+    t.add(_doc_counts(6, 3, hard=(5, 1)), "c")      # changed by 4 (fewer)
+    t.add(_doc_counts(6, 3, hard=(1, 2)), "a")      # changed by 1
+    done = t.done()
+    assert done["docs_order_changed"] == 3
+    assert done["order_changed"] == ["c", "a", "b"]
+    assert cli._rank_changed([("r", "b", 1), ("r", "c", 4), ("q", "a", 1)]) == [
+        ("r", "c", 4), ("q", "a", 1), ("r", "b", 1)]
+
+
+# --- F1.3b: a page whose part has a traced outline ---------------------------
+
+def _outlined(corpus, n_copies=0):
+    """One outlined part (a frame short enough not to be a grid-line barrier)
+    with an outer ring of six callouts and two deep inside, placed so v4's
+    inner band starts where the ring ended (bottom left, going up) while v2's
+    hull layer starts at its top-left-most point: the two orders differ. One
+    more row sits exactly inside a small plain rectangle, so the boxed drop
+    `_measure` pins removes it."""
     import fitz
     tmp, runs, originals = corpus
     mm = 72 / 25.4
     scale = 300 / 72.0
+    w, h = 420 * mm, 297 * mm
     doc = fitz.open()
-    page = doc.new_page(width=842, height=595)
-    for x0 in (40, 220):
-        page.draw_rect(fitz.Rect(x0 * mm, 40 * mm, (x0 + 100) * mm, 140 * mm),
-                       color=(0, 0, 0), width=3 * mm)
+    page = doc.new_page(width=w, height=h)
+    page.draw_rect(fitz.Rect(100 * mm, 60 * mm, 250 * mm, 180 * mm),
+                   color=(0, 0, 0), width=3 * mm)
+    page.draw_rect(fitz.Rect(330 * mm, 240 * mm, 342 * mm, 248 * mm),  # boxed note
+                   color=(0, 0, 0), width=0.5 * mm)
     doc.save(originals / (DOC + _DRAWING))
     doc.close()
 
-    def box(x_mm, y_mm):
-        return tuple(v * mm * scale for v in (x_mm - 5, y_mm - 3, x_mm + 5, y_mm + 3))
-    rows = [Characteristic(pos=i + 1, id=f"r{i + 1}", raw_text="1", nominal="1",
+    def box(x_mm, y_mm, dx=5, dy=3):
+        return tuple(v * mm * scale for v in (x_mm - dx, y_mm - dy, x_mm + dx, y_mm + dy))
+    anchors = [(110, 70), (175, 70), (240, 75), (240, 165), (175, 172), (110, 165),
+               (160, 95), (135, 140)]
+    rows = [Characteristic(pos=len(anchors) - i, id=f"r{i + 1}", raw_text="1", nominal="1",
                            kind="dimension", target_region=box(x, y), confidence=0.995)
-            for i, (x, y) in enumerate([(60, 40), (70, 40), (80, 40), (270, 90)])]
-    save_dump(PredictionDump(doc_id=DOC, config=RunConfig(), scale=scale,
-                             page_rect=(0, 0, 842, 595),
-                             result=ExtractionResult(characteristics=rows)),
-              runs / "r5-control")
+            for i, (x, y) in enumerate(anchors)]
+    rows.append(Characteristic(pos=len(rows) + 1, id="boxed", raw_text="7", nominal="7",
+                               kind="note", target_region=box(336, 244, 5, 3),
+                               confidence=0.995))
+    dump = PredictionDump(doc_id=DOC, config=RunConfig(), scale=scale,
+                          page_rect=(0, 0, w, h),
+                          result=ExtractionResult(characteristics=rows))
+    save_dump(dump, runs / "r5-control")
+    for k in range(n_copies):    # more docs sharing the one drawing
+        save_dump(dump.model_copy(update={"doc_id": f"DOC-X{k}"}), runs / "r5-control")
+        shutil.copy(originals / (DOC + _DRAWING), originals / (f"DOC-X{k}" + _DRAWING))
     return corpus
 
 
-def test_measure_counts_an_island_that_v3_promotes_from_satellite_to_part(two_parts):
-    tmp, runs, originals = two_parts
-    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+@pytest.fixture()
+def outlined(corpus):
+    return _outlined(corpus)
+
+
+def test_measure_counts_outlines_bands_and_closes_on_an_outlined_page(outlined):
+    tmp, runs, originals = outlined
+    counts, _, vo, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
     assert reason is None, reason
-    assert "v3" in counts and "v2" in counts
-    assert counts["islands_satellite_to_part"] == 1
-    assert counts["islands_part_to_satellite"] == 0
-    assert counts["rows_reassigned"] >= 0 and "members_via_satellite" in counts
-    assert counts["membership_none"] >= 0 and counts["views_v2"] < counts["views"]
+    assert counts["views_method"] == "ink" and "v4" in counts and "v2" in counts
+    assert counts["views_with_outline"] >= 1 and counts["outline_none"] == 0
+    # One outlined view: the ring and the two inner callouts are two bands.
+    assert (counts["bands_sum"], counts["bands_views"]) == (2, 1)
+    # Eligible for both orders alike (geometry); neither ends beside its start.
+    assert counts["closes_on_start"] == {"v2": {"views": 1, "closes": 0},
+                                         "v4": {"views": 1, "closes": 0}}
+    assert counts["order_changed"] is True
+    assert counts["n"] == 8     # the boxed row was dropped
 
 
+def test_outline_none_counts_ink_views_without_an_outline(outlined, monkeypatch):
+    """An ink view whose trace failed falls back to hull layers; that is the
+    population `outline_none` counts."""
+    from app.pipeline import views as views_mod
+    tmp, runs, originals = outlined
+    monkeypatch.setattr(views_mod, "view_outlines",
+                        lambda im, title_box, views, scale: [None] * len(views))
+    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None and counts["views_method"] == "ink"
+    assert counts["views_with_outline"] == 0 and counts["outline_none"] >= 1
+    assert (counts["bands_sum"], counts["bands_views"]) == (0, 0)
+    assert counts["order_changed"] is False
 
-# --- F1.3a: the identity twin carries v3's positions -------------------------
+
+def test_a_doc_whose_order_changed_is_listed_by_salted_id(outlined, capsys):
+    tmp, runs, originals = outlined
+    parts = {DOC: {"run": "r5-control"}}
+    assert cli.main(_args(tmp, runs, originals, parts=parts)) == 0
+    out = _out(tmp)
+    (h, doc), = out["runs"]["r5-control"]["docs"].items()
+    assert doc["order_changed"] is True
+    t = out["runs"]["r5-control"]["totals"]
+    assert t["docs_order_changed"] == 1 and t["order_changed"] == [h]
+    ft = out["feedback_totals"]
+    assert ft["docs_order_changed"] == 1 and len(ft["order_changed"]) == 1
+    printed = capsys.readouterr().out
+    assert f"order_changed {h} r5-control" in printed
+    assert "view_count_changed" not in printed
+    assert DOC not in json.dumps(out)
+
+
+def test_changed_docs_join_the_manifest_after_the_picks_without_duplicates(outlined):
+    tmp, runs, originals = outlined
+    parts = {DOC: {"run": "r5-control"}}
+    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"),
+                          parts=parts)) == 0
+    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
+    assert len(entry["hashes"]) == len(set(entry["hashes"])) == 1
+
+
+def test_at_most_five_changed_docs_are_added_to_the_manifest(corpus):
+    tmp, runs, originals = _outlined(corpus, n_copies=8)
+    assert cli.main(_args(tmp, runs, originals, "--manifest-out", str(tmp / "m.json"))) == 0
+    (entry,) = json.loads((tmp / "m.json").read_text())["runs"]
+    # 3 dev picks (by balloon count), then up to 5 changed docs not already picked.
+    assert len(entry["hashes"]) == 3 + 5
+    assert len(entry["hashes"]) == len(set(entry["hashes"]))
+
+
+# --- the identity twin carries v4's positions --------------------------------
+
+def test_the_identity_twin_carries_the_v4_positions_and_numbers_dropped_rows_after(outlined):
+    """Keep-rule term 4 certifies the order in the renumbered twin, so the twin
+    must hold exactly the positions v4 gave the measured rows; a row the boxed
+    drop removed has none and is numbered after them, so every pos stays
+    unique."""
+    from app.pipeline import numbering
+    from export_share import refresh_result
+    tmp, runs, originals = outlined
+    src_path = runs / "r5-control" / f"{DOC}{cli._PRED}"
+    counts, dump, vo, reason = cli._measure(src_path, originals)
+    assert reason is None, reason
+    src = [c for c in dump.result.characteristics if not c.suggested]
+    vo4 = {}
+    rows, _, _ = refresh_result([c.model_copy(deep=True) for c in src], originals / (DOC + _DRAWING),
+                                dump.scale, strict=True, views_out=vo4, drop_boxed=True,
+                                rule="v4")
+    v4_pos = {r.id: r.pos for r in rows}
+    assert "boxed" not in v4_pos and len(v4_pos) == len(src) - 1
+    # v4 differs from v2 here, and from the stored pos, so the test can tell.
+    pts = [numbering.point_of(r) for r in rows]
+    v2_ids = [rows[i].id for i in numbering.order_indices(
+        pts, [r.id for r in rows], vo4["views"], vo4["title_box"])]
+    assert v2_ids != [r.id for r in rows]
+    assert {c.id: c.pos for c in src if c.id in v4_pos} != v4_pos
+
+    assert cli.main(_args(tmp, runs, originals, "--write-run-prefix", "f1renum-")) == 0
+    twin = load_dump(runs / "f1renum-r5-control" / f"{DOC}{cli._PRED}")
+    got = {c.id: c.pos for c in twin.result.characteristics}
+    assert {k: got[k] for k in v4_pos} == v4_pos
+    assert got["boxed"] == len(src)
+    assert all(c.view is None for c in twin.result.characteristics)
+
+
+def test_renumbered_orders_dropped_rows_with_the_outlines(outlined, monkeypatch):
+    """Dropped rows are numbered by v4 too (the same outlines), not by v2."""
+    from app.pipeline import numbering
+    tmp, runs, originals = outlined
+    counts, dump, vo, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None and any(o is not None for o in vo["view_outlines"])
+    seen = []
+    real = numbering.order
+
+    def spy(rows, views=None, title_box=None, outlines=None):
+        seen.append(outlines)
+        return real(rows, views, title_box, outlines=outlines)
+    monkeypatch.setattr(numbering, "order", spy)
+    cli._renumbered(dump, vo)
+    assert seen == [vo["view_outlines"]]
+
+
+# --- F1.3a keep-rule term 3: a v2 render for the visual check ----------------
 
 @pytest.fixture()
 def l_shape(corpus):
@@ -422,45 +541,6 @@ def l_shape(corpus):
     return corpus
 
 
-def test_the_identity_twin_carries_the_v3_positions_not_the_box_rule(l_shape):
-    """Keep-rule term 4 certifies the order in the renumbered twin, so the twin
-    must hold v3's order. Stored rows predate v3 (no `view`), so ordering them
-    with v3's views alone falls back to the box rule: v3's views, not v3."""
-    from app.pipeline import numbering
-    from export_share import refresh_result
-    tmp, runs, originals = l_shape
-    src_path = runs / "r5-control" / f"{DOC}{cli._PRED}"
-    counts, dump, vo, reason = cli._measure(src_path, originals)
-    assert reason is None, reason
-    # The integration case: ink moved rows, and v3's order is not v2's.
-    assert counts["rows_reassigned"] > 0
-    src = [c for c in dump.result.characteristics if not c.suggested]
-    v2v = {}
-    rows, _, _ = refresh_result([c.model_copy(deep=True) for c in src], originals / (DOC + _DRAWING),
-                                dump.scale, strict=True, v2_views_out=v2v, drop_boxed=True,
-                                rule="v3")
-    v3_pos = {r.id: r.pos for r in rows}
-    assert "boxed" not in v3_pos and len(v3_pos) == len(src) - 1
-    pts = [numbering.point_of(r) for r in rows]
-    v2_ids = [rows[i].id for i in numbering.order_indices(
-        pts, [r.id for r in rows], v2v["views"], vo["title_box"])]
-    assert v2_ids != [r.id for r in rows]
-
-    assert cli.main(_args(tmp, runs, originals, "--write-run-prefix", "f1renum-")) == 0
-    twin = load_dump(runs / "f1renum-r5-control" / f"{DOC}{cli._PRED}")
-    got = {c.id: c.pos for c in twin.result.characteristics}
-    assert {k: got[k] for k in v3_pos} == v3_pos
-    # The box rule on v3's views gives a different order, so the test can tell.
-    box_rule = {c.id: k for k, c in enumerate(numbering.order(
-        [c for c in src if c.id in v3_pos], vo["views"], vo["title_box"]), 1)}
-    assert box_rule != v3_pos
-    # The boxed row has no v3 position; it is numbered after them.
-    assert got["boxed"] == len(src)
-    assert all(c.view is None for c in twin.result.characteristics)
-
-
-# --- F1.3a keep-rule term 3: a v2 render for the visual check ----------------
-
 def _l_shape_rows(l_shape):
     tmp, runs, originals = l_shape
     dump = load_dump(runs / "r5-control" / f"{DOC}{cli._PRED}")
@@ -484,8 +564,8 @@ def test_refresh_result_rule_v2_numbers_by_v2_and_sets_no_membership(l_shape):
     want = [r.id for r in numbering.order(
         [c.model_copy(update={"view": None}) for c in v2], v2v["views"], vo["title_box"])]
     assert [r.id for r in v2] == want and [r.pos for r in v2] == list(range(1, len(v2) + 1))
-    # v3 orders this page differently (the default is v2: see
-    # test_refresh_result_defaults_to_v2).
+    # v3 orders this page differently (the default is v4: see
+    # test_plain_rect.py test_refresh_result_defaults_to_v4_with_v2_views_and_outlines).
     assert [r.id for r in v3] != want
 
 
@@ -493,7 +573,7 @@ def test_refresh_result_refuses_an_unknown_rule(l_shape):
     from export_share import refresh_result
     dump, src, drawing = _l_shape_rows(l_shape)
     with pytest.raises(ValueError):
-        refresh_result(src, drawing, dump.scale, rule="v4")
+        refresh_result(src, drawing, dump.scale, rule="v5")
 
 
 def test_export_share_numbering_flag_reaches_refresh_result(l_shape, monkeypatch):
@@ -511,40 +591,3 @@ def test_export_share_numbering_flag_reaches_refresh_result(l_shape, monkeypatch
     assert export_share.main([*base, "--numbering", "v3", "--out", str(tmp / "v3")]) == 0
     assert export_share.main([*base, "--numbering", "v2", "--out", str(tmp / "v2")]) == 0
     assert seen == ["v3", "v2"]
-
-
-# --- F1.3a counters: populations and parts_without_balloons -------------------
-
-def test_membership_none_counts_ink_documents_only(corpus, monkeypatch):
-    """On a clusters/banded document there is no ink membership to fall back
-    from, so its rows' None must not inflate the counter."""
-    from app.pipeline import views as views_mod
-    tmp, runs, originals = corpus
-
-    def clusters(image, title_box, anchors, scale, stats=None):
-        views, method = views_mod.detect_views(None, title_box, anchors, scale)
-        return views, method, [None] * len(anchors)
-    monkeypatch.setattr(views_mod, "detect_views_v3", clusters)
-    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
-    assert reason is None and counts["views_method"] != "ink"
-    assert counts["membership_none"] == 0
-
-
-def test_parts_without_balloons_is_measured_totalled_and_printed(two_parts, monkeypatch, capsys):
-    from app.pipeline import views as views_mod
-    tmp, runs, originals = two_parts
-    real = views_mod.detect_views_v3
-
-    def spy(*a, stats=None, **k):
-        out = real(*a, stats=stats, **k)
-        if stats is not None:
-            stats["parts_without_balloons"] = 3
-        return out
-    monkeypatch.setattr(views_mod, "detect_views_v3", spy)
-    assert cli.main(_args(tmp, runs, originals)) == 0
-    out = _out(tmp)
-    (doc,) = out["runs"]["r5-control"]["docs"].values()
-    assert doc["parts_without_balloons"] == 3
-    assert out["runs"]["r5-control"]["totals"]["parts_without_balloons"] == 3
-    line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("r5-control:"))
-    assert line.endswith("empty 3")

@@ -44,3 +44,44 @@ def test_no_steps_means_no_mean_and_no_p90():
                                     "rank_p90": None, "hard_steps": 0}
     assert rank_stats([]) == {"steps": 0, "rank_sum": 0, "rank_mean": None,
                               "rank_p90": None, "hard_steps": 0}
+
+
+# --- F1.3b: does a view's order end back beside where it started? ------------
+
+def test_closes_on_start_counts_multi_band_views_whose_end_meets_the_start():
+    """The operator's complaint about v2 was the order 'jumping back to the
+    start' at the end of a view; v4 spirals inward so it should end deep
+    inside. Only views with >= 2 depth bands can tell the two apart (a ring
+    has nowhere inward to go), so only they are eligible."""
+    from app.eval.numbering_metrics import closes_on_start
+    sq = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
+    views = [[0, 0, 1000, 1000]]
+    # Outer band: depth 10 from the square's edge; inner band: depth 300.
+    # w = 0.08 * 1000 = 80, so these are exactly two bands. Radius 0.10 * 1000 = 100.
+    outer = [(100, 10), (990, 300), (990, 700), (500, 990), (10, 700), (40, 10)]
+    inner = [(300, 500), (700, 500)]
+    # Ends on (40, 10), 60 px from the first balloon (100, 10): closes.
+    assert closes_on_start(outer[:5] + inner + [outer[5]], views, [sq], None) == \
+        {"views": 1, "closes": 1}
+    # Ends inside on (700, 500): its nearest first-three balloon, (990, 700),
+    # is sqrt(290^2 + 200^2) = 352 px away: does not close.
+    assert closes_on_start(outer + inner, views, [sq], None) == {"views": 1, "closes": 0}
+    # One band only (a ring): not eligible, whatever the order.
+    assert closes_on_start(outer, views, [sq], None) == {"views": 0, "closes": 0}
+    assert closes_on_start(outer + inner, views, None, None) == {"views": 0, "closes": 0}
+
+
+def test_closes_on_start_skips_small_views_title_rows_and_unusable_outlines():
+    from app.eval.numbering_metrics import closes_on_start
+    sq = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
+    views = [[0, 0, 1000, 1000]]
+    outer = [(100, 10), (990, 300), (990, 700), (500, 990), (10, 700), (40, 10)]
+    inner = [(300, 500), (700, 500)]
+    seq = outer[:5] + inner + [outer[5]]
+    # Fewer than min_n balloons in the view.
+    assert closes_on_start(seq[:5], views, [sq], None) == {"views": 0, "closes": 0}
+    # A stored glitch is not an outline (numbering falls back to v2 there too).
+    assert closes_on_start(seq, views, [[[0, 0], [1, 1]]], None) == {"views": 0, "closes": 0}
+    # Rows in the title box are never numbered by a view: dropping the inner
+    # band into it leaves a one-band view.
+    assert closes_on_start(seq, views, [sq], (250, 450, 750, 550)) == {"views": 0, "closes": 0}
