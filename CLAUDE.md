@@ -1239,6 +1239,16 @@ GPU days.
   client did not balloon, the verifier's finding again. **Do not propose another
   gold-free proposal filter.** Only a ballooning-policy classifier trained on train
   gold, or the client's stated policy, could reopen tray proposals.
+* **A ballooning-policy classifier learned from train gold (arm C)** (2026-12-06,
+  `docs/plans/2026-12-06-balloon-policy-model-result.md`). 27 row and page-context
+  features, logistic regression, document-grouped out-of-fold: AUC 0.728, but **no
+  threshold isolates ≥ 2 false balloons per correct value → NO-GO at selection**, dev and
+  test never applied. Read quality (`has_tol`, text length) carries the ranking, which
+  the shipped policy already uses; the registered mechanism (a repeated value ballooned
+  once, `same_nominal`) has coefficient −0.04. With the verifier and B-filter, the third
+  closure on one finding: **which printed dimensions the client balloons is not
+  recoverable from the drawing or our read.** Next is the client's stated rules (B1
+  shows that route works), not another model. `score --balloon-model-fit` stays.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any
