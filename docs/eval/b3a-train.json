@@ -1,0 +1,142 @@
+{
+ "kind": "class-check-digest",
+ "n_docs": 49,
+ "base_flags": [
+  "nondim_kind",
+  "no_tolerance",
+  "limit_filled",
+  "material_core"
+ ],
+ "base_stages": [
+  [
+   "contained_duplicate"
+  ],
+  [
+   "conf_below_099",
+   "material_kind",
+   "tight_cluster"
+  ],
+  [
+   "count_multiplier",
+   "theoretical_no_nominal",
+   "note_number_list"
+  ]
+ ],
+ "diagnostic_only": false,
+ "input_drop_rules": [
+  []
+ ],
+ "shapes": {
+  "bracketed": {
+   "all": 0,
+   "matched": 0,
+   "false": 0,
+   "tray": 0
+  },
+  "count_multiplier": {
+   "all": 8,
+   "matched": 1,
+   "false": 0,
+   "tray": 7
+  },
+  "single_letter": {
+   "all": 31,
+   "matched": 5,
+   "false": 8,
+   "tray": 18
+  },
+  "number_list": {
+   "all": 6,
+   "matched": 0,
+   "false": 0,
+   "tray": 6
+  },
+  "material_core": {
+   "all": 4,
+   "matched": 1,
+   "false": 3,
+   "tray": 0
+  },
+  "has_paren": {
+   "all": 18,
+   "matched": 7,
+   "false": 4,
+   "tray": 7
+  },
+  "ends_x": {
+   "all": 36,
+   "matched": 17,
+   "false": 12,
+   "tray": 7
+  }
+ },
+ "rules": {
+  "overlap_duplicate": {
+   "dropped": {
+    "false_flagged": 5,
+    "false_unflagged": 0,
+    "policy_excluded_flagged": 0,
+    "policy_excluded_unflagged": 0,
+    "collateral_fully_correct_flagged": 3,
+    "collateral_fully_correct_unflagged": 0,
+    "collateral_other_flagged": 2,
+    "collateral_other_unflagged": 0,
+    "unscored": 0,
+    "fired": 10
+   },
+   "after": {
+    "correct": 172,
+    "escaped": 6,
+    "phantom": 16,
+    "delivered": 194,
+    "delivered_precision": 0.8866,
+    "matched_precision": 0.9663,
+    "recall": 0.6371,
+    "cost": 120.1837,
+    "cost_per_weighting": [
+     120.1837,
+     209.9388,
+     75.3673,
+     150.3673,
+     93.6122,
+     48.1837
+    ],
+    "counts": {
+     "correct": 172,
+     "flagged_correct": 197,
+     "flagged_error": 394,
+     "missed": 438,
+     "false_detection": 444,
+     "escaped_error": 6
+    }
+   },
+   "passes": false
+  }
+ },
+ "control": {
+  "correct": 172,
+  "escaped": 6,
+  "phantom": 16,
+  "delivered": 194,
+  "delivered_precision": 0.8866,
+  "matched_precision": 0.9663,
+  "recall": 0.6413,
+  "cost": 119.4694,
+  "cost_per_weighting": [
+   119.4694,
+   208.2041,
+   75.1633,
+   149.9592,
+   93.0,
+   48.0816
+  ],
+  "counts": {
+   "correct": 172,
+   "flagged_correct": 198,
+   "flagged_error": 398,
+   "missed": 433,
+   "false_detection": 449,
+   "escaped_error": 6
+  }
+ }
+}

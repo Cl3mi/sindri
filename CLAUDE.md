@@ -1249,6 +1249,16 @@ GPU days.
   closure on one finding: **which printed dimensions the client balloons is not
   recoverable from the drawing or our read.** Next is the client's stated rules (B1
   shows that route works), not another model. `score --balloon-model-fit` stays.
+* **B3a: dropping OVERLAPPING same-value boxes** (`overlap_duplicate`, 2026-12-07,
+  `docs/plans/2026-12-07-b3a-overlap-duplicate-result.md`). Rejected at train: of 10
+  firings 5 were matched rows whose survivor did NOT re-pair (missed +5), i.e. two real
+  same-value callouts under boxes sharing half the smaller one. Overlap is no safer than
+  `repeated_value_nearby`'s distance, only rarer. After stages 1–3 it fires 4–10 times
+  per split, all on flagged rows. **Price any duplicate rule with `missed` AFTER
+  re-scoring** (class_check's B3 keep rule, `passes_b3`), never with "the twin
+  re-pairs" assumed. Open and larger: stage 2's `tight_cluster` trays BOTH members of
+  an unflagged close pair. `class_check` prices round-2 rules on a pinned B3 base
+  (`B3_BASE_*`); B1 and B3 candidates cannot share a run.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any
