@@ -95,7 +95,7 @@ test('an empty title box is no title box', () => {
 });
 
 test('the version is recorded', () => {
-  assert.equal(NUMBERING, 'views-spiral-v2');
+  assert.equal(NUMBERING, 'views-spiral-v4');
 });
 
 test('stored view wins over the containing box; none keeps v2', () => {
@@ -104,7 +104,7 @@ test('stored view wins over the containing box; none keeps v2', () => {
   const v2 = orderIndices(pts, ids, views, null);
   assert.deepEqual(orderIndices(pts, ids, views, null, [null, null, null]), v2);
   assert.notDeepEqual(orderIndices(pts, ids, views, null, [0, 0, 0]), v2);
-  assert.equal(NUMBERING, 'views-spiral-v2');
+  assert.equal(NUMBERING, 'views-spiral-v4');
 });
 
 test('orderRows reads the stored view of each row', () => {
@@ -187,4 +187,15 @@ test('a row is read from the end nearer the top-left', () => {
   assert.deepEqual(orderIndices(up, ids(6), BIG, null), seq(6));
   const down = seq(6).map((k) => [100 * k, 500 + 10 * k]);
   assert.deepEqual(orderIndices(down.slice().reverse(), ids(6), BIG, null), [5, 4, 3, 2, 1, 0]);
+});
+
+test('v4 reads band 0 along the outline and spirals in', () => {
+  const sq = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+  const pts = [[500, 700], [10, 500], [700, 500], [990, 500], [100, 10],
+               [300, 500], [500, 990], [500, 300]];
+  const ids = pts.map((_, i) => `r${i}`);
+  const got = orderIndices(pts, ids, [[0, 0, 1000, 1000]], null, null, [sq]).map((i) => pts[i]);
+  assert.deepEqual(got, [[100, 10], [990, 500], [500, 990], [10, 500],
+                         [300, 500], [500, 300], [700, 500], [500, 700]]);
+  assert.equal(NUMBERING, 'views-spiral-v4');
 });

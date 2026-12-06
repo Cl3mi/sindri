@@ -2,11 +2,13 @@
 // Line-for-line mirror of app/pipeline/numbering.py, pinned by
 // tests/test_numbering_parity.py: the live review UI must number exactly as
 // the pipeline and the export do. Only + - * /, floor, min, max, abs and
-// comparisons -- IEEE-exact in V8 and CPython; atan2/sqrt could flip a tie.
+// comparisons -- IEEE-exact in V8 and CPython; atan2 could flip a tie. sqrt is
+// used once (v4's band depth) and is correctly rounded by IEEE 754 on both sides.
 
-// v3 (F1.3a ink membership) was measured and not kept: the shipped rule is v2.
-// `membership` below is dormant plumbing; with none it is v2 exactly.
-export const NUMBERING = 'views-spiral-v2';
+// v3 (F1.3a ink membership) was measured and not kept. `membership` below is
+// dormant plumbing; with none it is v2 exactly. v4 (F1.3b) orders a view that
+// has a stored outline along it; a view without one keeps v2's hull layers.
+export const NUMBERING = 'views-spiral-v4';
 const BAND_PX = 60;
 const LAYER_TOL_FRAC = 0.08;
 const VIEW_BAND_FRAC = 0.1;
@@ -164,10 +166,115 @@ function layerKeys(layer, points, ids) {
   return keys;
 }
 
+// A usable v4 outline: >= 3 vertices of two finite numbers each (outlineOk ==
+// _outline_ok); anything else means v2's hull layers.
+function outlineOk(poly) {
+  if (!Array.isArray(poly) || poly.length < 3) return false;
+  for (const v of poly) {
+    if (!Array.isArray(v) || v.length !== 2) return false;
+    for (const c of v) if (typeof c !== 'number' || !Number.isFinite(c)) return false;
+  }
+  return true;
+}
+
+// Even-odd test, exact arithmetic, as _inside_poly.
+function insidePoly(p, poly) {
+  let inside = false;
+  const n = poly.length;
+  for (let k = 0; k < n; k++) {
+    const a = poly[k], b = poly[(k + 1) % n];
+    if ((a[1] > p[1]) !== (b[1] > p[1])) {
+      const x = a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+      if (p[0] < x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// [j, t, d2]: nearest segment (ties: smaller j), projection parameter, squared distance.
+function contourPos(p, poly) {
+  let best = null;
+  const n = poly.length;
+  for (let j = 0; j < n; j++) {
+    const a = poly[j], b = poly[(j + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const seg = dx * dx + dy * dy;
+    const t = seg === 0 ? 0 : Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg));
+    const qx = a[0] + t * dx - p[0], qy = a[1] + t * dy - p[1];
+    const d2 = qx * qx + qy * qy;
+    if (best === null || d2 < best[2]) best = [j, t, d2];
+  }
+  return best;
+}
+
+// [bands, pos, depth] as _outline_bands: depth 0 outside, bands peeled
+// outside-in within w of the shallowest remaining, input order kept.
+function outlineBands(idx, points, poly) {
+  let minX = poly[0][0], maxX = minX, minY = poly[0][1], maxY = minY;
+  for (const v of poly) {
+    minX = Math.min(minX, v[0]); maxX = Math.max(maxX, v[0]);
+    minY = Math.min(minY, v[1]); maxY = Math.max(maxY, v[1]);
+  }
+  const w = LAYER_TOL_FRAC * Math.max(maxX - minX, maxY - minY);
+  const pos = new Map(), depth = new Map();
+  for (const i of idx) {
+    const [j, t, d2] = contourPos(points[i], poly);
+    pos.set(i, [j, t]);
+    depth.set(i, insidePoly(points[i], poly) ? Math.sqrt(d2) : 0);
+  }
+  let remaining = idx.slice();
+  const bands = [];
+  while (remaining.length) {
+    let dmin = Infinity;
+    for (const i of remaining) dmin = Math.min(dmin, depth.get(i));
+    const band = remaining.filter((i) => depth.get(i) <= dmin + w);
+    bands.push(band);
+    const taken = new Set(band);
+    remaining = remaining.filter((i) => !taken.has(i));
+  }
+  return [bands, pos, depth];
+}
+
+// Clockwise position relative to ref, as _cyc (never %).
+function cyc(p, ref, n) {
+  let jj = p[0] >= ref[0] ? p[0] - ref[0] : p[0] - ref[0] + n;
+  if (jj === 0 && p[1] < ref[1]) jj = n;
+  return [jj, p[1]];
+}
+
+// idx in v4 order, as _outline_order: band 0 from its top-left-most point,
+// each later band from where the previous ended; the deepest band last.
+function outlineOrder(idx, points, ids, poly) {
+  const n = poly.length;
+  const [bands, pos, depth] = outlineBands(idx, points, poly);
+  const out = [];
+  let ref = null;
+  for (const band of bands) {
+    let start = null;
+    if (ref === null) {
+      start = band[0];
+      for (const i of band) {
+        if (cmp([points[i][0] + points[i][1], points[i][1], ids[i]],
+                [points[start][0] + points[start][1], points[start][1], ids[start]]) < 0) start = i;
+      }
+      ref = pos.get(start);
+    }
+    const r0 = ref;
+    const key = (i) => [...cyc(pos.get(i), r0, n), i === start ? 0 : 1,
+                        depth.get(i), points[i][1], points[i][0], ids[i]];
+    const sorted = band.slice().sort((a, b) => cmp(key(a), key(b)));
+    out.push(...sorted);
+    ref = pos.get(sorted[sorted.length - 1]);
+  }
+  return out;
+}
+
 // Boxes are 4 finite numbers [x0, y0, x1, y1] (or null) and points are finite:
 // callers validate; nothing here guards, so the Python mirror stays identical.
 // `membership[i]` is the stored ink view of row i (F1.3a), or null.
-export function orderIndices(points, ids, views, titleBox, membership = null) {
+// `outlines[v]` is view v's stored ink outline (F1.3b) or null: a usable one
+// orders that view by v4, anything else by v2's hull layers.
+export function orderIndices(points, ids, views, titleBox, membership = null, outlines = null) {
   const idx = points.map((_, i) => i);
   if (!views || !views.length) {
     const key = (i) => [band(points[i][1], BAND_PX), points[i][0], points[i][1], ids[i]];
@@ -194,7 +301,13 @@ export function orderIndices(points, ids, views, titleBox, membership = null) {
     members.get(v).push(i);
   }
   const place = new Map();
-  for (const [, mem] of members) {
+  for (const [v, mem] of members) {
+    const ol = Array.isArray(outlines) && v < outlines.length ? outlines[v] : null;
+    if (outlineOk(ol)) {
+      // v4: one sequence per view; its index is the in-view key.
+      outlineOrder(mem, points, ids, ol).forEach((i, k) => place.set(i, [0, k]));
+      continue;
+    }
     layers(mem, points).forEach((layer, li) => {
       for (const [i, off] of layerKeys(layer, points, ids)) place.set(i, [li, off]);
     });
@@ -220,8 +333,8 @@ export function pointOf(r) {
   return [0, 0];
 }
 
-export function orderRows(rows, views, titleBox) {
+export function orderRows(rows, views, titleBox, outlines = null) {
   const idx = orderIndices(rows.map(pointOf), rows.map((r) => r.id ?? ''), views, titleBox,
-                           rows.map((r) => (r.view ?? null)));
+                           rows.map((r) => (r.view ?? null)), outlines);
   return idx.map((i) => rows[i]);
 }

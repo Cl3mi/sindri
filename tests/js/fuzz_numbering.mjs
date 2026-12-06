@@ -77,6 +77,23 @@ function jitteredRowPoints() {
   return pts;
 }
 
+// v4 outlines (F1.3b): rectangles, an L and a U with vertices on the 10-grid,
+// so points land exactly on segments, vertices and the band tolerance; plus
+// the malformed shapes both orderers must treat as "no outline".
+function outline() {
+  const r = rnd();
+  const x0 = coord(400), y0 = coord(400), w = 100 + coord(600), h = 100 + coord(600);
+  if (r < 0.1) return null;
+  if (r < 0.15) return [[x0, y0], [x0 + w, y0]];                       // too short
+  if (r < 0.2) return [[x0, y0], [x0 + w, null], [x0, y0 + h]];        // a non-number
+  if (r < 0.5) return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
+  const a = Math.floor(w / 30) * 10, b = Math.floor(h / 30) * 10;
+  if (r < 0.75) return [[x0, y0], [x0 + a, y0], [x0 + a, y0 + h - b], [x0 + w, y0 + h - b],
+                        [x0 + w, y0 + h], [x0, y0 + h]];                // an L
+  return [[x0, y0], [x0 + a, y0], [x0 + a, y0 + h - b], [x0 + w - a, y0 + h - b],
+          [x0 + w - a, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];  // a U
+}
+
 const N = Number(process.argv[3] || 400);
 const cases = [];
 for (let c = 0; c < N; c++) {
@@ -101,7 +118,14 @@ for (let c = 0; c < N; c++) {
   const membership = !views || !views.length || rnd() < 0.5 ? null
     : points.map(() => { const r2 = rnd();
         return r2 < 0.4 ? null : r2 < 0.9 ? Math.floor(rnd() * views.length) : views.length + 3; });
-  cases.push({ points, ids, views, titleBox, membership,
-               order: orderIndices(points, ids, views, titleBox, membership) });
+  // Outlines per view: none at all a third of the time; else one per view,
+  // sometimes one short (the missing view keeps hull layers).
+  let outlines = null;
+  if (views && views.length && rnd() < 0.67) {
+    outlines = views.map(() => outline());
+    if (rnd() < 0.15) outlines.pop();
+  }
+  cases.push({ points, ids, views, titleBox, membership, outlines,
+               order: orderIndices(points, ids, views, titleBox, membership, outlines) });
 }
 process.stdout.write(JSON.stringify(cases));
