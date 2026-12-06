@@ -1231,8 +1231,14 @@ GPU days.
   **Arm B (Paddle PAGE detection as tray proposals) is GO-WITH-FILTER, not closed**
   (`2026-12-05-paddle-proposals-result.md`, train only): Paddle covers 87 of 204 isolated
   train misses (42.6%; tesseract 25.0% — train is not September's dev 10%), but 35.3
-  far-from-gold proposals per drawing (cap 20). Next: a registered gold-free proposal
-  filter on train (`score --proposal-check` prices it), then tray pricing on dev/test.
+  far-from-gold proposals per drawing (cap 20). **Its registered gold-free filter
+  (B-filter, 2026-12-06, `2026-12-06-proposal-filter-result.md`) is NO-GO:** no subset
+  of `parses`/`confident`/`callout_height`/`in_view`/`not_boxed` reaches ≤ 20 far per
+  doc with ≥ 20% coverage (closest 20.04 at 29.4%; all five 18.5 at 17.6%). Every rule
+  removes covered and far proposals in proportion: the far ones ARE dimension text the
+  client did not balloon, the verifier's finding again. **Do not propose another
+  gold-free proposal filter.** Only a ballooning-policy classifier trained on train
+  gold, or the client's stated policy, could reopen tray proposals.
 * **Deploying `read-lora-v1` by ANY route** (NF4, vLLM, merge-and-requantise)
   (2026-10-05, `docs/plans/2026-10-05-read-adapter-repricing-result.md`).
   Under the shipped policy the adapter itself costs +3.33 / +4.27 before any
