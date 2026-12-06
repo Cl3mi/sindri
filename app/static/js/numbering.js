@@ -4,7 +4,7 @@
 // the pipeline and the export do. Only + - * /, floor, min, max, abs and
 // comparisons -- IEEE-exact in V8 and CPython; atan2/sqrt could flip a tie.
 
-export const NUMBERING = 'views-spiral-v2';
+export const NUMBERING = 'views-spiral-v3';
 const BAND_PX = 60;
 const LAYER_TOL_FRAC = 0.08;
 const VIEW_BAND_FRAC = 0.1;
@@ -164,7 +164,8 @@ function layerKeys(layer, points, ids) {
 
 // Boxes are 4 finite numbers [x0, y0, x1, y1] (or null) and points are finite:
 // callers validate; nothing here guards, so the Python mirror stays identical.
-export function orderIndices(points, ids, views, titleBox) {
+// `membership[i]` is the stored ink view of row i (F1.3a), or null.
+export function orderIndices(points, ids, views, titleBox, membership = null) {
   const idx = points.map((_, i) => i);
   if (!views || !views.length) {
     const key = (i) => [band(points[i][1], BAND_PX), points[i][0], points[i][1], ids[i]];
@@ -177,11 +178,15 @@ export function orderIndices(points, ids, views, titleBox) {
   const rank = views.map((_, v) => v).sort((a, b) => cmp(vkey(a), vkey(b)));
   const posOf = new Map(rank.map((v, k) => [v, k]));
   const titleGroup = views.length;
-  // The view box only assigns points to views; members stay in input order.
+  // The view box only assigns points to views (unless the row stores its ink
+  // view); members stay in input order.
   const viewOf = new Map(), members = new Map();
   for (const i of idx) {
     if (titleBox && contains(titleBox, points[i])) continue;
-    const v = assign(points[i], views);
+    // Ink membership (F1.3a) when it names a real view; else v2's box rule.
+    // Number.isInteger is false for booleans and null, like Python's int-not-bool.
+    const m = membership ? membership[i] : null;
+    const v = Number.isInteger(m) && m >= 0 && m < views.length ? m : assign(points[i], views);
     viewOf.set(i, v);
     if (!members.has(v)) members.set(v, []);
     members.get(v).push(i);
@@ -214,6 +219,7 @@ export function pointOf(r) {
 }
 
 export function orderRows(rows, views, titleBox) {
-  const idx = orderIndices(rows.map(pointOf), rows.map((r) => r.id ?? ''), views, titleBox);
+  const idx = orderIndices(rows.map(pointOf), rows.map((r) => r.id ?? ''), views, titleBox,
+                           rows.map((r) => (r.view ?? null)));
   return idx.map((i) => rows[i]);
 }
