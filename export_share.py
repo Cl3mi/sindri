@@ -112,7 +112,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     same views, no outlines (`view_outlines` None). Both set every row's `view`
     to None so a stale part can never leak in. "v3" (ink parts, F1.3a) was
     measured and NOT kept (docs/plans/2026-12-07-f1.3a-parts-result.md); it
-    stays for numbering_check and the visual comparison, and nothing in the
+    stays only for a visual comparison (`--numbering v3`), and nothing in the
     product passes it.
 
     `drop_boxed` None follows the pipeline's own switch
