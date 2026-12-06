@@ -83,10 +83,16 @@ def passes(control: Dict, arm: Dict, dropped: Dict) -> bool:
             + dropped["collateral_fully_correct_unflagged"]) <= COLLATERAL_BOUND
 
 
-def passes_b3(control: Dict, arm: Dict) -> bool:
+def passes_b3(control: Dict, arm: Dict, fired: Optional[int] = None):
     """B3a's keep rule (registration §4). Clause 5 reads `missed` AFTER the
     re-score: a dropped twin that was the matched one usually re-pairs through
-    the survivor, which B1's collateral count would charge as a loss."""
+    the survivor, which B1's collateral count would charge as a loss.
+
+    With `fired=0` the split is "not_exercised" (the registration's word), not
+    a fail: clause 4 applies only where the rule fires, and B3b's dev digest
+    once read `passes: false` for a rule that never ran there."""
+    if fired == 0:
+        return "not_exercised"
     for k in ("delivered_precision", "matched_precision"):
         if arm[k] is None or (control[k] is not None and arm[k] < control[k]):
             return False
@@ -304,7 +310,8 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
         if not diagnostic_only:
             a_stats = _stats(_score_all(arm, golds, doc_ids, weights, params), n)
             entry["after"] = a_stats
-            entry["passes"] = (passes_b3(c_stats, a_stats) if keep
+            entry["passes"] = (passes_b3(c_stats, a_stats,
+                                         fired=entry["dropped"]["fired"]) if keep
                                else passes(c_stats, a_stats, entry["dropped"]))
         return entry
 

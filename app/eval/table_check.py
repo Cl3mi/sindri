@@ -79,5 +79,5 @@ def table_check(dumps, golds, doc_ids: Sequence[str], drawings: Dict[str, Path],
     a_stats = _stats(_score_all(arm, golds, doc_ids, weights, params), n)
     out["control"], out["after"] = c_stats, a_stats
     out["dropped"] = _classify(("in_table",), dropped, c_scores, golds, doc_ids)
-    out["passes"] = passes_b3(c_stats, a_stats)
+    out["passes"] = passes_b3(c_stats, a_stats, fired=out["dropped"]["fired"])
     return out
