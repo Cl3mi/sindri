@@ -5,6 +5,9 @@ the anchors' convex hull, outside-in, each layer clockwise from its
 top-left-most point (F1.2: the layers come from the balloons, not the view
 box, so an unballooned region cannot shift the spiral); title-block rows last;
 no views -> the banded raster order every record before F1 carries.
+v3 (F1.3a, docs/plans/2026-12-07-f1.3a-parts-design.md): views are ink parts and
+a row may carry its own view (ink membership); a row without one keeps v2's
+smallest-containing-box assignment, so v3 with no membership IS v2.
 
 Mirrored line for line in app/static/js/numbering.js and pinned by
 tests/test_numbering_parity.py, so the pipeline, the export and the live
@@ -14,7 +17,7 @@ or sqrt may differ in the last digit and flip a tie."""
 import math
 from typing import List, Optional, Sequence
 
-NUMBERING = "views-spiral-v2"
+NUMBERING = "views-spiral-v3"
 BAND_PX = 60          # the banded fallback's row height, as before F1
 LAYER_TOL_FRAC = 0.08  # a point this close to the hull (x its bbox side) is on it
 VIEW_BAND_FRAC = 0.1  # views whose tops lie within 10% of the views' extent share a row
@@ -147,11 +150,14 @@ def _layer_keys(layer, points, ids):
 
 
 def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
-                  title_box: Optional[Sequence]) -> List[int]:
+                  title_box: Optional[Sequence],
+                  membership: Optional[Sequence] = None) -> List[int]:
     """Indices of `points` in numbering order. `points[i]` is row i's anchor
     centre (see point_of); `ids[i]` breaks exact ties. Boxes are 4 finite
     numbers [x0, y0, x1, y1] (or None) and points are finite: callers
-    validate, this stays branch-free on purpose so the JS mirror can match."""
+    validate, this stays branch-free on purpose so the JS mirror can match.
+    `membership[i]` (F1.3a) is row i's view index by ink, or None: a valid
+    index wins over the box rule, None/invalid falls back to `_assign`."""
     n = len(points)
     if not views:
         return sorted(range(n), key=lambda i: (_band(points[i][1], BAND_PX), points[i][0],
@@ -176,7 +182,10 @@ def order_indices(points: Sequence, ids: Sequence[str], views: Optional[List],
     view_of, members = {}, {}
     for i in range(n):
         if not (title_box and _contains(title_box, points[i])):
-            view_of[i] = _assign(points[i], views)
+            m = membership[i] if membership is not None else None
+            # Ink membership (F1.3a) when it names a real view; else v2's box.
+            ok = isinstance(m, int) and not isinstance(m, bool) and 0 <= m < len(views)
+            view_of[i] = m if ok else _assign(points[i], views)
             members.setdefault(view_of[i], []).append(i)
     place = {}
     for v in members:
@@ -202,6 +211,8 @@ def order(rows, views=None, title_box=None) -> list:
     """`rows` (Characteristics or dicts) in numbering order."""
     get_id = (lambda r: r.get("id") or "") if rows and isinstance(rows[0], dict) \
         else (lambda r: getattr(r, "id", "") or "")
+    get_view = (lambda r: r.get("view")) if rows and isinstance(rows[0], dict) \
+        else (lambda r: getattr(r, "view", None))
     idx = order_indices([point_of(r) for r in rows], [get_id(r) for r in rows],
-                        views, title_box)
+                        views, title_box, [get_view(r) for r in rows])
     return [rows[i] for i in idx]

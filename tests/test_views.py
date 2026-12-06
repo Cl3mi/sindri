@@ -275,3 +275,167 @@ def test_without_folding_an_island_with_no_anchors_stays_a_view():
     anchors = anchors_in(60, 60) + anchors_in(80, 100)
     assert len(detect_views(im, None, anchors, SCALE)[0]) == 1
     assert len(detect_views(im, None, anchors, SCALE, fold=False)[0]) == 2
+
+
+def test_islands_report_their_ink_and_label_and_match_ink_views():
+    """F1.3a decides part vs satellite by INK, so the labelling must keep each
+    island's ink-cell count and the label grid; the boxes stay ink_views'."""
+    from app.pipeline.views import _islands, ink_views
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)                  # big part
+    rect(d, 220, 40, 235, 50)                  # small island
+    islands, label, cell, reach = _islands(im, None, SCALE)
+    assert [i["box"] for i in islands] == ink_views(im, None, SCALE)
+    big, small = sorted(islands, key=lambda i: -i["ink"])
+    assert big["ink"] > 5 * small["ink"]
+    cy, cx = int(90 * MM // cell), int(40 * MM // cell)    # on the big outline
+    assert label[cy, cx] == big["label"]
+    assert reach >= 1
+
+
+def test_a_part_with_one_balloon_stays_a_part_by_its_ink():
+    """F1.3a (a): v2 folded any island with < 3 balloons into its neighbour,
+    so a real part whose callouts were half-missed shared another's order."""
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)                  # part A, 3 balloons
+    rect(d, 220, 40, 320, 140)                 # part B, ONE balloon, same ink
+    anchors = [(40 * MM, 60 * MM), (90 * MM, 40 * MM), (140 * MM, 120 * MM),
+               (220 * MM, 90 * MM)]
+    views, method, members = detect_views_v3(im, None, anchors, SCALE)
+    assert method == "ink" and len(views) == 2
+    assert members[0] == members[1] == members[2] != members[3]
+
+
+def test_a_small_island_is_a_satellite_whatever_its_balloon_count():
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 200, 200)                  # the part
+    rect(d, 260, 60, 272, 70)                  # a small text-like island
+    anchors = [(266 * MM, 65 * MM)] * 3 + [(120 * MM, 40 * MM)]
+    views, method, members = detect_views_v3(im, None, anchors, SCALE)
+    assert len(views) == 1 and set(members) == {0}
+
+
+def test_membership_follows_ink_not_the_bounding_box():
+    """F1.3a (b): an L's box covers its neighbour; ink membership does not."""
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    for box in ((40, 40, 60, 200), (40, 180, 260, 200)):     # an L
+        d.rectangle([v * MM for v in box], fill=0)
+    rect(d, 120, 60, 220, 150, w=int(3 * MM))  # a part inside the L's box, inked enough to be one
+    # The last anchor is in the inner part's grown margin: outside its ink box
+    # (right edge ~221 mm), inside the L's box -- the box rule gives the L.
+    anchors = [(50 * MM, 100 * MM), (150 * MM, 190 * MM), (121 * MM, 100 * MM),
+               (225 * MM, 100 * MM)]
+    views, method, members = detect_views_v3(im, None, anchors, SCALE)
+    assert len(views) == 2 and members[0] == members[1] != members[2]
+    assert members[3] == members[2]
+    from app.pipeline.numbering import _assign
+    assert members != [_assign(a, views) for a in anchors]
+
+
+def test_an_anchor_in_open_paper_gets_no_membership():
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    rect(ImageDraw.Draw(im), 40, 40, 140, 140)
+    views, method, members = detect_views_v3(
+        im, None, [(90 * MM, 40 * MM), (380 * MM, 260 * MM)], SCALE)
+    assert members[0] == 0 and members[1] is None
+
+
+def test_v3_falls_back_to_v2_clusters_with_no_membership():
+    from app.pipeline.views import detect_views_v3
+    im = page()                                # blank: no ink views
+    anchors = [(50 * MM, 50 * MM), (60 * MM, 55 * MM)]
+    views, method, members = detect_views_v3(im, None, anchors, SCALE)
+    assert method == "clusters" and members == [None, None]
+    assert views == detect_views(im, None, anchors, SCALE)[0]
+
+
+def test_v3_never_raises():
+    """Never fatal, and the fallback is v2's: a None image clusters with no
+    membership, a genuine internal failure gives the banded fallback."""
+    from app.pipeline.views import detect_views_v3
+    anchors = [(1.0, 1.0)]
+    assert detect_views_v3(None, None, anchors, SCALE) == (
+        *detect_views(None, None, anchors, SCALE), [None])
+    assert detect_views_v3(page(), None, [("x", "y")], SCALE) == (None, None, [None])
+    assert detect_views_v3(page(), None, None, SCALE) == (None, None, [])
+
+
+def test_a_membership_failure_keeps_the_v3_views(monkeypatch):
+    """Design §2.6: a membership failure yields None for the rows (v2's box
+    rule on v3's views), not the banded order for the whole drawing; and a
+    stats failure must not lose the views either."""
+    from app.pipeline import views as V
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)
+    anchors = [(40 * MM, 90 * MM), (220 * MM, 90 * MM)]
+    want, _, _ = V.detect_views_v3(im, None, anchors, SCALE)
+    assert want and len(want) == 2
+
+    def boom(*a, **k):
+        raise RuntimeError("membership")
+    monkeypatch.setattr(V, "_label_near", boom)
+    stats = {}
+    views, method, members = V.detect_views_v3(im, None, anchors, SCALE, stats=stats)
+    assert (views, method, members) == (want, "ink", [None, None])
+
+    monkeypatch.undo()
+    monkeypatch.setattr(V, "fold_satellites", boom)     # only the stats call it on this path
+    views, method, members = V.detect_views_v3(im, None, anchors, SCALE, stats={})
+    assert views == want and method == "ink" and None not in members
+
+
+def test_v3_stats_count_islands_reclassified_from_count_to_ink():
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)                 # one balloon: v2 satellite, v3 part
+    anchors = [(60 * MM, 40 * MM)] * 3 + [(220 * MM, 90 * MM)]
+    stats = {}
+    detect_views_v3(im, None, anchors, SCALE, stats=stats)
+    # members_via_satellite: anchors whose label belongs to a satellite island
+    # (their part comes from box distance, design §2.1); none here, both are parts.
+    assert stats == {"islands": 2, "islands_satellite_to_part": 1,
+                     "islands_part_to_satellite": 0, "members_via_satellite": 0,
+                     "parts_without_balloons": 0}
+
+
+def test_v3_stats_count_parts_no_anchor_belongs_to():
+    """v3 keeps a part with no balloon on it (a table or notes block outside
+    the title box) where v2's fold_satellites dropped it; such a view enters
+    view ranking, so it is counted."""
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)
+    rect(d, 220, 40, 320, 140)                 # no anchor near it
+    stats = {}
+    views, _, members = detect_views_v3(im, None, [(40 * MM, 90 * MM)], SCALE, stats=stats)
+    assert len(views) == 2 and members == [0]
+    assert stats["parts_without_balloons"] == 1
+
+
+def test_a_satellites_balloons_go_to_the_nearest_part():
+    """With two parts, 'always parts[0]' must fail."""
+    from app.pipeline.views import detect_views_v3
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140, w=int(3 * MM))
+    rect(d, 220, 40, 320, 140, w=int(3 * MM))
+    rect(d, 335, 60, 347, 70)                  # small island beside the SECOND part
+    anchors = [(40 * MM, 90 * MM), (220 * MM, 90 * MM), (341 * MM, 65 * MM)]
+    stats = {}
+    views, method, members = detect_views_v3(im, None, anchors, SCALE, stats=stats)
+    assert len(views) == 2 and members[0] != members[1]
+    assert members[2] == members[1]
+    assert stats["members_via_satellite"] == 1

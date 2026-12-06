@@ -96,6 +96,12 @@ for (let c = 0; c < N; c++) {
   // Hull shapes mostly live in one view, so their layers actually interact.
   if (shape < 0.65 && rnd() < 0.6) views = [[0, 0, 1200, 1200]];
   const titleBox = rnd() < 0.4 ? box(1000) : null;
-  cases.push({ points, ids, views, titleBox, order: orderIndices(points, ids, views, titleBox) });
+  // Stored ink membership (F1.3a): none half the time; else each row has none,
+  // a real view, or an index past the end (which must fall back to the box rule).
+  const membership = !views || !views.length || rnd() < 0.5 ? null
+    : points.map(() => { const r2 = rnd();
+        return r2 < 0.4 ? null : r2 < 0.9 ? Math.floor(rnd() * views.length) : views.length + 3; });
+  cases.push({ points, ids, views, titleBox, membership,
+               order: orderIndices(points, ids, views, titleBox, membership) });
 }
 process.stdout.write(JSON.stringify(cases));

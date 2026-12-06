@@ -368,6 +368,28 @@ test('renumber follows the views when the session has them', () => {
   assert.deepEqual(S.state.rows.map((r) => r.pos), [1, 2, 3, 4]);
 });
 
+// F1.3a review fix: a stored `view` (ink membership) overrides the box rule,
+// so a dragged anchor that kept its old part stayed numbered inside the OLD
+// part's spiral while sitting in another one -- a long jump in the client's
+// numbering. Moving the anchor forgets the membership (the box rule follows
+// the anchor, like a UI-added row); undo restores it.
+test('opMoveTarget clears the row view so the box rule follows the anchor; undo restores it', () => {
+  S.setSession({ session_id: 's', image_url: '', notes: null, title_box: null,
+                 views: [[0, 0, 100, 100], [200, 0, 300, 100]],
+                 rows: [row('a', 0, 0, { view: 0 }), row('b', 50, 50, { view: 0 }),
+                        row('c', 200, 0, { view: 1 })] });
+  S.renumber();
+  const get = (id) => S.state.rows.find((r) => r.id === id);
+  assert.deepEqual([get('a').pos, get('b').pos, get('c').pos], [1, 2, 3]);
+  S.apply(S.opMoveTarget('a', [280, 80, 290, 90]));   // bottom-right of the right part
+  assert.equal(get('a').view, null);
+  // b alone in the left part, then the right part's spiral: c (top-left), a.
+  assert.deepEqual([get('b').pos, get('c').pos, get('a').pos], [1, 2, 3]);
+  S.undo();
+  assert.equal(get('a').view, 0);
+  assert.deepEqual([get('a').pos, get('b').pos, get('c').pos], [1, 2, 3]);
+});
+
 test('without views renumber keeps the banded order', () => {
   load([row('b', 100, 0), row('a', 0, 0), row('c', 0, 200)]);
   S.renumber();

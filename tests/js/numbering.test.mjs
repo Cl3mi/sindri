@@ -95,7 +95,24 @@ test('an empty title box is no title box', () => {
 });
 
 test('the version is recorded', () => {
-  assert.equal(NUMBERING, 'views-spiral-v2');
+  assert.equal(NUMBERING, 'views-spiral-v3');
+});
+
+test('stored view wins over the containing box; none keeps v2', () => {
+  const views = [[0, 0, 1000, 1000], [400, 400, 600, 600]];
+  const pts = [[450, 450], [100, 100], [900, 900]], ids = ['a', 'b', 'c'];
+  const v2 = orderIndices(pts, ids, views, null);
+  assert.deepEqual(orderIndices(pts, ids, views, null, [null, null, null]), v2);
+  assert.notDeepEqual(orderIndices(pts, ids, views, null, [0, 0, 0]), v2);
+  assert.equal(NUMBERING, 'views-spiral-v3');
+});
+
+test('orderRows reads the stored view of each row', () => {
+  const views = [[0, 0, 1000, 1000], [400, 400, 600, 600]];
+  const at = (id, x, y, view) => ({ id, target_region: [x, y, x, y], view });
+  const rows = (view) => [at('a', 450, 450, view), at('b', 100, 100, view), at('c', 900, 900, view)];
+  assert.deepEqual(orderRows(rows(undefined), views, null).map((r) => r.id), ['b', 'c', 'a']);
+  assert.deepEqual(orderRows(rows(0), views, null).map((r) => r.id), ['b', 'a', 'c']);
 });
 
 const RING = { TL: [0, 0], TM: [50, 0], TR: [100, 0], RM: [100, 50], BR: [100, 100],

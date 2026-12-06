@@ -62,6 +62,10 @@ def replay(proposal_rows: Iterable[dict], events: Iterable[dict]) -> Dict[str, d
         elif t == "move_target":
             if e["id"] in rows:
                 rows[e["id"]]["target_region"] = list(e["box"])
+                # F1.3a: `view` is the ink part the OLD anchor sat on; keeping
+                # it would seal a row claiming a part it no longer sits in.
+                # Mirrors opMoveTarget (the box rule now follows the anchor).
+                rows[e["id"]]["view"] = None
         elif t == "set_order":
             pass   # balloon numbers are derived, never compared (see mismatches)
         elif t == "scan_read":

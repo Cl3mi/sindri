@@ -86,7 +86,7 @@ def check_out_dir(out, root) -> None:
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
-                   f1_views_out=None):
+                   v2_views_out=None, v3_stats_out=None, rule: str = "v3"):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -102,13 +102,20 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     so a caller showing the page gets exactly the frame the boxes were
     checked against. `views_out`, a dict, is filled with the `views`,
     `views_method` and `title_box` the rows were numbered with, so a bundle can
-    store what the review UI must renumber by. `f1_views_out`, a dict, gets the
-    views the F1 detection (no grid barriers, no satellite folding) finds on the
-    same page and rows, so numbering_check can say where F1.2 changed them.
+    store what the review UI must renumber by. `v2_views_out` gets v2's views
+    (the unchanged control) and `v3_stats_out`, a dict, v3's island/membership
+    counts, so F1.3a can be measured against v2.
+
+    `rule` is MEASUREMENT-ONLY: "v2" numbers by v2 (`detect_views`, no ink
+    membership: every row's `view` is set to None, so a stale part can never
+    leak in) for F1.3a's visual check, v3 renders against v2 renders. The
+    default "v3" is what ships; nothing in the product passes `rule`.
 
     `drop_boxed` None follows the pipeline's own switch
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
     dropped what the run kept would hand the client fewer balloons than the run."""
+    if rule not in ("v2", "v3"):
+        raise ValueError(f"unknown numbering rule {rule!r}")
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
         drop_boxed = drop_plain_rectangles_enabled()
@@ -131,7 +138,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             ink = InkMap.from_image(im)
             from app.pipeline import title_block as tb
             from app.pipeline.numbering import point_of
-            from app.pipeline.views import detect_views
+            from app.pipeline.views import detect_views, detect_views_v3
             region = tb.locate_title_block(im)
             title_box = tuple(region.outer_box) if region is not None else None
 
@@ -142,12 +149,22 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             # Views come from the rows that SURVIVE the boxed drop, as in
             # extract.py (which detects after its policy drop): a dropped row's
             # anchor must not shape the clusters the survivors are numbered by.
-            views, views_method = detect_views(
-                im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale)
-            if f1_views_out is not None:
-                f1_views_out["views"], f1_views_out["views_method"] = detect_views(
-                    im, title_box, [point_of(c) for c in [*kept, *kept_s]], scale,
-                    barriers=False, fold=False)
+            rows_for_views = [*kept, *kept_s]
+            if rule == "v2":
+                views, views_method = detect_views(
+                    im, title_box, [point_of(c) for c in rows_for_views], scale)
+                members = [None] * len(rows_for_views)
+            else:
+                views, views_method, members = detect_views_v3(
+                    im, title_box, [point_of(c) for c in rows_for_views], scale,
+                    stats=v3_stats_out)
+            # F1.3a: each row keeps its ink part, suggestions included, so a
+            # confirmed suggestion joins its own part in the review UI.
+            for c, m in zip(rows_for_views, members):
+                c.view = m
+            if v2_views_out is not None:
+                v2_views_out["views"], v2_views_out["views_method"] = detect_views(
+                    im, title_box, [point_of(c) for c in rows_for_views], scale)
         pr = render.page_rect
         short_side = min(pr[2] - pr[0], pr[3] - pr[1])
 
@@ -159,21 +176,24 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     return kept, kept_s, len(rows) + len(suggestions) - len(kept) - len(kept_s)
 
 
-def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None):
+def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None,
+                 rule: str = "v3"):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
     client-share export writes (it never exports suggestions)."""
-    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed)
+    # `rule` only when asked, so the default call is exactly today's.
+    extra = {} if rule == "v3" else {"rule": rule}
+    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, **extra)
     return kept, n
 
 
 def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
-               keep_boxed: bool = False) -> tuple:
+               keep_boxed: bool = False, rule: str = "v3") -> tuple:
     dump = load_dump(dump_path)
     res = dump.result
     rows = [c for c in res.characteristics if not c.suggested]
     scale = res.render_scale or dump.scale
     rows, _ = refresh_rows(rows, pdf_path, scale,
-                           drop_boxed=False if keep_boxed else None)
+                           drop_boxed=False if keep_boxed else None, rule=rule)
     stem = dump.doc_id
     xlsx = out_dir / f"{stem}.xlsx"
     pdf = out_dir / f"{stem}_ballooned.pdf"
@@ -186,7 +206,7 @@ def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
 
 
 def export_run(run_dir: Path, pdfs: Path, out_dir: Path, ids=(), hashes=(),
-               keep_boxed: bool = False) -> int:
+               keep_boxed: bool = False, rule: str = "v3") -> int:
     """Export ids/hashes from one run dir; returns the number that failed."""
     anon = Anonymizer()
     run_dir = Path(run_dir)
@@ -210,7 +230,7 @@ def export_run(run_dir: Path, pdfs: Path, out_dir: Path, ids=(), hashes=(),
                   f"{'dump' if not dump_path.is_file() else 'drawing'}", file=sys.stderr)
             failed += 1
             continue
-        _, _, n = export_one(dump_path, pdf_path, out_dir, keep_boxed)
+        _, _, n = export_one(dump_path, pdf_path, out_dir, keep_boxed, rule)
         print(f"ok   {anon(doc_id)}: {n} rows")
     return failed
 
@@ -234,6 +254,9 @@ def main(argv=None) -> int:
     ap.add_argument("--keep-boxed", action="store_true",
                     help="never drop rows inside plain rectangles (the default "
                          "unless SINDRI_DROP_PLAIN_RECTS=1)")
+    ap.add_argument("--numbering", choices=("v3", "v2"), default="v3",
+                    help="measurement only: number by v2 for F1.3a's visual check "
+                         "(v3 renders against v2 renders); never for the client")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)
@@ -268,7 +291,7 @@ def main(argv=None) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     out_dir.mkdir(parents=True, exist_ok=True)
-    failed = sum(export_run(r, pdfs, out_dir, ids, hashes, args.keep_boxed)
+    failed = sum(export_run(r, pdfs, out_dir, ids, hashes, args.keep_boxed, args.numbering)
                  for r, ids, hashes in jobs)
     print(f"\n{len(list(out_dir.glob('*.xlsx')))} drawing/Excel pairs in {out_dir}"
           + (f"  ({failed} FAILED -- see above)" if failed else ""))
