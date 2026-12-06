@@ -1,0 +1,81 @@
+"""Ruled tables on a drawing (B3b, docs/plans/2026-12-07-b3b-table-drop-registration.md).
+
+Only the title block is masked before detection, so any other ruled table --
+a parts or material list, a revision table -- is read cell by cell as if it
+held callouts, and the client crossed those balloons out. A table here is a
+connected grid of edge-sharing cells with enough rows and columns that no
+GD&T frame (one row of cells) or pair of stacked frames qualifies.
+
+Never raises: a failure yields no tables, i.e. no balloon is dropped."""
+import sys
+from typing import List, Sequence, Tuple
+
+import numpy as np
+from PIL import Image
+
+Box = Tuple[int, int, int, int]
+EDGE_TOL = 4          # px: shared edges of a ruled grid line up to the stroke
+MIN_CELLS = 6
+MIN_ROWS = 3
+MIN_COLS = 2
+
+
+def _neighbours(a: Box, b: Box) -> bool:
+    t = EDGE_TOL
+    same_row = abs(a[1] - b[1]) <= t and abs(a[3] - b[3]) <= t
+    side = abs(a[2] - b[0]) <= t or abs(b[2] - a[0]) <= t
+    same_col = abs(a[0] - b[0]) <= t and abs(a[2] - b[2]) <= t
+    stacked = abs(a[3] - b[1]) <= t or abs(b[3] - a[1]) <= t
+    return (same_row and side) or (same_col and stacked)
+
+
+def _distinct(values: Sequence[int]) -> int:
+    out: List[int] = []
+    for v in sorted(values):
+        if not out or v - out[-1] > EDGE_TOL:
+            out.append(v)
+    return len(out)
+
+
+def _groups(cells: List[Box]) -> List[List[Box]]:
+    parent = list(range(len(cells)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(cells)):
+        for j in range(i + 1, len(cells)):
+            if _neighbours(cells[i], cells[j]):
+                parent[find(i)] = find(j)
+    groups: dict = {}
+    for i, c in enumerate(cells):
+        groups.setdefault(find(i), []).append(c)
+    return list(groups.values())
+
+
+def table_regions(image: Image.Image, min_side: int = 12,
+                  max_area_frac: float = 0.05) -> List[Box]:
+    from app.pipeline.boxes import _find_rectangles
+    try:
+        gray = np.array(image.convert("L"))
+        cells = _find_rectangles(gray, min_side, max_area_frac)
+        out = []
+        for g in _groups(cells):
+            if (len(g) >= MIN_CELLS and _distinct([c[1] for c in g]) >= MIN_ROWS
+                    and _distinct([c[0] for c in g]) >= MIN_COLS):
+                out.append((min(c[0] for c in g), min(c[1] for c in g),
+                            max(c[2] for c in g), max(c[3] for c in g)))
+        return sorted(out)
+    except Exception as e:                       # never fatal, as boxes.py
+        print(f"[sindri.tables] table detection failed: {type(e).__name__}",
+              file=sys.stderr, flush=True)
+        return []
+
+
+def in_table(box, regions: Sequence[Box]) -> bool:
+    """Is the box's CENTRE inside a table region?"""
+    cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+    return any(r[0] <= cx <= r[2] and r[1] <= cy <= r[3] for r in regions)
