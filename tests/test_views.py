@@ -275,3 +275,20 @@ def test_without_folding_an_island_with_no_anchors_stays_a_view():
     anchors = anchors_in(60, 60) + anchors_in(80, 100)
     assert len(detect_views(im, None, anchors, SCALE)[0]) == 1
     assert len(detect_views(im, None, anchors, SCALE, fold=False)[0]) == 2
+
+
+def test_islands_report_their_ink_and_label_and_match_ink_views():
+    """F1.3a decides part vs satellite by INK, so the labelling must keep each
+    island's ink-cell count and the label grid; the boxes stay ink_views'."""
+    from app.pipeline.views import _islands, ink_views
+    im = page()
+    d = ImageDraw.Draw(im)
+    rect(d, 40, 40, 140, 140)                  # big part
+    rect(d, 220, 40, 235, 50)                  # small island
+    islands, label, cell, reach = _islands(im, None, SCALE)
+    assert [i["box"] for i in islands] == ink_views(im, None, SCALE)
+    big, small = sorted(islands, key=lambda i: -i["ink"])
+    assert big["ink"] > 5 * small["ink"]
+    cy, cx = int(90 * MM // cell), int(40 * MM // cell)    # on the big outline
+    assert label[cy, cx] == big["label"]
+    assert reach >= 1

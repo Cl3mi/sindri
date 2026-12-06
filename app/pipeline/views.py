@@ -152,9 +152,12 @@ def _dilate(g, r: int):
     return (s[y1, x1] - s[y0, x1] - s[y1, x0] + s[y0, x0]) > 0
 
 
-def ink_views(image, title_box, scale: float, barriers: bool = True) -> List[list]:
-    """View boxes (page pixels) from ink islands; [] when none survive.
-    `barriers=False` is the F1 detection, kept for the F1.2 measurement."""
+def _islands(image, title_box, scale: float, barriers: bool = True):
+    """(islands, label, cell, reach). islands: [{"box", "ink", "label"}] in
+    flood order; label: the int grid of GROWN cells (0 = none) that F1.3a's
+    membership reads; cell: px per grid cell; reach: the dilation in cells.
+    Exactly ink_views' detection, with what F1.3a needs kept instead of
+    thrown away. ([], None, cell, reach) when the page is unusable."""
     import numpy as np
     px_per_mm = scale * 72.0 / 25.4
     cell = max(1, int(round(px_per_mm)))
@@ -166,16 +169,16 @@ def ink_views(image, title_box, scale: float, barriers: bool = True) -> List[lis
         x1, y1 = int((title_box[2] + p) // cell) + 1, int((title_box[3] + p) // cell) + 1
         g[y0:y1, x0:x1] = False
         cleared[y0:y1, x0:x1] = True
-    if g.mean() > MAX_INK_FRAC:
-        return []
     reach = max(1, int(round(GAP_MM * px_per_mm / cell)))
+    if g.mean() > MAX_INK_FRAC:
+        return [], None, cell, reach
     barrier = _barriers(g, cleared, reach) if barriers else np.zeros_like(g)
     g[barrier] = False
     grown = _dilate(g, reach)
     grown[barrier] = False      # labelling must not cross a grid line either
     H, W = g.shape
     label = np.zeros((H, W), dtype=np.int32)
-    views, k = [], 0
+    islands, k = [], 0
     min_cells = MIN_AREA_MM2 * (px_per_mm / cell) ** 2
     for sy, sx in zip(*np.nonzero(grown)):
         if label[sy, sx]:
@@ -197,9 +200,17 @@ def ink_views(image, title_box, scale: float, barriers: bool = True) -> List[lis
         bx0, by0, bx1, by1 = min(xs), min(ys), max(xs) + 1, max(ys) + 1
         if (bx1 - bx0) * (by1 - by0) < min_cells:
             continue
-        views.append([float(bx0 * cell), float(by0 * cell),
-                      float(min(bx1 * cell, image.width)), float(min(by1 * cell, image.height))])
-    return views
+        islands.append({"box": [float(bx0 * cell), float(by0 * cell),
+                                float(min(bx1 * cell, image.width)),
+                                float(min(by1 * cell, image.height))],
+                        "ink": len(ys), "label": k})
+    return islands, label, cell, reach
+
+
+def ink_views(image, title_box, scale: float, barriers: bool = True) -> List[list]:
+    """View boxes (page pixels) from ink islands; [] when none survive.
+    `barriers=False` is the F1 detection, kept for the F1.2 measurement."""
+    return [i["box"] for i in _islands(image, title_box, scale, barriers)[0]]
 
 
 def _inside(b, p) -> bool:
