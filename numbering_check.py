@@ -20,16 +20,24 @@ docs where it differs from `views` are listed by salted id
 exactly where v3's parts changed the views. F1.3a's registered counters
 (design section 3) are totalled too: `rows_reassigned` (ink part differs from
 the box rule on v3's views), `islands_satellite_to_part` / `..._part_to_satellite`
-and `membership_none`, plus the instrumentation counter `members_via_satellite`
-(rows whose island was a satellite, so their part came by box distance).
-Output is counts and closed words keyed by SALTED doc id, to
+and `membership_none`, plus the instrumentation counters `members_via_satellite`
+(rows whose island was a satellite, so their part came by box distance) and
+`parts_without_balloons` (v3 parts no anchor's membership points at). Their
+populations differ: `rows_reassigned` and `membership_none` cover confirmed
+rows outside the title box, on ink documents only; `members_via_satellite`
+and `parts_without_balloons` cover every anchor detect_views_v3 saw,
+suggestions included. `_measure` refreshes with `drop_boxed=True`, so the
+measured rows are not exactly what r6-d1 delivered (it shipped with that
+filter off); v2 and v3 are compared on the same rows, so the comparison is
+fair. Output is counts and closed words keyed by SALTED doc id, to
 feedback/out/numbering-check.json (git-ignored); the terminal gets totals and
 the changed salted ids only.
 
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
 every dump unchanged except `pos` on its stored rows (the positions v3 gave
-them in the measurement; see `_renumbered` for rows the boxed drop removed), so the operator can re-score it and compare against R: the identity
-check, proving `pos` is only a sort key. Exit 0 every dump measured, 1 a dump
+them in the measurement; see `_renumbered` for rows the boxed drop
+removed), so the operator can re-score it and compare against R: the
+identity check, proving `pos` is only a sort key. Exit 0 every dump measured, 1 a dump
 skipped or the class-check file is missing (reason is a fixed word), 2 refused.
 
 `--write-reversed-prefix P` writes the CONTROL for that identity check: the
@@ -135,12 +143,17 @@ def _measure(dump_path: Path, originals: Path):
                   1 for r in free
                   if r.view is not None and vo["views"]
                   and r.view != numbering._assign(numbering.point_of(r), vo["views"])),
-              "membership_none": sum(1 for r in free if r.view is None),
+              # Only on an ink document: a clusters/banded one has no ink
+              # membership to fall back from, so its None means nothing.
+              "membership_none": (sum(1 for r in free if r.view is None)
+                                  if vo["views_method"] == "ink" else 0),
               "islands_satellite_to_part": st.get("islands_satellite_to_part", 0),
               "islands_part_to_satellite": st.get("islands_part_to_satellite", 0),
               # Instrumentation: rows whose island was a satellite, so their
               # part came by box distance.
-              "members_via_satellite": st.get("members_via_satellite", 0)}
+              "members_via_satellite": st.get("members_via_satellite", 0),
+              # Instrumentation: v3 parts no anchor's membership points at.
+              "parts_without_balloons": st.get("parts_without_balloons", 0)}
     for name, o in orders.items():
         counts[name] = {"jump": jump_stats(o, diag), "rank": rank_stats(o)}
     # F1's keys stay readable: old = banded, new = the previous rule (v2).
@@ -187,7 +200,8 @@ def _reversed(dump):
 
 ORDERS = ("banded", "v2", "v3")
 COUNTERS = ("rows_reassigned", "membership_none", "islands_satellite_to_part",
-            "islands_part_to_satellite", "members_via_satellite")
+            "islands_part_to_satellite", "members_via_satellite",
+            "parts_without_balloons")
 
 
 class _Totals(dict):
@@ -243,7 +257,8 @@ class _Totals(dict):
                 f"s2p {self['islands_satellite_to_part']} "
                 f"p2s {self['islands_part_to_satellite']} "
                 f"none {self['membership_none']} "
-                f"viasat {self['members_via_satellite']}")
+                f"viasat {self['members_via_satellite']} "
+                f"empty {self['parts_without_balloons']}")
 
 
 def main(argv=None) -> int:
@@ -384,7 +399,7 @@ def _main(argv) -> int:
               + "/".join(str(counts[o]["rank"]["hard_steps"]) for o in ORDERS)
               + " " + "reassigned {rows_reassigned} s2p {islands_satellite_to_part} "
               "p2s {islands_part_to_satellite} none {membership_none} "
-              "viasat {members_via_satellite}".format(**counts))
+              "viasat {members_via_satellite} empty {parts_without_balloons}".format(**counts))
     result["feedback_totals"] = ftotals.done()
     print(f"feedback: {ftotals.line()}")
     for h in ftotals["view_count_changed"]:

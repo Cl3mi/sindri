@@ -326,7 +326,7 @@ def test_the_pooled_rank_mean_comes_from_the_raw_sum_not_rounded_means(corpus):
         c = {"n": steps + 1, "views": 1, "views_v2": 1, "views_method": "ink",
              "old": j, "new": j, "rows_reassigned": 2, "membership_none": 1,
              "islands_satellite_to_part": 1, "islands_part_to_satellite": 0,
-             "members_via_satellite": 3}
+             "members_via_satellite": 3, "parts_without_balloons": 1}
         c.update({o: {"jump": j, "rank": r} for o in ("banded", "v2", "v3")})
         return c
     t.add(doc(6, 3), "a")
@@ -336,7 +336,7 @@ def test_the_pooled_rank_mean_comes_from_the_raw_sum_not_rounded_means(corpus):
     # The F1.3a counters are summed across documents.
     assert (done["rows_reassigned"], done["membership_none"],
             done["islands_satellite_to_part"], done["islands_part_to_satellite"],
-            done["members_via_satellite"]) == (4, 2, 2, 0, 6)
+            done["members_via_satellite"], done["parts_without_balloons"]) == (4, 2, 2, 0, 6, 2)
 
 
 @pytest.fixture()
@@ -509,3 +509,40 @@ def test_export_share_numbering_flag_reaches_refresh_result(l_shape, monkeypatch
     assert export_share.main([*base, "--out", str(tmp / "v3")]) == 0
     assert export_share.main([*base, "--numbering", "v2", "--out", str(tmp / "v2")]) == 0
     assert seen == ["v3", "v2"]
+
+
+# --- F1.3a counters: populations and parts_without_balloons -------------------
+
+def test_membership_none_counts_ink_documents_only(corpus, monkeypatch):
+    """On a clusters/banded document there is no ink membership to fall back
+    from, so its rows' None must not inflate the counter."""
+    from app.pipeline import views as views_mod
+    tmp, runs, originals = corpus
+
+    def clusters(image, title_box, anchors, scale, stats=None):
+        views, method = views_mod.detect_views(None, title_box, anchors, scale)
+        return views, method, [None] * len(anchors)
+    monkeypatch.setattr(views_mod, "detect_views_v3", clusters)
+    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None and counts["views_method"] != "ink"
+    assert counts["membership_none"] == 0
+
+
+def test_parts_without_balloons_is_measured_totalled_and_printed(two_parts, monkeypatch, capsys):
+    from app.pipeline import views as views_mod
+    tmp, runs, originals = two_parts
+    real = views_mod.detect_views_v3
+
+    def spy(*a, stats=None, **k):
+        out = real(*a, stats=stats, **k)
+        if stats is not None:
+            stats["parts_without_balloons"] = 3
+        return out
+    monkeypatch.setattr(views_mod, "detect_views_v3", spy)
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    out = _out(tmp)
+    (doc,) = out["runs"]["r5-control"]["docs"].values()
+    assert doc["parts_without_balloons"] == 3
+    assert out["runs"]["r5-control"]["totals"]["parts_without_balloons"] == 3
+    line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("r5-control:"))
+    assert line.endswith("empty 3")
