@@ -149,6 +149,10 @@ class ExtractionResult(BaseModel):
     views: Optional[List[Tuple[float, float, float, float]]] = None
     views_method: Optional[str] = None
     title_box: Optional[Tuple[float, float, float, float]] = None
+    # F1.3b: per view (aligned with `views`), its ink outline in page pixels
+    # (views.view_outlines), or None for a view without one. None for the
+    # whole field = a record from before v4, which numbers as v2.
+    view_outlines: Optional[List[Optional[List[List[float]]]]] = None
     # Per-run detect-tile parse outcomes (tiles/ok/salvaged/failed/empty/unknown,
     # detect.detect_characteristics). None = not measured, as in every dump from
     # before D1 -- never a plausible-looking zero.

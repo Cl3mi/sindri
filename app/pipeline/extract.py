@@ -520,12 +520,17 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # numbering. Detection never raises; (None, None) keeps the banded order.
     from app.pipeline.numbering import point_of
     # v3 (ink parts, `Characteristic.view`) was measured and not kept, so no row
-    # stores a part: docs/plans/2026-12-07-f1.3a-parts-result.md.
-    from app.pipeline.views import detect_views
+    # stores a part (docs/plans/2026-12-07-f1.3a-parts-result.md); v4 keeps
+    # v2's views and adds each ink view's outline.
+    from app.pipeline.views import detect_views, view_outlines
     title_box = tuple(tb_region.outer_box) if tb_region is not None else None
     views, views_method = detect_views(
         image, title_box, [point_of(c) for c in [*results, *suggestions]], render.scale)
-    number_characteristics(results, views=views, title_box=title_box)
+    # F1.3b: each ink view's outline, so numbering (here and in the review
+    # UI) reads its balloons along it; clusters have no ink, hence none.
+    outlines = view_outlines(image, title_box, views, render.scale) \
+        if views_method == "ink" else None
+    number_characteristics(results, views=views, title_box=title_box, outlines=outlines)
     # render.dpi, not the requested dpi: the gap is specified in PDF points and
     # converted to pixels, so a clamped render must use the resolution it was
     # actually drawn at or every balloon drifts away from its callout.
@@ -555,4 +560,5 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
                             title_block=title_fields, marks=marks_obj,
                             render_scale=render.scale,
                             views=views, views_method=views_method,
-                            title_box=title_box, detect_stats=detect_stats)
+                            title_box=title_box, view_outlines=outlines,
+                            detect_stats=detect_stats)

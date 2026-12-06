@@ -153,13 +153,15 @@ def _is_clear(xy, r, boxes, placed, own_box):
     return True
 
 
-def number_characteristics(chars, band_tol: int = 60, views=None, title_box=None):
+def number_characteristics(chars, band_tol: int = 60, views=None, title_box=None,
+                           outlines=None):
     """Assign pos = 1..N in F1 numbering order (app/pipeline/numbering.py):
     per view, clockwise, outside-in, title block last; with no views the
-    banded order. Returns the ordered list (pos set in place). `band_tol` is
+    banded order. `outlines` (views.view_outlines, aligned with `views`) makes
+    a view with one read along its outline instead (v4). Returns the ordered list (pos set in place). `band_tol` is
     kept for callers but the band is numbering.BAND_PX, the value JS shares."""
     from app.pipeline.numbering import order
-    ordered = order(list(chars), views, title_box)
+    ordered = order(list(chars), views, title_box, outlines=outlines)
     for i, c in enumerate(ordered, start=1):
         c.pos = i
     return ordered

@@ -174,7 +174,7 @@ def test_refresh_result_reports_the_views_it_numbered_with(tmp_path):
     row2 = Characteristic(pos=2, target_region=(20 * scale, 20 * scale, 45 * scale, 34 * scale))
     vo = {}
     kept, _, _ = export_share.refresh_result([row, row2], pdf, scale, views_out=vo)
-    assert set(vo) == {"views", "views_method", "title_box"}
+    assert set(vo) == {"views", "views_method", "title_box", "view_outlines"}
     # The returned rows were numbered by the returned views (the same check
     # the review UI will make when it renumbers).
     from app.pipeline import numbering
@@ -279,10 +279,11 @@ def test_vertical_stack_of_boxed_numbers_is_still_plain():
     assert len(rects) >= 3
 
 
-def test_refresh_result_defaults_to_v2(tmp_path):
+def test_refresh_result_defaults_to_v4_with_v2_views_and_outlines(tmp_path):
     """v3 was measured and not kept (docs/plans/2026-12-07-f1.3a-parts-result.md),
-    so exports, campaign builds and share packs must number by v2: no stored
-    part on any row, and the views are detect_views' own."""
+    so exports, campaign builds and share packs number by v4 (F1.3b): no stored
+    part on any row, the views are detect_views' own, and the outlines ride
+    alongside them, aligned (None entries where a view has none)."""
     import export_share
     from app.pipeline.views import detect_views
     from app.pipeline.numbering import point_of
@@ -309,3 +310,91 @@ def test_refresh_result_defaults_to_v2(tmp_path):
         # input order: detection saw the rows before renumbering reordered them
         views, method = detect_views(im, box, [point_of(c) for c in (row, row2)], scale)
     assert vo["views"] == views and vo["views_method"] == method
+    if method == "ink":
+        assert len(vo["view_outlines"]) == len(views)
+
+
+def _outlined_page(tmp_path):
+    """Two outlined parts with a callout inside each: an ink page whose views
+    have a traceable outline, so v4 has something to order along."""
+    scale = 300 / 72.0
+    pdf = tmp_path / ("d." + "pdf")
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=250)
+    for x, y in [(60, 60), (240, 140)]:
+        page.draw_rect(fitz.Rect(x - 40, y - 40, x + 100, y + 40), width=2)
+        page.insert_text((x, y), "8.6", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+
+    def rows():
+        return [Characteristic(pos=i + 1, target_region=(
+            (x - 2) * scale, (y - 12) * scale, (x + 25) * scale, (y + 3) * scale))
+            for i, (x, y) in enumerate([(60, 60), (240, 140)])]
+    return pdf, scale, rows
+
+
+def test_refresh_result_v4_numbers_along_the_stored_outlines(tmp_path):
+    import export_share
+    from app.pipeline import numbering
+    pdf, scale, rows = _outlined_page(tmp_path)
+    vo = {}
+    kept, _, _ = export_share.refresh_result(rows(), pdf, scale, views_out=vo)
+    assert all(c.view is None for c in kept)
+    assert vo["views_method"] == "ink"
+    assert len(vo["view_outlines"]) == len(vo["views"])
+    assert any(o is not None for o in vo["view_outlines"])
+    assert [c.id for c in sorted(kept, key=lambda c: c.pos)] == [
+        c.id for c in numbering.order(kept, vo["views"], vo["title_box"],
+                                      outlines=vo["view_outlines"])]
+
+
+def test_refresh_result_v2_is_the_control_without_outlines(tmp_path):
+    import export_share
+    from app.pipeline import numbering
+    pdf, scale, rows = _outlined_page(tmp_path)
+    vo = {}
+    kept, _, _ = export_share.refresh_result(rows(), pdf, scale, views_out=vo, rule="v2")
+    assert vo["view_outlines"] is None
+    assert [c.id for c in sorted(kept, key=lambda c: c.pos)] == [
+        c.id for c in numbering.order(kept, vo["views"], vo["title_box"])]
+
+
+def test_refresh_result_refuses_an_unknown_rule(tmp_path):
+    import export_share
+    import pytest
+    pdf, scale, rows = _outlined_page(tmp_path)
+    with pytest.raises(ValueError):
+        export_share.refresh_result(rows(), pdf, scale, rule="v5")
+
+
+def test_extraction_result_without_outlines_says_none():
+    from app.models import ExtractionResult
+    assert ExtractionResult(characteristics=[]).view_outlines is None
+
+
+def test_export_run_never_overwrites_a_pair_with_the_same_doc_id(tmp_path, monkeypatch):
+    """The same drawing can be both a feedback part and a dev pick, from two
+    run dirs; one pair used to overwrite the other (F1.3a's renders). The
+    second gets the run dir's name appended."""
+    import export_share
+    seen = []
+
+    def fake_export_one(dump_path, pdf_path, out_dir, keep_boxed=False, rule="v4",
+                        stem=None):
+        seen.append(stem)
+        (out_dir / f"{stem}.xl").write_text("x")
+        return None, None, 1
+    monkeypatch.setattr(export_share, "export_one", fake_export_one)
+    pdfs, out = tmp_path / "drawings", tmp_path / "out"
+    pdfs.mkdir()
+    out.mkdir()
+    (pdfs / ("abc." + "pdf")).write_text("x")
+    used = set()
+    for run in ("run-a", "run-b"):
+        rd = tmp_path / run
+        rd.mkdir()
+        (rd / f"abc{export_share._PRED}").write_text("x")
+        assert export_share.export_run(rd, pdfs, out, ids=["abc"], used=used) == 0
+    assert seen == ["abc", "abc_run-b"]
+    assert sorted(p.name for p in out.glob("*.xl")) == ["abc.xl", "abc_run-b.xl"]
