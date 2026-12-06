@@ -26,8 +26,9 @@ A row `c` is dropped when another row `o` satisfies all of:
 * same `kind` and the same non-empty `nominal`. For `gdt` rows, whose nominal is "0"
   by parser construction, the full read must agree (`_same_read`), so two different
   frames never collide;
-* `o` ranks above `c`: higher confidence, then the larger box, then the lower `pos`.
-  This is a total order, so exactly one of a pair survives;
+* `o` ranks above `c`: higher confidence, then the larger box, then the box further up
+  and to the left (smaller `y0`, then `x0`). Rows identical on all of these keep both,
+  the drop rules' existing tie convention (Amendment 1);
 * `o` is itself the top-ranked row among the overlapping same-value rows around it
   (local maximum). A chain of three never drops all of them.
 
@@ -77,3 +78,11 @@ A split where the rule never fires passes vacuously on 1–3 and 5. It is report
 * If it fires 0 times on train, the duplicate artefact is gone since D1 (larger detect
   token budget, salvage) or `contained_duplicate` already covers it, and U is closed
   without a rule.
+
+## Amendment 1 (2026-12-06, before any code or measurement)
+
+The tie-break first read "then the lower `pos`". `pos` is assigned AFTER the drop rules
+run in the pipeline, and `tests/test_policy_rules.py::test_drop_rules_do_not_depend_on_pos`
+pins that no rule may read it: the pipeline's call and a reloaded dump would disagree,
+and the offline price would stop being exact. The tie now breaks on the box position;
+a complete tie keeps both rows.
