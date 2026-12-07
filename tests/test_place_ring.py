@@ -105,6 +105,30 @@ def test_a_ring_spot_never_sits_inside_a_neighbouring_view():
     assert not any(_inside_poly(r.balloon_xy, b) for r in rows)
 
 
+def test_a_view_whose_ring_fails_leaves_the_other_views_ring(monkeypatch):
+    """Never fatal PER VIEW (design §2.6): one view's failure places that
+    view's balloons by today's rule; the other view keeps its ring."""
+    import app.pipeline.ring as ring
+    a = [[200, 200], [700, 200], [700, 700], [200, 700]]
+    b = [[1200, 1200], [1700, 1200], [1700, 1700], [1200, 1700]]
+    real = ring.ring_targets
+
+    def flaky(points, poly, *args, **kw):
+        if poly[0][0] == 1200:
+            raise RuntimeError("view 1 breaks")
+        return real(points, poly, *args, **kw)
+
+    monkeypatch.setattr(ring, "ring_targets", flaky)
+    rows, stats = [_c(1, 450, 230), _c(2, 670, 450), _c(3, 1450, 1230), _c(4, 1670, 1450)], {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=[[200, 200, 700, 700], [1200, 1200, 1700, 1700]],
+                   outlines=[a, b], stats=stats)
+    by = {r.pos: r.balloon_xy for r in rows}
+    assert by[1][1] < 200 and by[2][0] > 700        # view 0: on its ring
+    assert stats["ring_bubbles"] == 2 and stats["ring_fallback"] == 0
+    assert all(r.balloon_xy is not None for r in rows)
+
+
 def test_a_broken_ring_pass_never_fails_placement(monkeypatch):
     import app.pipeline.ring as ring
     monkeypatch.setattr(ring, "ring_targets", lambda *a, **k: 1 / 0)

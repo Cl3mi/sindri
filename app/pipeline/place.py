@@ -222,6 +222,8 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
                                     reach=reach_pt * dpi / 72.0,
                                     boxes=boxes, margin=margin, stats=stats)
         except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+            # _ring_pass catches each view's failure itself; this is for the
+            # view assignment before it, which leaves no view a ring.
             ring_spots = {}
             if stats is not None:
                 stats.update(ring_bubbles=0, ring_fallback=0)
@@ -262,7 +264,6 @@ def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, clearance_px
     `reach` of the outline, else that balloon is left to today's search and
     counted. Views are assigned exactly as numbering assigns them."""
     from app.pipeline import numbering
-    from app.pipeline.ring import ring_targets
     groups = {}
     for c in chars:
         if not c.target_region:
@@ -281,38 +282,63 @@ def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, clearance_px
         poly = outlines[v] if isinstance(outlines, (list, tuple)) and v < len(outlines) else None
         if not numbering._outline_ok(poly):
             continue
-        pts = [numbering.point_of(c) for c in members]
-        bands, _, _ = numbering._outline_bands(list(range(len(members))), pts, poly)
-        outer = sorted((members[i] for i in bands[0]), key=lambda c: c.pos)
-        # d = 2r + clearance (design §2.2), r the padded radius. Exactly 2r
-        # would put a pooled block's neighbours one `_is_clear` diameter
-        # apart, where its strict `<` rejects about every second one by a few
-        # ulps and the nudge turns a bunched run into a zigzag.
-        targets = ring_targets([numbering.point_of(c) for c in outer], poly,
-                               offset=pad + gap_px, d=2 * pad + clearance_px)
-        for c, (spot, n, base) in zip(outer, targets):
-            hit, k = None, 0
-            while True:
-                x, y = spot[0] + n[0] * k * pad / 2, spot[1] + n[1] * k * pad / 2
-                if math.hypot(x - base[0], y - base[1]) > reach:
-                    break
-                # Back inside its OWN outline means the walk crossed the part
-                # (a slot narrower than pad + gap): farther out is only deeper
-                # into the part or past it, so the balloon falls back.
-                if numbering._inside_poly((x, y), poly):
-                    break
-                if any(numbering._inside_poly((x, y), q) for q in usable):
-                    k += 1
-                    continue
-                circle = (x - pad, y - pad, x + pad, y + pad)
-                if ink.inside_page(circle, margin) and ink.ink_in(circle) == 0 \
-                        and _is_clear((x, y), pad, boxes, placed, c.target_region):
-                    hit = (x, y)
-                    break
-                k += 1
+        # Never fatal PER VIEW (design §2.6): a view whose ring fails leaves
+        # its balloons to today's placement, and nothing of it is committed
+        # (spots, placed or stats), so the other views keep their ring and the
+        # counts still say what was placed.
+        try:
+            found = _ring_view(members, poly, usable, ink, pad, gap_px,
+                               clearance_px, reach, boxes, margin, placed)
+        except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+            continue
+        for c, hit in found:
             if hit is not None:
                 spots[id(c)] = hit
                 placed.append(hit)
             if stats is not None:
                 stats["ring_bubbles" if hit is not None else "ring_fallback"] += 1
     return spots
+
+
+def _ring_view(members, poly, usable, ink, pad, gap_px, clearance_px, reach,
+               boxes, margin, placed):
+    """[(c, spot or None)] for one view's outer band, in number order. Reads
+    `placed` (earlier views' ring bubbles) and never mutates it, so a raise
+    half-way leaves the caller's state untouched."""
+    from app.pipeline import numbering
+    from app.pipeline.ring import ring_targets
+    placed = list(placed)
+    found = []
+    pts = [numbering.point_of(c) for c in members]
+    bands, _, _ = numbering._outline_bands(list(range(len(members))), pts, poly)
+    outer = sorted((members[i] for i in bands[0]), key=lambda c: c.pos)
+    # d = 2r + clearance (design §2.2), r the padded radius. Exactly 2r
+    # would put a pooled block's neighbours one `_is_clear` diameter
+    # apart, where its strict `<` rejects about every second one by a few
+    # ulps and the nudge turns a bunched run into a zigzag.
+    targets = ring_targets([numbering.point_of(c) for c in outer], poly,
+                           offset=pad + gap_px, d=2 * pad + clearance_px)
+    for c, (spot, n, base) in zip(outer, targets):
+        hit, k = None, 0
+        while True:
+            x, y = spot[0] + n[0] * k * pad / 2, spot[1] + n[1] * k * pad / 2
+            if math.hypot(x - base[0], y - base[1]) > reach:
+                break
+            # Back inside its OWN outline means the walk crossed the part
+            # (a slot narrower than pad + gap): farther out is only deeper
+            # into the part or past it, so the balloon falls back.
+            if numbering._inside_poly((x, y), poly):
+                break
+            if any(numbering._inside_poly((x, y), q) for q in usable):
+                k += 1
+                continue
+            circle = (x - pad, y - pad, x + pad, y + pad)
+            if ink.inside_page(circle, margin) and ink.ink_in(circle) == 0 \
+                    and _is_clear((x, y), pad, boxes, placed, c.target_region):
+                hit = (x, y)
+                break
+            k += 1
+        if hit is not None:
+            placed.append(hit)
+        found.append((c, hit))
+    return found
