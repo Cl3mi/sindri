@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from app.models import Characteristic
 from app.pipeline.place import InkMap, place_balloons
@@ -55,6 +56,21 @@ def test_a_blocked_ring_falls_back_and_is_counted():
     place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ], stats=stats)
     assert stats["ring_bubbles"] == 0 and stats["ring_fallback"] == 4
     assert all(r.balloon_xy is not None for r in rows)
+
+
+def test_a_bunched_run_sits_in_one_straight_row():
+    """d = 2r + clearance (design §2.2): spaced exactly one `_is_clear`
+    diameter apart, neighbours in a pooled block would collide by a few ulps
+    under its strict `<`, and every second one would be nudged out -- a zigzag
+    row. With the clearance in d they all keep the ring's offset."""
+    rows = [_c(i + 1, 950 + 20 * i, 530) for i in range(6)]
+    stats = {}
+    place_balloons(rows, dpi=DPI, short_side_pt=595,
+                   ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=VIEWS, outlines=[SQ], stats=stats)
+    ys = [r.balloon_xy[1] for r in rows]
+    assert ys == [pytest.approx(ys[0])] * 6
+    assert stats["ring_bubbles"] == 6
 
 
 def test_a_broken_ring_pass_never_fails_placement(monkeypatch):

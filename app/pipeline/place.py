@@ -218,6 +218,7 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
         try:
             ring_spots = _ring_pass(chars, views, title_box, outlines, ink, pad,
                                     gap_px=RING_GAP_PT * dpi / 72.0,
+                                    clearance_px=clearance_pt * dpi / 72.0,
                                     reach=reach_pt * dpi / 72.0,
                                     boxes=boxes, margin=margin, stats=stats)
         except Exception:  # noqa: BLE001 -- placement must never fail a drawing
@@ -253,8 +254,8 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     return chars
 
 
-def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, reach, boxes,
-               margin, stats):
+def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, clearance_px,
+               reach, boxes, margin, stats):
     """{id(c): spot} for the outer-band balloons of every outlined view (F3
     design §2): their callouts' outline positions, spread in number order,
     pushed outward; a blocked spot is nudged outward by pad/2 steps within
@@ -278,8 +279,12 @@ def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, reach, boxes
         pts = [numbering.point_of(c) for c in members]
         bands, _, _ = numbering._outline_bands(list(range(len(members))), pts, poly)
         outer = sorted((members[i] for i in bands[0]), key=lambda c: c.pos)
+        # d = 2r + clearance (design §2.2), r the padded radius. Exactly 2r
+        # would put a pooled block's neighbours one `_is_clear` diameter
+        # apart, where its strict `<` rejects about every second one by a few
+        # ulps and the nudge turns a bunched run into a zigzag.
         targets = ring_targets([numbering.point_of(c) for c in outer], poly,
-                               offset=pad + gap_px, d=2 * pad)
+                               offset=pad + gap_px, d=2 * pad + clearance_px)
         for c, (spot, n, base) in zip(outer, targets):
             hit, k = None, 0
             while True:
