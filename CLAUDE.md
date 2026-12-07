@@ -213,6 +213,16 @@ dev 5 → 0, feedback 3 → 0, but registered terms failed on test: hard_steps 1
 test closes 0 → 1. `refresh_result` defaults to `rule="v4"`. The review UI numbers CONFIRMED rows only
 (suggestions follow, pos 0), matching extract/export. Python↔JS parity covers outlines (the fuzzer
 sends rect/L/U and malformed ones). Watch `69872454` (worse on test and feedback).
+**F3 RING PLACEMENT SHIPPED BY OPERATOR OVERRIDE (2026-12-07, `docs/plans/2026-12-07-f3-ring-placement-result.md`).**
+`ring-v1` (`app/pipeline/ring.py`, the ring pass in `place.place_balloons`): outer-band bubbles sit just
+outside each part's stored outline, spread in number order (isotonic spacing, 2r + clearance), nudged
+outward if blocked, else nearest and counted; inner/title/unoutlined/tray balloons keep nearest. Bubble
+hard_steps fell (dev 159 → 152, test 122 → 111) but registered term 1 FAILED: leader crossings dev
+5 → 13, test 29 → 47, feedback 1 → 8; fallbacks 19% / 33%; leaders over ink +45%. The ring sits outside
+the DILATED envelope, which already holds the part's dimensions. `refresh_result` defaults to
+`placement="ring"`, `export_share.py --placement nearest` restores the old one, and `PLACEMENT` is recorded
+in RunConfig.extra, the review header and campaign.json (so new dumps differ in config from older ones).
+`numbering_check` places twice and reports crossings, bubbles/leaders on ink, leader mm and bubble rank.
 
 **D1 SHIPPED, PLAIN-RECT FILTER OFF (2026-12-02, r6 MEASURED, `docs/plans/2026-12-01-d1-result.md`).**
 The registered shipping gate FAILED on dev (missed 106 → 115) and the attribution says why:
