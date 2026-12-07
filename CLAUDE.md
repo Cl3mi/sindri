@@ -204,6 +204,15 @@ ink DEMOTING small detail views that hold balloons. The code stays as dormant to
 `refresh_result(rule="v2"|"v3")` (default v2), `export_share.py --numbering`, `numbering_check`
 banded/v2/v3. A moved anchor forgets its `view`. Identity AND pos-reversal re-score at Δ 0.0, so
 `pos` never reaches scoring on dev/test and F1's identity term cannot fail there.
+**F1.3b SHIPPED BY OPERATOR OVERRIDE (2026-12-07, `docs/plans/2026-12-07-f1.3b-outline-spiral-result.md`).**
+Rule `views-spiral-v4`: each ink view's island outline (dilated envelope, ≤ 64 vertices) is stored
+as `ExtractionResult.view_outlines` (aligned with `views`; None = v2 hull layers, every pre-v4
+record). Balloons are peeled into depth bands from it, each band read clockwise along the outline,
+each later band starting where the previous ended, so a part ends inside. `closes_on_start` fell
+dev 5 → 0, feedback 3 → 0, but registered terms failed on test: hard_steps 103 → 109 (dev 153 → 141),
+test closes 0 → 1. `refresh_result` defaults to `rule="v4"`. The review UI numbers CONFIRMED rows only
+(suggestions follow, pos 0), matching extract/export. Python↔JS parity covers outlines (the fuzzer
+sends rect/L/U and malformed ones). Watch `69872454` (worse on test and feedback).
 
 **D1 SHIPPED, PLAIN-RECT FILTER OFF (2026-12-02, r6 MEASURED, `docs/plans/2026-12-01-d1-result.md`).**
 The registered shipping gate FAILED on dev (missed 106 → 115) and the attribution says why:
