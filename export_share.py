@@ -113,12 +113,14 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     to None so a stale part can never leak in. "v3" (ink parts, F1.3a) was
     measured and NOT kept (docs/plans/2026-12-07-f1.3a-parts-result.md); it
     stays only for a visual comparison (`--numbering v3`), and nothing in the
-    product passes it.
+    product passes it. "banded" uses no views at all: the order every export
+    made before F1 carried, which is what the client crossed balloons on in
+    feedback round 1, so feedback_class_check can match their numbers.
 
     `drop_boxed` None follows the pipeline's own switch
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
     dropped what the run kept would hand the client fewer balloons than the run."""
-    if rule not in ("v2", "v3", "v4"):
+    if rule not in ("banded", "v2", "v3", "v4"):
         raise ValueError(f"unknown numbering rule {rule!r}")
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
@@ -155,7 +157,10 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             # anchor must not shape the clusters the survivors are numbered by.
             rows_for_views = [*kept, *kept_s]
             outlines = None
-            if rule in ("v2", "v4"):
+            if rule == "banded":
+                views = views_method = None
+                members = [None] * len(rows_for_views)
+            elif rule in ("v2", "v4"):
                 views, views_method = detect_views(
                     im, title_box, [point_of(c) for c in rows_for_views], scale)
                 members = [None] * len(rows_for_views)
