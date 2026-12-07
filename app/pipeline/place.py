@@ -271,6 +271,11 @@ def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, clearance_px
         if title_box and numbering._contains(title_box, p):
             continue
         groups.setdefault(numbering._assign(p, views), []).append(c)
+    # Every usable outline, so no ring spot lands inside a part: inside a
+    # neighbouring view's outline it would sit in that view's blank dilation
+    # margin, beside the wrong part.
+    usable = [q for q in outlines if numbering._outline_ok(q)] \
+        if isinstance(outlines, (list, tuple)) else []
     spots, placed = {}, []
     for v, members in groups.items():
         poly = outlines[v] if isinstance(outlines, (list, tuple)) and v < len(outlines) else None
@@ -291,6 +296,14 @@ def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, clearance_px
                 x, y = spot[0] + n[0] * k * pad / 2, spot[1] + n[1] * k * pad / 2
                 if math.hypot(x - base[0], y - base[1]) > reach:
                     break
+                # Back inside its OWN outline means the walk crossed the part
+                # (a slot narrower than pad + gap): farther out is only deeper
+                # into the part or past it, so the balloon falls back.
+                if numbering._inside_poly((x, y), poly):
+                    break
+                if any(numbering._inside_poly((x, y), q) for q in usable):
+                    k += 1
+                    continue
                 circle = (x - pad, y - pad, x + pad, y + pad)
                 if ink.inside_page(circle, margin) and ink.ink_in(circle) == 0 \
                         and _is_clear((x, y), pad, boxes, placed, c.target_region):

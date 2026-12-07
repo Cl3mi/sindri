@@ -73,6 +73,38 @@ def test_a_bunched_run_sits_in_one_straight_row():
     assert stats["ring_bubbles"] == 6
 
 
+# A U whose notch (x 970..1030, from the top edge down to y 1000) is 60 px
+# wide: narrower than pad + gap (44 + 29 px at 300 dpi on A4), so a ring spot
+# pushed off the notch wall crosses the notch into the part's other arm.
+U = [[500, 500], [970, 500], [970, 1000], [1030, 1000], [1030, 500],
+     [1500, 500], [1500, 1500], [500, 1500]]
+
+
+def test_a_ring_spot_never_crosses_a_narrow_slot_into_its_own_part():
+    from app.pipeline.numbering import _inside_poly
+    rows, stats = [_c(1, 955, 750)], {}
+    place_balloons(rows, dpi=DPI, short_side_pt=595,
+                   ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=VIEWS, outlines=[U], stats=stats)
+    if stats["ring_bubbles"]:
+        assert not _inside_poly(rows[0].balloon_xy, U)
+    else:
+        assert stats["ring_fallback"] == 1
+
+
+def test_a_ring_spot_never_sits_inside_a_neighbouring_view():
+    from app.pipeline.numbering import _inside_poly
+    a = [[500, 500], [1000, 500], [1000, 1000], [500, 1000]]
+    b = [[1050, 500], [1550, 500], [1550, 1000], [1050, 1000]]
+    rows, stats = [_c(1, 750, 530), _c(2, 980, 750), _c(3, 750, 970)], {}
+    place_balloons(rows, dpi=DPI, short_side_pt=595,
+                   ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=[[500, 500, 1000, 1000], [1050, 500, 1550, 1000]],
+                   outlines=[a, b], stats=stats)
+    assert stats["ring_bubbles"] >= 2              # the free edges keep their ring
+    assert not any(_inside_poly(r.balloon_xy, b) for r in rows)
+
+
 def test_a_broken_ring_pass_never_fails_placement(monkeypatch):
     import app.pipeline.ring as ring
     monkeypatch.setattr(ring, "ring_targets", lambda *a, **k: 1 / 0)
