@@ -8,6 +8,7 @@ import math
 from typing import Optional
 
 from app.pipeline.balloon_style import style_for_page
+from app.pipeline.ring import RING_GAP_PT
 
 # Where to try putting a marker, in units of `gap`, best first. Up-and-left is
 # the historical position and stays first, so an uncrowded drawing is placed
@@ -170,7 +171,8 @@ def number_characteristics(chars, band_tol: int = 60, views=None, title_box=None
 def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
                    margin: int = 10, offset: int = None, ink: "InkMap" = None,
                    reach_pt: float = 120.0, clearance_pt: float = 3.0,
-                   short_side_pt: Optional[float] = None):
+                   short_side_pt: Optional[float] = None, views=None, title_box=None,
+                   outlines=None, placement: str = "ring", stats: Optional[dict] = None):
     """Set balloon_xy for each characteristic: a marker offset up-and-left from
     the callout's top-left corner, clamped so it stays on the page. The leader
     line to the callout is drawn later from balloon_xy to target_region.
@@ -191,7 +193,16 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
 
     `short_side_pt` is the page's short side in PDF points, which sizes the
     marker (balloon_style scales it with the sheet); None = unknown = the
-    reference style."""
+    reference style.
+
+    Ring pass (F3, docs/plans/2026-12-07-f3-ring-placement-design.md §2): given
+    `views` and `outlines` (aligned, as numbering uses them) and `placement`
+    "ring", the outer-band balloons of each outlined view are placed first on a
+    ring just outside the outline, in number order (`_ring_pass`); every row the
+    ring did not place then goes through the loop below as always. `stats`, if
+    given, receives `ring_bubbles`, `ring_fallback` and `radius_px`. With
+    `placement="nearest"`, or no views or outlines, placement is exactly what it
+    was before F3."""
     gap = offset if offset is not None else int(round(gap_pt * dpi / 72.0))
     # The marker is drawn with balloon_style's radius for this page, so its
     # footprint in image space scales with the render dpi exactly as the gap
@@ -199,7 +210,25 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     r = style_for_page(short_side_pt).radius_pt * dpi / 72.0
     boxes = [c.target_region for c in chars if c.target_region]
     placed = []
+    pad = r + clearance_pt * dpi / 72.0
+    ring_spots = {}
+    if stats is not None:
+        stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r)
+    if placement == "ring" and ink is not None and views and outlines:
+        try:
+            ring_spots = _ring_pass(chars, views, title_box, outlines, ink, pad,
+                                    gap_px=RING_GAP_PT * dpi / 72.0,
+                                    reach=reach_pt * dpi / 72.0,
+                                    boxes=boxes, margin=margin, stats=stats)
+        except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+            ring_spots = {}
+            if stats is not None:
+                stats.update(ring_bubbles=0, ring_fallback=0)
+    placed.extend(ring_spots.values())
     for c in chars:
+        if id(c) in ring_spots:
+            c.balloon_xy = ring_spots[id(c)]
+            continue
         if ink is not None:
             spot = _find_whitespace(
                 c.target_region, ink, r + clearance_pt * dpi / 72.0, boxes, placed,
@@ -222,3 +251,50 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
         c.balloon_xy = (bx, by)
         placed.append((bx, by))
     return chars
+
+
+def _ring_pass(chars, views, title_box, outlines, ink, pad, gap_px, reach, boxes,
+               margin, stats):
+    """{id(c): spot} for the outer-band balloons of every outlined view (F3
+    design §2): their callouts' outline positions, spread in number order,
+    pushed outward; a blocked spot is nudged outward by pad/2 steps within
+    `reach` of the outline, else that balloon is left to today's search and
+    counted. Views are assigned exactly as numbering assigns them."""
+    from app.pipeline import numbering
+    from app.pipeline.ring import ring_targets
+    groups = {}
+    for c in chars:
+        if not c.target_region:
+            continue
+        p = numbering.point_of(c)
+        if title_box and numbering._contains(title_box, p):
+            continue
+        groups.setdefault(numbering._assign(p, views), []).append(c)
+    spots, placed = {}, []
+    for v, members in groups.items():
+        poly = outlines[v] if isinstance(outlines, (list, tuple)) and v < len(outlines) else None
+        if not numbering._outline_ok(poly):
+            continue
+        pts = [numbering.point_of(c) for c in members]
+        bands, _, _ = numbering._outline_bands(list(range(len(members))), pts, poly)
+        outer = sorted((members[i] for i in bands[0]), key=lambda c: c.pos)
+        targets = ring_targets([numbering.point_of(c) for c in outer], poly,
+                               offset=pad + gap_px, d=2 * pad)
+        for c, (spot, n, base) in zip(outer, targets):
+            hit, k = None, 0
+            while True:
+                x, y = spot[0] + n[0] * k * pad / 2, spot[1] + n[1] * k * pad / 2
+                if math.hypot(x - base[0], y - base[1]) > reach:
+                    break
+                circle = (x - pad, y - pad, x + pad, y + pad)
+                if ink.inside_page(circle, margin) and ink.ink_in(circle) == 0 \
+                        and _is_clear((x, y), pad, boxes, placed, c.target_region):
+                    hit = (x, y)
+                    break
+                k += 1
+            if hit is not None:
+                spots[id(c)] = hit
+                placed.append(hit)
+            if stats is not None:
+                stats["ring_bubbles" if hit is not None else "ring_fallback"] += 1
+    return spots
