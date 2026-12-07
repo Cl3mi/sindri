@@ -10,11 +10,16 @@ makes → fold the findings into the application → regular use with the same c
 running continuously to detect drift between what the application does and what the client wants.
 
 ## Now
-- Brainstorm how the feedback becomes product changes: value-column conventions, never-balloon list, clockwise numbering, balloon style (handoff §7)
+- Operator: export and send the round-2 share pack (the 4 feedback drawings, v4 numbering + ring placement)
+- Operator: send the client question sheet (`feedback/client-questions-2026-12.md`); their ballooning rules become B1-style rules
+- Operator: push `main` (≈310 local commits)
 - Operator: re-ingest gold with `--originals` (H2; the grader refuses pre-H2 gold)
 - Operator: inspect the test-run campaign `pilot-1` locally (`campaign_ops.sh local-up`) and report UI issues
 
 ## Next
+- Client feedback round 3 on the round-2 drawings → registered improvements
+- Native test predict run of the shipped D1 config (test still compares against a DERIVED reapply)
+- Turn the client's stated ballooning rules into rules, priced with `score --class-check`
 - Fix UI issues from the pilot inspection (each test-first, in its own worktree)
 - Check that the change export answers the trend questions (per field, per kind, reasons, balloon/anchor moves in mm, adds/removes); extend it where it doesn't
 - Client test run on the VPS: pre-processed drawings + Excel, client reviews and approves, then pull (`docs/deploy/vps.md`)
@@ -33,3 +38,7 @@ running continuously to detect drift between what the application does and what 
 - Show table rows in detection order until the first edit
 - Cut detection cost (fewer/cheaper tiles, lower `max_new_tokens`)
 - Multi-sheet and oversized drawings (out of scope today: 24 of 99 corpus drawings)
+- B3b table drop (passes, parked: needs table regions stored in `ExtractionResult`)
+- Pre-stage-2 dedupe: `tight_cluster` trays both members of a close pair (needs its own registration)
+- Bubble ring between a part's ink and its dimension chains (outline from undilated ink; F3 follow-up)
+- Within-part order for parts whose outline bulges round far-out dimension chains (watch `69872454`; F1.3b follow-up)

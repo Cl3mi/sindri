@@ -98,10 +98,15 @@ The export folder and the manifest stay out of git and out of the repo.
 
 ## 2. Where things stand
 
-**NEWEST (2026-12-07): READ `docs/plans/2026-12-07-session-handoff.md` FIRST.** It
-covers what this development path is (client feedback round 2), its long-term goal,
-and what to do next: implement F1.3a (`2026-12-07-f1.3a-parts-{design,plan}.md`,
-branch `feature/f13a-parts`) with subagent-driven development, then F1.3b and F3.
+**NEWEST (2026-12-07): READ `docs/plans/2026-12-07-round2-close-handoff.md` FIRST.**
+Round 2's numbering and placement work is done:
+* F1.3a was not kept;
+* F1.3b (`views-spiral-v4`) and F3 (`ring-v1`) shipped by operator override (ADR 0013, 0014);
+* `feedback_class_check` is fixed.
+
+What is open (share pack, client questions, push, owed runs) is in that handoff and in
+`ROADMAP.md`. The earlier `2026-12-07-session-handoff.md` explains the round-2 path and
+its long-term goal.
 
 **(2026-11-26) the client's first feedback round is in, and a reader
 for it is merged** (`app/feedback/`, operator CLI `read_feedback.py`). Open
@@ -201,8 +206,7 @@ the anchor, stored as `Characteristic.view`) failed term 1: hard_steps dev 153 �
 103 → 108, feedback 1 of 4 lower. Fault (b), the L-box, is rare (6 rows per split); the damage is
 ink DEMOTING small detail views that hold balloons. The code stays as dormant tooling:
 `detect_views_v3`, `order_indices(membership=)` (v2 when unused; the parity fuzzer covers it),
-`refresh_result(rule="v2"|"v3")` (default v2), `export_share.py --numbering`, `numbering_check`
-banded/v2/v3. A moved anchor forgets its `view`. Identity AND pos-reversal re-score at Δ 0.0, so
+`refresh_result(rule=...)` (default now v4, below), `export_share.py --numbering`. A moved anchor forgets its `view`. Identity AND pos-reversal re-score at Δ 0.0, so
 `pos` never reaches scoring on dev/test and F1's identity term cannot fail there.
 **F1.3b SHIPPED BY OPERATOR OVERRIDE (2026-12-07, `docs/plans/2026-12-07-f1.3b-outline-spiral-result.md`).**
 Rule `views-spiral-v4`: each ink view's island outline (dilated envelope, ≤ 64 vertices) is stored
@@ -1486,13 +1490,17 @@ GPU days.
 ## 6. Verify before claiming anything works
 
 ```bash
-python -m pytest -q                          # 2996 collected: 2990 passed, 5 skipped, 1 env (2026-11-21)
+python -m pytest -q                          # 4018 passed, 2 skipped (2026-12-07; flags below)
 bash ~/.claude/hooks/test-sindri-guard.sh    # guard: 51 passed, 0 failed
 python3 -m app.eval.experiment               # arm decision table
 ```
 
-Behind an HTTP proxy, set `NO_PROXY=127.0.0.1,localhost` or the 36 local-server tests
-(`review-serve`, `campaign-deck`) fail as 502. `tests/test_campaign_ops_smoke.py` runs
+Behind an HTTP proxy, set `NO_PROXY=127.0.0.1,localhost` AND `no_proxy=127.0.0.1,localhost`
+(the shell sets the lowercase one EMPTY and Python prefers it), or the 36 local-server tests
+(`review-serve`, `campaign-deck`) fail as 502. The run used for the 4018:
+`env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost .venv/bin/python -m pytest -q
+-p no:cacheprovider --ignore=tests/browser --ignore=tests/test_vlm_verify_region.py --deselect
+tests/test_campaign_ops_smoke.py::test_local_up_serves_the_campaign_and_local_pull_packs_the_review`. `tests/test_campaign_ops_smoke.py` runs
 `campaign_ops.sh`, which uses the system `python3`, so that interpreter needs PyMuPDF.
 `tests/test_vlm_verify_region.py` needs `torch` to collect.
 

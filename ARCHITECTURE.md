@@ -73,15 +73,22 @@ Entry point: `extract.extract()` (`app/pipeline/extract.py`).
 - `review.py` + `policy_rules.py` assign review flags and apply **drop rules**. Flags
   precede drops; drops run in *stages*. Stage-2 drops go to `ExtractionResult.suggestions`
   (the "suggestion tray"), not `characteristics`, so a dropped value is never lost.
-- `place.py` numbers rows in reading order and places balloons; `ballooned_pdf.py`
-  draws them.
+- Numbering and placement (ADR 0013, 0014):
+  * `views.py` finds the views (ink islands; callout clusters as the fallback) and traces
+    each ink view's outline (`view_outlines`);
+  * `numbering.py` orders balloons per view (rule `views-spiral-v4`: depth bands from the
+    outline, read clockwise along it), mirrored by `static/js/numbering.js`;
+  * `place.py` places bubbles: the outer band on a ring around each part (`ring.py`,
+    `ring-v1`), everything else in the nearest blank space;
+  * `ballooned_pdf.py` draws them.
 - `ocr/` holds the backends behind one `OCRBackend` protocol (`ocr/__init__.get_backend`
   picks by `OCR_BACKEND`): `vlm_backend` (transformers; AWQ/NF4/adapter), `vllm_backend`,
   `hybrid_backend` (two models), and `tesseract_backend` (CPU fallback and the default in
   the plain container; it cannot detect, so it serves `read_region` only — ADR 0012). A failed GPU load falls back to Tesseract *loudly*, recording the
   reason on `/api/health`.
 - `app/models.py` is the contract: `Characteristic`, `ExtractionResult` (rows, suggestions,
-  notes, marks, title block). `Confidence` guards NaN at the model boundary.
+  notes, marks, title block, and `views` / `views_method` / `title_box` / `view_outlines`,
+  which the review UI renumbers by). `Confidence` guards NaN at the model boundary.
 
 ### Batch / queue (`app/batch/`)
 Product code; a boundary test forbids importing `app.eval`.
@@ -175,6 +182,8 @@ protected root) → `summary` (digest, safe to commit).
 | Extraction in a background worker, one drawing at a time, SQLite index | One GPU-bound model; browser-detached work; durable queue without extra services | [ADR 0001](docs/adr/0001-single-process-worker-with-sqlite-index.md) |
 | **Exactly one uvicorn process** | The worker lock, import recovery and housekeeping assume a single process (enforced by a lock file) | [ADR 0001](docs/adr/0001-single-process-worker-with-sqlite-index.md) |
 | Chunked, resumable uploads | Large drawing sets over flaky links; completion hashes the file, duplicates detected by SHA-256 | [ADR 0010](docs/adr/0010-chunked-resumable-upload-protocol.md) |
+| Numbering per view along each view's stored outline, run identically in JS and Python | The client numbers per part, clockwise, outside-in; the UI renumbers live without ink, so the outline travels in the record | [ADR 0013](docs/adr/0013-numbering-per-view-along-stored-outlines.md) |
+| Outer-band bubbles on a ring around each part, in number order | The eye reads bubbles, not anchors; nearest-blank placement let neighbours swap. Kept by operator override (crossings rose) | [ADR 0014](docs/adr/0014-ring-placement-of-outer-band-bubbles.md) |
 | Replay logic duplicated in JS and Python | UI must be instant; server must be able to re-derive the seal. Drift is caught by a fuzz test, not by sharing code | [ADR 0004](docs/adr/0004-replay-implemented-twice-in-js-and-python.md) |
 | Campaign-only mode as a *positive allowlist* | The public host serves one client's drawings; a new route must stay closed until classified | [ADR 0005](docs/adr/0005-campaign-only-positive-allowlist.md) |
 | Grading is client-primary, gold only a cross-check | The sealed review is the truth; gold covers a subset of what the client inspects | [C2 grading design](docs/plans/2026-10-22-campaign-c2-grading-design.md) |
@@ -216,6 +225,7 @@ dev), `SINDRI_REVIEW_DIR`, `SINDRI_ACCESS_TOKEN`, `SINDRI_CAMPAIGN_ONLY`,
 | Why was a row flagged or dropped? | `pipeline/policy_rules.py`, `pipeline/review.py`, `extract._apply_active_policy` |
 | A review state looks wrong / seal mismatch | `review/replay.py` vs `static/js/state.js`, `review/store.py` |
 | A drawing is stuck or failed | `batch/worker.py`, `batch/repo.py` transitions, `/api/health` |
+| Why is a balloon numbered or placed here? | `pipeline/numbering.py` (+ `static/js/numbering.js`), `pipeline/views.py`, `pipeline/place.py`, `pipeline/ring.py`; measure with `numbering_check.py` |
 | Import / upload problems | `batch/uploads.py`, `batch/staging.py` |
 | What does the public host allow? | `campaign/policy.py` (and `tests/campaign/test_policy.py`) |
 | How is quality measured? | `eval/score.py`, `eval/matching.py`, `eval/experiment.py`, `docs/eval/*-summary.json` |
@@ -225,7 +235,14 @@ dev), `SINDRI_REVIEW_DIR`, `SINDRI_ACCESS_TOKEN`, `SINDRI_CAMPAIGN_ONLY`,
 
 - **ADRs are retroactive.** `docs/adr/0001`–`0012` were written after the fact from the
   design/plan/result docs in `docs/plans/` (index: `docs/adr/README.md`). Every row of the
-  "why" table links to one. New decisions should get an ADR when made.
+  "why" table links to one. New decisions get an ADR when made (0013 and 0014 were).
+- **Measured-but-not-kept numbering rules stay selectable**:
+  * F1.3a's dormant plumbing: `detect_views_v3`, `Characteristic.view`,
+    `order_indices(membership=)`;
+  * `export_share.refresh_result(rule="banded"|"v2"|"v3"|"v4")` and
+    `placement="nearest"|"ring"`. `rule="banded"` is load-bearing:
+    `feedback_class_check.py` matches the client's crossed balloons by number on pre-F1
+    exports.
 - **Tesseract cannot extract.** It has no `detect_regions`, so `extract()` refuses it
   (ADR 0012); it serves `read_region` and tests only. The plain `docker compose up`
   image is therefore a review/campaign host, not a live-extraction host (the README now

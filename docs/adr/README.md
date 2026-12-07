@@ -28,3 +28,7 @@ digest to confirm them.
 | [0010](0010-chunked-resumable-upload-protocol.md) | Chunked, resumable upload into draft batches | Accepted |
 | [0011](0011-single-sheet-supported-size-scope-policy.md) | Scope: single-sheet, full-resolution drawings | Accepted |
 | [0012](0012-vlm-required-for-extraction-tesseract-as-loud-fallback.md) | VLM required for extraction; Tesseract a loud fallback | Accepted |
+| [0013](0013-numbering-per-view-along-stored-outlines.md) | Numbering per view, along each view's stored ink outline (v4), mirrored JS/Python | Accepted (override) |
+| [0014](0014-ring-placement-of-outer-band-bubbles.md) | Outer-band bubbles on a ring around each part, in number order | Accepted (override) |
+
+0013 and 0014 were written at the time of the decision (2026-12-07), not retroactively.
