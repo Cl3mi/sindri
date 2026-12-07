@@ -540,7 +540,10 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # scales with the real sheet.
     short_side = min(render.page_rect[2] - render.page_rect[0],
                      render.page_rect[3] - render.page_rect[1])
-    place_balloons(results, dpi=render.dpi, ink=ink, short_side_pt=short_side)
+    # F3: the outer band goes on a ring around its part, in number order. With
+    # no outlines (cluster fallback) place_balloons ignores the ring arguments.
+    place_balloons(results, dpi=render.dpi, ink=ink, short_side_pt=short_side,
+                   views=views, title_box=title_box, outlines=outlines)
     # Suggestions are placed AFTER the real balloons, in their own pass, so
     # they can never push a real balloon away from its callout.
     place_balloons(suggestions, dpi=render.dpi, ink=ink,

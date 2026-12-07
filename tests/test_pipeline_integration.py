@@ -201,16 +201,29 @@ def test_balloon_gap_stays_physically_constant_when_the_render_is_clamped(
                                  backend=InkBackend())
     assert result.render_scale < 300 / 72.0     # the render really was clamped
     c = result.characteristics[0]
-    # Balloons are placed in blank space near the callout, not at a fixed
-    # offset, so the invariant is the PHYSICAL distance: centre-to-callout in
-    # points stays about one radius + leader (9 + ~7 pt), where the requested-dpi
-    # bug made it several times larger.
+    # Balloons are placed by physical lengths, not a fixed pixel offset, so the
+    # invariant is the PHYSICAL distance from bubble centre to callout. Under
+    # ring placement (F3) the callout is the part's outer band: the outline is
+    # its ink dilated by views.GAP_MM (traced on ~1 mm cells), and the bubble
+    # sits outside it by the padded radius (balloon radius + clearance) plus
+    # RING_GAP_PT. The requested-dpi bug would scale all of that by
+    # 300 / effective dpi (about 3.75x here), far past this bound.
+    import inspect
+    from app.pipeline.balloon_style import style_for_page
+    from app.pipeline.place import place_balloons
+    from app.pipeline.ring import RING_GAP_PT
+    from app.pipeline.views import GAP_MM
+    clearance_pt = inspect.signature(place_balloons).parameters["clearance_pt"].default
+    mm = 72 / 25.4
+    bound = ((GAP_MM + 1.0) * mm                        # callout to outline, + a cell
+             + style_for_page(400).radius_pt + clearance_pt + RING_GAP_PT)
     x0, y0, x1, y1 = c.target_region
     bx, by = c.balloon_xy
     dx = max(x0 - bx, 0, bx - x1)
     dy = max(y0 - by, 0, by - y1)
     dist_pt = (dx * dx + dy * dy) ** 0.5 / result.render_scale
-    assert 9.0 <= dist_pt <= 30.0
+    assert 9.0 <= dist_pt <= bound
+    assert 3.75 * dist_pt > bound                       # the bug stays outside it
 
 
 def test_best_read_not_ambiguous_when_one_rotation_clearly_wins():

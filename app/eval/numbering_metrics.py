@@ -1,4 +1,5 @@
-"""Numbering-order metrics for F1 (docs/plans/2026-11-29-f1-numbering-design.md §6).
+"""Numbering-order metrics for F1 (docs/plans/2026-11-29-f1-numbering-design.md §6),
+and placed-bubble metrics for F3 (docs/plans/2026-12-07-f3-ring-placement-design.md §4).
 Counts only: the inputs are positions, the outputs numbers."""
 import math
 from typing import Sequence, Tuple
@@ -69,3 +70,76 @@ def closes_on_start(points, views, outlines, title_box, min_n: int = 6, k: int =
         if any((last[0] - q[0]) ** 2 + (last[1] - q[1]) ** 2 <= r * r for q in seq[:k]):
             closes += 1
     return {"views": eligible, "closes": closes}
+
+
+def _leaders(rows):
+    """(bubble centre, callout centre) per row that has both: the leader the
+    export draws. A row without either has no leader to cross or measure."""
+    out = []
+    for r in rows:
+        if r.balloon_xy is None or not r.target_region:
+            continue
+        x0, y0, x1, y1 = r.target_region
+        out.append(((float(r.balloon_xy[0]), float(r.balloon_xy[1])),
+                    ((x0 + x1) / 2.0, (y0 + y1) / 2.0)))
+    return out
+
+
+def _orient(a, b, c) -> int:
+    """Sign of the turn a -> b -> c: +1, -1, or 0 when collinear."""
+    v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return (v > 0) - (v < 0)
+
+
+def leader_crossings(rows) -> int:
+    """Pairs of leaders (bubble -> callout centre) that PROPERLY cross: each
+    segment's endpoints lie strictly on opposite sides of the other's line.
+    A shared endpoint, a T-touch or two leaders on one line give a zero
+    orientation and do not count: they do not send the eye down the wrong
+    leader, and counting them would credit any placement that merely spreads
+    bubbles apart. Quadratic in rows, which a drawing's few dozen can afford."""
+    segs = _leaders(rows)
+    n = 0
+    for i, (p, q) in enumerate(segs):
+        for r, s in segs[i + 1:]:
+            if (_orient(p, q, r) * _orient(p, q, s) < 0
+                    and _orient(r, s, p) * _orient(r, s, q) < 0):
+                n += 1
+    return n
+
+
+def bubbles_on_ink(rows, ink, r: float) -> int:
+    """Placed bubbles whose circle's bounding box holds any ink on `ink` (an
+    InkMap of the page the rows were placed on). The box is the conservative
+    reading: a bubble the client sees touching the drawing counts."""
+    return sum(1 for c in rows if c.balloon_xy is not None
+               and ink.ink_in((c.balloon_xy[0] - r, c.balloon_xy[1] - r,
+                               c.balloon_xy[0] + r, c.balloon_xy[1] + r)) > 0)
+
+
+def leader_ink(rows, ink) -> int:
+    """Leaders (bubble centre -> callout centre) whose path meets ink on `ink`,
+    counted once each however many cells they cross. The callout's own box,
+    grown by two cells, is skipped exactly as `place._find_whitespace` skips
+    it: a leader must reach its own value's glyphs. A DIAGNOSTIC for the
+    client's "leaders over line work", not a keep term: ring leaders ignore
+    ink by design (§2.5), and this says how often that shows."""
+    n = 0
+    for r in rows:
+        if r.balloon_xy is None or not r.target_region:
+            continue
+        x0, y0, x1, y1 = r.target_region
+        g = 2 * ink.f
+        if ink.segment_ink((float(r.balloon_xy[0]), float(r.balloon_xy[1])),
+                           ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+                           skip_box=(x0 - g, y0 - g, x1 + g, y1 + g)) > 0:
+            n += 1
+    return n
+
+
+def leader_stats(rows):
+    """(total_px, n): summed leader length and the number of leaders, so the
+    caller can pool the mean over many drawings (and convert px to mm with each
+    drawing's own scale) instead of averaging per-drawing means."""
+    lengths = [math.dist(b, t) for b, t in _leaders(rows)]
+    return sum(lengths), len(lengths)

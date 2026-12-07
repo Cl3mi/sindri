@@ -326,3 +326,10 @@ def test_extract_ships_v2_and_stores_no_ink_part(tmp_path, monkeypatch):
     assert res.views_method == method
     assert res.view_outlines is not None and len(res.view_outlines) == len(res.views)
     assert any(o is not None for o in res.view_outlines)
+    # F3: the outer band's bubbles sit on a ring just outside the outline. Each
+    # callout is inside its part, so a bubble outside every outline can only
+    # have come from the ring pass (nearest-blank would stay beside the text).
+    from app.pipeline.numbering import _inside_poly
+    polys = [o for o in res.view_outlines if o is not None]
+    assert any(not any(_inside_poly(c.balloon_xy, p) for p in polys)
+               for c in res.characteristics)

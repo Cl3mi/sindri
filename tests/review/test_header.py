@@ -63,3 +63,7 @@ def test_header_records_the_balloon_style(sample_pdf, monkeypatch):
 def test_header_records_the_numbering_order(sample_pdf):
     from app.pipeline.numbering import NUMBERING
     assert build_header(sample_pdf, consent=False)["pipeline"]["numbering"] == NUMBERING
+
+
+def test_header_records_the_placement_rule(sample_pdf):
+    assert build_header(sample_pdf, consent=False)["pipeline"]["placement"] == "ring-v1"

@@ -7,7 +7,7 @@ from typing import Union
 
 import fitz  # PyMuPDF
 
-from app.pipeline import balloon_style, conventions, numbering
+from app.pipeline import balloon_style, conventions, numbering, ring
 from app.pipeline import policy_rules as pr
 from app.pipeline import review as pipeline_review
 from app.pipeline.extract import active_crop_knobs
@@ -42,5 +42,7 @@ def build_header(pdf_path: Union[str, Path], consent: bool) -> dict:
             # needs to know which style placed the balloon.
             "balloon_style": balloon_style.recorded(),
             "numbering": numbering.NUMBERING,
+            # Where the bubbles sit (F3); a record must say which placement drew them.
+            "placement": ring.PLACEMENT,
         },
     }
