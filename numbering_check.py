@@ -38,6 +38,17 @@ so the comparison is fair. Output is counts and closed words keyed by SALTED
 doc id, to feedback/out/numbering-check.json (git-ignored); the terminal gets
 totals and the changed salted ids only.
 
+F3 (docs/plans/2026-12-07-f3-ring-placement-design.md, section 4) adds
+placement metrics on the SAME v4 numbering: the measured refresh places by
+ring (the shipped default), a second refresh on fresh copies by nearest, and
+`placement` per doc holds, per side, `leader_crossings` (proper crossings
+only), `bubbles_on_ink` (against the very page render the boxes were checked
+on, kept in a temp dir that dies with the measurement), `leader_px_sum` /
+`leader_n` / `leader_mm_sum` and the bubble `rank` in number order, plus the
+ring pass's `ring_bubbles` / `ring_fallback`. The totals sum them and pool
+`leader_mean_mm` and the bubble `rank_mean`. No identity twin is needed for
+this: `balloon_xy` never reaches scoring.
+
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
 every dump unchanged except `pos` on its stored rows (the positions v4 gave
 them in the measurement; see `_renumbered` for rows the boxed drop
@@ -77,10 +88,15 @@ def _measure(dump_path: Path, originals: Path):
     not be measured; `reason` is then a fixed word and `dump` is the loaded
     dump when it loaded (so it can still be copied), else None."""
     import math
+    import tempfile
+
+    from PIL import Image
 
     from app.eval.dump import load_dump
-    from app.eval.numbering_metrics import closes_on_start, jump_stats, rank_stats
+    from app.eval.numbering_metrics import (bubbles_on_ink, closes_on_start, jump_stats,
+                                            leader_crossings, leader_stats, rank_stats)
     from app.pipeline import numbering
+    from app.pipeline.place import InkMap
     from export_share import ScaleMismatch, refresh_result
 
     try:
@@ -97,24 +113,62 @@ def _measure(dump_path: Path, originals: Path):
     # source dump must stay as stored for _renumbered. Confirmed rows only as
     # characteristics, as export_one does; suggestions stay suggestions.
     copies = [c.model_copy(deep=True) for c in res.characteristics if not c.suggested]
-    try:
-        rows, _, _ = refresh_result(
-            copies, drawing, scale,
+
+    def refresh(cs, **extra):
+        return refresh_result(
+            cs, drawing, scale,
             suggestions=[c.model_copy(deep=True) for c in res.suggestions],
-            strict=True, views_out=vo,
+            strict=True,
             # Pinned: every recorded F1/F1.2 measurement ran with the boxed
             # drop on; the product default turned off at r6 must not move them.
             drop_boxed=True,
             # Explicit, so a later default cannot silently change which rule
             # this side measures. v2 needs no second detection: it uses the
             # same views, only without the outlines.
-            rule="v4")
-    except ScaleMismatch:
-        return None, dump, None, "scale_mismatch"
-    except Exception:   # the type alone is enough; its text may hold a value
-        return None, dump, None, "refresh_failed"
-    if not vo:
-        return None, dump, None, "refresh_failed"
+            rule="v4", **extra)
+
+    pst = {}
+    # The page render is client content: it lives only in a temp dir that is
+    # gone when the measurement ends, never in the repo or the client root.
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "page.png"
+        try:
+            # The measured side: v4 numbering with the shipped (ring) placement.
+            rows, _, _ = refresh(copies, views_out=vo, place_stats_out=pst, page_out=page)
+            # F3's control: the SAME numbering, nearest-blank bubbles. Fresh
+            # copies, because refresh_result places in place and the ring
+            # side's bubbles must survive to be measured.
+            near, _, _ = refresh(
+                [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
+                placement="nearest")
+        except ScaleMismatch:
+            return None, dump, None, "scale_mismatch"
+        except Exception:   # the type alone is enough; its text may hold a value
+            return None, dump, None, "refresh_failed"
+        if not vo or not page.is_file():
+            return None, dump, None, "refresh_failed"
+        with Image.open(page) as im:
+            # The same ink map the placer avoided (from_image's defaults), so
+            # "on ink" means what placement was trying not to do.
+            ink = InkMap.from_image(im)
+    radius = pst.get("radius_px", 0.0)
+
+    def placed(rs):
+        """F3's per-placement counts. Only bubble positions differ between the
+        two sides, so the numbering metrics below are not repeated here."""
+        px, n = leader_stats(rs)
+        centres = [c.balloon_xy for c in sorted(rs, key=lambda c: c.pos)
+                   if c.balloon_xy is not None]
+        return {"leader_crossings": leader_crossings(rs),
+                "bubbles_on_ink": bubbles_on_ink(rs, ink, radius),
+                "leader_px_sum": round(px, 3), "leader_n": n,
+                # Per doc, with its own scale, so the totals can pool mm
+                # across drawings rendered at different (clamped) scales.
+                "leader_mm_sum": round(px / scale * 25.4 / 72.0, 3),
+                "rank": rank_stats(centres)}
+    placement = {"nearest": placed(near), "ring": placed(rows),
+                 "ring_bubbles": pst.get("ring_bubbles", 0),
+                 "ring_fallback": pst.get("ring_fallback", 0)}
     # v4's position for each stored confirmed row, aligned by index (ids may
     # be blank on old dumps; refresh_result keeps the copies' identity), None
     # for a row the boxed drop removed. The identity twin must carry exactly
@@ -166,7 +220,8 @@ def _measure(dump_path: Path, originals: Path):
               "closes_on_start": {o: closes_on_start(orders[o], vo["views"], outlines, title)
                                   for o in ("v2", "v4")},
               # Where the outline rule moved anything: these join the manifest.
-              "order_changed": orders["v4"] != orders["v2"]}
+              "order_changed": orders["v4"] != orders["v2"],
+              "placement": placement}
     for name, o in orders.items():
         counts[name] = {"jump": jump_stats(o, diag), "rank": rank_stats(o)}
     # F1's keys stay readable: old = banded, new = the control (v2).
@@ -214,6 +269,12 @@ def _reversed(dump):
 ORDERS = ("banded", "v2", "v4")
 CLOSES = ("v2", "v4")
 COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
+# F3: the two placements of the same v4 numbering, and what the totals sum per
+# side (the bubble rank's raw sums and hard_steps come from each doc's "rank").
+SIDES = ("nearest", "ring")
+RANK_SUMS = ("hard_steps", "rank_sum", "steps")
+PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leader_px_sum", "leader_n",
+              "leader_mm_sum") + RANK_SUMS
 
 
 def _hard_change(c) -> int:
@@ -237,7 +298,9 @@ class _Totals(dict):
                          hard_steps=dict.fromkeys(ORDERS, 0),
                          **dict.fromkeys(COUNTERS, 0),
                          closes_on_start={o: {"views": 0, "closes": 0} for o in CLOSES},
-                         methods={"ink": 0, "clusters": 0, "none": 0})
+                         methods={"ink": 0, "clusters": 0, "none": 0},
+                         placement={"ring_bubbles": 0, "ring_fallback": 0,
+                                    **{s: dict.fromkeys(PLACE_SUMS, 0) for s in SIDES}})
         self._ratios = []
         self._rank = {o: [0, 0] for o in ORDERS}    # sum of ranks, steps
         self._changed = []                          # (hard_change, hash)
@@ -265,6 +328,13 @@ class _Totals(dict):
             self._rank[o][1] += r["steps"]
         if c["n"]:
             self._ratios.append(c["views"] / c["n"])
+        p, tp = c["placement"], self["placement"]
+        tp["ring_bubbles"] += p["ring_bubbles"]
+        tp["ring_fallback"] += p["ring_fallback"]
+        for s in SIDES:
+            for k in PLACE_SUMS:
+                # The bubble rank's raw sums sit under "rank" per doc.
+                tp[s][k] += p[s]["rank"][k] if k in RANK_SUMS else p[s][k]
 
     def done(self):
         self["views_per_balloon"] = (round(sum(self._ratios) / len(self._ratios), 3)
@@ -274,7 +344,18 @@ class _Totals(dict):
                              for o, (s, n) in self._rank.items()}
         self["bands_mean"] = self._bands_mean()
         self["order_changed"] = [h for _, h in sorted(self._changed, key=lambda t: (-t[0], t[1]))]
+        for s in SIDES:
+            tp = self["placement"][s]
+            for k in ("leader_px_sum", "leader_mm_sum"):   # float noise out of the JSON
+                tp[k] = round(tp[k], 3)
+            # Pooled like rank_mean: raw sums over raw counts, None with none.
+            tp["leader_mean_mm"] = self._leader_mm(s)
+            tp["rank_mean"] = round(tp["rank_sum"] / tp["steps"], 3) if tp["steps"] else None
         return dict(self)
+
+    def _leader_mm(self, side):
+        tp = self["placement"][side]
+        return round(tp["leader_mm_sum"] / tp["leader_n"], 3) if tp["leader_n"] else None
 
     def _bands_mean(self):
         # Pooled over outlined views; None, not 0, when there were none.
@@ -285,7 +366,20 @@ class _Totals(dict):
         return (f"docs {self['docs']} skipped {self['skipped']} "
                 f"long_jumps banded/v2/v4 {lj['banded']}/{lj['v2']}/{lj['v4']} "
                 f"hard_steps banded/v2/v4 {hs['banded']}/{hs['v2']}/{hs['v4']} "
-                + _counters_line(self["closes_on_start"], self) + f" bands_mean {self._bands_mean()}")
+                + _counters_line(self["closes_on_start"], self) + f" bands_mean {self._bands_mean()} "
+                + _placement_line(self["placement"], lambda s: self["placement"][s]["hard_steps"],
+                                  self._leader_mm))
+
+
+def _placement_line(p, hard, leader_mm) -> str:
+    """F3's nearest-against-ring counts as one line, per doc or per total;
+    `hard(side)` and `leader_mm(side)` read each from wherever it is kept."""
+    def pair(f):
+        return "/".join(str(f(s)) for s in SIDES)
+    return (f"crossings nearest/ring {pair(lambda s: p[s]['leader_crossings'])} "
+            f"on_ink {pair(lambda s: p[s]['bubbles_on_ink'])} "
+            f"leader_mm {pair(leader_mm)} bubble_hs {pair(hard)} "
+            f"ring {p['ring_bubbles']} fallback {p['ring_fallback']}")
 
 
 def _counters_line(closes, c) -> str:
@@ -433,7 +527,14 @@ def _main(argv) -> int:
               + " hard_steps banded/v2/v4 "
               + "/".join(str(counts[o]["rank"]["hard_steps"]) for o in ORDERS)
               + " " + _counters_line(counts["closes_on_start"], counts)
-              + f" bands {counts['bands_sum']}")
+              + f" bands {counts['bands_sum']} "
+              # Keep-rule term 1 judges crossings per feedback drawing.
+              + _placement_line(
+                  counts["placement"],
+                  lambda s: counts["placement"][s]["rank"]["hard_steps"],
+                  lambda s: (round(counts["placement"][s]["leader_mm_sum"]
+                                   / counts["placement"][s]["leader_n"], 3)
+                             if counts["placement"][s]["leader_n"] else None)))
     result["feedback_totals"] = ftotals.done()
     print(f"feedback: {ftotals.line()}")
     for h in ftotals["order_changed"]:

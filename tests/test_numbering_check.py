@@ -219,7 +219,8 @@ def test_measure_refreshes_by_v4(corpus, monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(export_share, "refresh_result", spy)
     assert cli.main(_args(tmp, runs, originals)) == 0
-    assert seen == ["v4"]
+    # Twice: the measured (ring) refresh and F3's nearest control, both v4.
+    assert seen == ["v4", "v4"]
 
 
 def test_v2_is_run_on_the_same_points_and_views_with_no_outlines(corpus, monkeypatch):
@@ -278,7 +279,13 @@ def _doc_counts(steps, rank_sum, hard=(0, 0), closes=((1, 1), (1, 0)), bands=(2,
          "bands_sum": bands[0], "bands_views": bands[1],
          "closes_on_start": {o: {"views": v, "closes": k}
                              for o, (v, k) in zip(("v2", "v4"), closes)},
-         "order_changed": hard[0] != hard[1]}
+         "order_changed": hard[0] != hard[1],
+         "placement": {"ring_bubbles": 4, "ring_fallback": 1, **{
+             side: {"leader_crossings": x, "bubbles_on_ink": ink, "leader_px_sum": px,
+                    "leader_n": 5, "leader_mm_sum": mm,
+                    "rank": {**r, "hard_steps": hs}}
+             for side, x, ink, px, mm, hs in (("nearest", 3, 1, 500.0, 10.0, 2),
+                                              ("ring", 1, 0, 800.0, 16.0, 1))}}}
     c.update({o: {"jump": j, "rank": r} for o in ORDERS})
     c["v2"] = {"jump": j, "rank": {**r, "hard_steps": hard[0]}}
     c["v4"] = {"jump": j, "rank": {**r, "hard_steps": hard[1]}}
@@ -309,7 +316,8 @@ def test_the_line_prints_closes_outline_counts_and_bands_mean():
     t.add(_doc_counts(6, 3), "a")
     t.done()
     line = t.line()
-    assert line.endswith("closes v2/v4 1/0 of 1 outline 1 none 0 bands_mean 2.0")
+    # F3's placement part follows the F1.3b counters.
+    assert "closes v2/v4 1/0 of 1 outline 1 none 0 bands_mean 2.0 crossings " in line
 
 
 def test_bands_mean_is_none_without_an_outlined_view():
@@ -317,7 +325,105 @@ def test_bands_mean_is_none_without_an_outlined_view():
     t = _Totals()
     t.add(_doc_counts(6, 3, closes=((0, 0), (0, 0)), bands=(0, 0)), "a")
     assert t.done()["bands_mean"] is None
-    assert t.line().endswith("bands_mean None")
+    assert " bands_mean None crossings " in t.line()
+
+
+# --- F3: nearest against ring placement on the same v4 numbering -------------
+
+SIDES = ("nearest", "ring")
+
+
+def test_totals_sum_the_placement_counts_and_pool_leader_mm_and_rank():
+    from numbering_check import _Totals
+    t = _Totals()
+    t.add(_doc_counts(6, 3), "a")
+    t.add(_doc_counts(6, 4), "b")
+    done = t.done()
+    p = done["placement"]
+    assert (p["ring_bubbles"], p["ring_fallback"]) == (8, 2)
+    assert p["nearest"]["leader_crossings"] == 6 and p["ring"]["leader_crossings"] == 2
+    assert p["nearest"]["bubbles_on_ink"] == 2 and p["ring"]["bubbles_on_ink"] == 0
+    assert p["nearest"]["leader_px_sum"] == 1000.0 and p["ring"]["leader_n"] == 10
+    assert p["nearest"]["hard_steps"] == 4 and p["ring"]["hard_steps"] == 2
+    # Pooled over every leader of every doc: mm sums over leader counts.
+    assert p["nearest"]["leader_mean_mm"] == 2.0 and p["ring"]["leader_mean_mm"] == 3.2
+    assert p["ring"]["rank_mean"] == 0.583
+    assert t.line().endswith("crossings nearest/ring 6/2 on_ink 2/0 leader_mm 2.0/3.2 "
+                             "bubble_hs 4/2 ring 8 fallback 2")
+
+
+def test_leader_mean_mm_is_none_without_a_leader():
+    from numbering_check import _Totals
+    t = _Totals()
+    done = t.done()
+    assert all(done["placement"][s]["leader_mean_mm"] is None for s in SIDES)
+    assert "leader_mm None/None" in t.line()
+
+
+def test_measure_reports_nearest_and_ring_placement_on_an_outlined_page(outlined):
+    tmp, runs, originals = outlined
+    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None, reason
+    p = counts["placement"]
+    assert set(p) == {"ring", "nearest", "ring_bubbles", "ring_fallback"}
+    for side in SIDES:
+        assert set(p[side]) == {"leader_crossings", "bubbles_on_ink", "leader_px_sum",
+                                "leader_n", "leader_mm_sum", "rank"}
+        assert p[side]["leader_n"] == counts["n"] == 8
+        assert p[side]["rank"]["steps"] == 7
+        assert p[side]["leader_px_sum"] > 0
+    # The outlined part has a six-callout outer band: the ring places some.
+    assert p["ring_bubbles"] + p["ring_fallback"] >= 1
+    assert p["ring_bubbles"] >= 1
+    # Same numbering, different bubbles: the two sides must not be one run.
+    assert p["ring"]["leader_px_sum"] != p["nearest"]["leader_px_sum"]
+    # The v4 numbering metrics are untouched by the placement addition.
+    assert counts["order_changed"] is True and (counts["bands_sum"], counts["bands_views"]) == (2, 1)
+
+
+def test_the_second_refresh_is_nearest_and_the_page_render_is_temporary(outlined, monkeypatch):
+    """The control must be a separate refresh with placement="nearest" on fresh
+    copies, and the page kept for the ink check is a client render: it must live
+    in a temporary directory, gone once the measurement ends, never in the repo
+    or the client root."""
+    import export_share
+    tmp, runs, originals = outlined
+    seen = []
+    real = export_share.refresh_result
+
+    def spy(rows, *a, **k):
+        seen.append((k.get("placement", "ring"), k.get("rule"), k.get("page_out"),
+                     id(rows), k.get("place_stats_out") is not None))
+        return real(rows, *a, **k)
+    monkeypatch.setattr(export_share, "refresh_result", spy)
+    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None, reason
+    (p1, r1, page, rows1, st1), (p2, r2, page2, rows2, _) = seen
+    assert (p1, r1, st1) == ("ring", "v4", True) and (p2, r2) == ("nearest", "v4")
+    assert rows1 != rows2
+    assert page is not None and page2 is None
+    page = Path(page)
+    assert not page.exists() and not page.parent.exists()
+    assert ROOT not in page.parents and tmp not in page.parents
+
+
+def test_the_output_carries_placement_per_doc_and_in_the_totals(outlined, capsys):
+    from app.eval.digest_scan import _WORD
+    tmp, runs, originals = outlined
+    parts = {DOC: {"run": "r5-control"}}
+    assert cli.main(_args(tmp, runs, originals, parts=parts)) == 0
+    out = _out(tmp)
+    (doc,) = out["runs"]["r5-control"]["docs"].values()
+    t = out["runs"]["r5-control"]["totals"]["placement"]
+    for side in SIDES:
+        assert t[side]["leader_crossings"] == doc["placement"][side]["leader_crossings"]
+        assert t[side]["hard_steps"] == doc["placement"][side]["rank"]["hard_steps"]
+    assert t["ring_bubbles"] == doc["placement"]["ring_bubbles"]
+    assert set(out["feedback_totals"]["placement"]) == set(t)
+    printed = capsys.readouterr().out
+    assert "crossings nearest/ring " in printed.split("feedback ", 1)[1]
+    assert all(_WORD.match(s) for s in _strings(out))
+    assert DOC not in json.dumps(out)
 
 
 def test_order_changed_is_ranked_by_the_hard_steps_change_then_hash():

@@ -85,3 +85,56 @@ def test_closes_on_start_skips_small_views_title_rows_and_unusable_outlines():
     # Rows in the title box are never numbered by a view: dropping the inner
     # band into it leaves a one-band view.
     assert closes_on_start(seq, views, [sq], (250, 450, 750, 550)) == {"views": 0, "closes": 0}
+
+
+# --- F3: metrics on PLACED bubbles (design §4) -------------------------------
+
+def _row(bx, by, tx, ty, pos=1):
+    from app.models import Characteristic
+    return Characteristic(pos=pos, balloon_xy=(bx, by),
+                          target_region=(tx - 1, ty - 1, tx + 1, ty + 1))
+
+
+def test_leader_crossings_counts_crossing_pairs_only():
+    from app.eval.numbering_metrics import leader_crossings
+    crossed = [_row(0, 0, 10, 10), _row(10, 0, 0, 10)]     # an X
+    apart = [_row(0, 0, 0, 10), _row(10, 0, 10, 10)]       # two parallels
+    assert leader_crossings(crossed) == 1 and leader_crossings(apart) == 0
+
+
+def test_touching_and_collinear_leaders_are_not_crossings():
+    """Only a PROPER crossing makes the reviewer's eye follow the wrong leader;
+    a shared endpoint, a T-touch or two leaders on one line are not that, and a
+    tolerant test would count them on every densely ballooned sheet."""
+    from app.eval.numbering_metrics import leader_crossings
+    from app.models import Characteristic
+    shared_end = [_row(0, 0, 10, 10), _row(10, 10, 20, 0)]
+    t_touch = [_row(0, 0, 10, 0), _row(5, 0, 5, 10)]
+    collinear = [_row(0, 0, 10, 0), _row(5, 0, 15, 0)]
+    for rows in (shared_end, t_touch, collinear):
+        assert leader_crossings(rows) == 0
+    # A row without a bubble or a callout has no leader to cross.
+    bare = [_row(0, 0, 10, 10), Characteristic(pos=2, target_region=(9, -1, 11, 1)),
+            Characteristic(pos=3, balloon_xy=(0, 10))]
+    assert leader_crossings(bare) == 0
+    # Three mutually crossing leaders are three pairs.
+    star = [_row(0, 5, 10, 5), _row(5, 0, 5, 10), _row(0, 0, 10, 10)]
+    assert leader_crossings(star) == 3
+
+
+def test_bubbles_on_ink_and_leader_length():
+    import numpy as np
+    from app.eval.numbering_metrics import bubbles_on_ink, leader_stats
+    from app.models import Characteristic
+    from app.pipeline.place import InkMap
+    dark = np.zeros((100, 100), dtype=bool)
+    dark[40:60, 40:60] = True
+    rows = [Characteristic(pos=1, balloon_xy=(50, 50), target_region=(49, 79, 51, 81)),
+            Characteristic(pos=2, balloon_xy=(10, 10), target_region=(9, 29, 11, 31))]
+    assert bubbles_on_ink(rows, InkMap(dark, factor=1), r=5) == 1
+    total, n = leader_stats(rows)
+    assert n == 2 and total == 30 + 20
+    # Unplaced rows count in neither.
+    rows.append(Characteristic(pos=3, target_region=(0, 0, 2, 2)))
+    assert bubbles_on_ink(rows, InkMap(dark, factor=1), r=5) == 1
+    assert leader_stats(rows) == (total, 2)
