@@ -303,3 +303,10 @@ def test_predict_extra_records_the_numbering_order():
     from app.eval.runner import _predict_extra
     from app.pipeline.numbering import NUMBERING
     assert _predict_extra(detect_only=False)["numbering"] == NUMBERING == "views-spiral-v4"
+
+
+def test_predict_extra_records_the_placement_rule():
+    """F3: bubble positions follow the placement rule, so a dump must say which
+    one it was placed by."""
+    from app.eval.runner import _predict_extra
+    assert _predict_extra(detect_only=False)["placement"] == "ring-v1"

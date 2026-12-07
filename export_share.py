@@ -86,7 +86,8 @@ def check_out_dir(out, root) -> None:
 
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
-                   v2_views_out=None, v3_stats_out=None, rule: str = "v4"):
+                   v2_views_out=None, v3_stats_out=None, rule: str = "v4",
+                   placement: str = "ring", place_stats_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -119,9 +120,17 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
     `drop_boxed` None follows the pipeline's own switch
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
-    dropped what the run kept would hand the client fewer balloons than the run."""
+    dropped what the run kept would hand the client fewer balloons than the run.
+
+    `placement` "ring" (the default, F3 `ring-v1`) puts the outer band's bubbles
+    on a ring just outside each view's outline, in number order; it needs v4's
+    outlines, so under any other rule it is today's placement. "nearest" is the
+    pre-F3 placement, kept for the visual comparison. `place_stats_out`, a dict,
+    gets the ring pass's `ring_bubbles`, `ring_fallback` and `radius_px`."""
     if rule not in ("banded", "v2", "v3", "v4"):
         raise ValueError(f"unknown numbering rule {rule!r}")
+    if placement not in ("ring", "nearest"):
+        raise ValueError(f"unknown placement {placement!r}")
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
         drop_boxed = drop_plain_rectangles_enabled()
@@ -183,7 +192,11 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
     kept = number_characteristics(kept, views=views, title_box=title_box,
                                   outlines=outlines)
-    place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
+    # Outlines only exist under v4, so v2/v3/banded keep today's placement
+    # whatever `placement` says. Suggestions never take the ring (tray rows).
+    place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side,
+                   views=views, title_box=title_box, outlines=outlines,
+                   placement=placement, stats=place_stats_out)
     place_balloons(kept_s, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
     if views_out is not None:
         views_out.update(views=views, views_method=views_method, title_box=title_box,
@@ -192,21 +205,24 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
 
 def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None,
-                 rule: str = "v4"):
+                 rule: str = "v4", placement: str = "ring"):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
     client-share export writes (it never exports suggestions)."""
-    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, rule=rule)
+    kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, rule=rule,
+                                placement=placement)
     return kept, n
 
 
 def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
-               keep_boxed: bool = False, rule: str = "v4", stem=None) -> tuple:
+               keep_boxed: bool = False, rule: str = "v4", stem=None,
+               placement: str = "ring") -> tuple:
     dump = load_dump(dump_path)
     res = dump.result
     rows = [c for c in res.characteristics if not c.suggested]
     scale = res.render_scale or dump.scale
     rows, _ = refresh_rows(rows, pdf_path, scale,
-                           drop_boxed=False if keep_boxed else None, rule=rule)
+                           drop_boxed=False if keep_boxed else None, rule=rule,
+                           placement=placement)
     stem = stem or dump.doc_id
     xlsx = out_dir / f"{stem}.xlsx"
     pdf = out_dir / f"{stem}_ballooned.pdf"
@@ -219,7 +235,8 @@ def export_one(dump_path: Path, pdf_path: Path, out_dir: Path,
 
 
 def export_run(run_dir: Path, pdfs: Path, out_dir: Path, ids=(), hashes=(),
-               keep_boxed: bool = False, rule: str = "v4", used=None) -> int:
+               keep_boxed: bool = False, rule: str = "v4", used=None,
+               placement: str = "ring") -> int:
     """Export ids/hashes from one run dir; returns the number that failed.
     `used` is the set of file stems already written into `out_dir`."""
     used = set() if used is None else used
@@ -249,7 +266,8 @@ def export_run(run_dir: Path, pdfs: Path, out_dir: Path, ids=(), hashes=(),
         # run dirs; one pair used to overwrite the other (F1.3a's renders).
         stem = doc_id if doc_id not in used else f"{doc_id}_{run_dir.name}"
         used.add(stem)
-        _, _, n = export_one(dump_path, pdf_path, out_dir, keep_boxed, rule, stem=stem)
+        _, _, n = export_one(dump_path, pdf_path, out_dir, keep_boxed, rule, stem=stem,
+                             placement=placement)
         print(f"ok   {anon(doc_id)}: {n} rows")
     return failed
 
@@ -277,6 +295,8 @@ def main(argv=None) -> int:
                     help="v4 ships; v2 is the measured control; v3 (F1.3a ink parts) "
                          "was measured and not kept, so it is for the visual "
                          "comparison only, never the client")
+    ap.add_argument("--placement", choices=("ring", "nearest"), default="ring",
+                    help="nearest = the pre-F3 placement, for the visual comparison only")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)
@@ -313,7 +333,7 @@ def main(argv=None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     used = set()
     failed = sum(export_run(r, pdfs, out_dir, ids, hashes, args.keep_boxed,
-                            args.numbering, used)
+                            args.numbering, used, args.placement)
                  for r, ids, hashes in jobs)
     print(f"\n{len(list(out_dir.glob('*.xlsx')))} drawing/Excel pairs in {out_dir}"
           + (f"  ({failed} FAILED -- see above)" if failed else ""))

@@ -401,6 +401,63 @@ def test_refresh_result_refuses_an_unknown_rule(tmp_path):
         export_share.refresh_result(rows(), pdf, scale, rule="v5")
 
 
+def test_refresh_result_places_on_the_ring_by_default(tmp_path):
+    """F3: the shipped export puts the outer band on the ring and reports what
+    the pass did, so a fallback rate is measurable from the export itself."""
+    import export_share
+    pdf, scale, rows = _outlined_page(tmp_path)
+    st = {}
+    export_share.refresh_result(rows(), pdf, scale, place_stats_out=st)
+    assert {"ring_bubbles", "ring_fallback", "radius_px"} <= set(st)
+
+
+def test_refresh_result_nearest_is_today_s_placement(tmp_path):
+    """placement="nearest" must equal what v2 gives (no outlines, so no ring):
+    that is the pre-F3 bubble placement the visual comparison needs."""
+    import export_share
+    pdf, scale, rows = _outlined_page(tmp_path)
+    st = {}
+    near, _, _ = export_share.refresh_result(rows(), pdf, scale, placement="nearest",
+                                             place_stats_out=st)
+    assert st["ring_bubbles"] == 0
+    v2, _, _ = export_share.refresh_result(rows(), pdf, scale, rule="v2")
+    assert [c.balloon_xy for c in near] == [c.balloon_xy for c in v2]
+
+
+def test_refresh_result_refuses_an_unknown_placement(tmp_path):
+    import export_share
+    import pytest
+    pdf, scale, rows = _outlined_page(tmp_path)
+    with pytest.raises(ValueError):
+        export_share.refresh_result(rows(), pdf, scale, placement="sideways")
+
+
+def test_main_passes_placement_through_to_export_one(tmp_path, monkeypatch):
+    import export_share
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    seen = []
+
+    def fake_export_one(dump_path, pdf_path, out_dir, keep_boxed=False, rule="v4",
+                        stem=None, placement="ring"):
+        seen.append(placement)
+        (out_dir / f"{stem}.xlsx").write_text("x")
+        return None, None, 1
+    monkeypatch.setattr(export_share, "export_one", fake_export_one)
+    root = tmp_path / "root"
+    rd = root / "runs" / "run-a"
+    rd.mkdir(parents=True)
+    pdfs = tmp_path / "drawings"
+    pdfs.mkdir()
+    (pdfs / ("abc." + "pdf")).write_text("x")
+    (rd / f"abc{export_share._PRED}").write_text("x")
+    for extra, want in (([], "ring"), (["--placement", "nearest"], "nearest")):
+        out = tmp_path / f"out-{want}"
+        assert export_share.main(["--root", str(root), "--pdfs", str(pdfs),
+                                  "--out", str(out), "--run", "run-a",
+                                  "--ids", "abc", *extra]) == 0
+    assert seen == ["ring", "nearest"]
+
+
 def test_extraction_result_without_outlines_says_none():
     from app.models import ExtractionResult
     assert ExtractionResult(characteristics=[]).view_outlines is None
@@ -414,7 +471,7 @@ def test_export_run_never_overwrites_a_pair_with_the_same_doc_id(tmp_path, monke
     seen = []
 
     def fake_export_one(dump_path, pdf_path, out_dir, keep_boxed=False, rule="v4",
-                        stem=None):
+                        stem=None, placement="ring"):
         seen.append(stem)
         (out_dir / f"{stem}.xl").write_text("x")
         return None, None, 1
