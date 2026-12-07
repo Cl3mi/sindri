@@ -409,6 +409,9 @@ def test_refresh_result_places_on_the_ring_by_default(tmp_path):
     st = {}
     export_share.refresh_result(rows(), pdf, scale, place_stats_out=st)
     assert {"ring_bubbles", "ring_fallback", "radius_px"} <= set(st)
+    # The keys alone would pass with the ring never reached (no outlines
+    # passed through): the outlined part's outer band must actually ring.
+    assert st["ring_bubbles"] > 0
 
 
 def test_refresh_result_nearest_is_today_s_placement(tmp_path):

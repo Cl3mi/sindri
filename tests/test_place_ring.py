@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 
@@ -29,6 +31,11 @@ def test_outer_band_bubbles_go_outside_the_outline_in_number_order():
     assert b[1][1] < 500 and b[2][0] > 1500 and b[3][1] > 1500 and b[4][0] < 500
     assert 500 < b[5][0] < 1500 and 500 < b[5][1] < 1500     # inner: stays inside
     assert stats["ring_bubbles"] == 4 and stats["ring_fallback"] == 0
+    # Going clockwise round the square (atan2 grows clockwise on screen, y
+    # down), the ring reads in number order, cyclically from pos 1.
+    ang = {p: math.atan2(b[p][1] - 1000, b[p][0] - 1000) for p in (1, 2, 3, 4)}
+    turn = [(ang[p] - ang[1]) % (2 * math.pi) for p in (1, 2, 3, 4)]
+    assert turn == sorted(turn)
 
 
 def test_nearest_placement_is_today_s_placement():
