@@ -88,8 +88,9 @@ def world(tmp_path, monkeypatch):
         seen.setdefault("dumps", []).append(Path(path))
         return dump
 
-    def fake_refresh(rows, drawing, scale, drop_boxed=True):
+    def fake_refresh(rows, drawing, scale, drop_boxed=True, rule="v4"):
         seen["rows"], seen["scale"], seen["drop_boxed"] = rows, scale, drop_boxed
+        seen["rule"] = rule
         return rows, 0
 
     monkeypatch.setattr("app.eval.dump.load_dump", fake_load)
@@ -113,6 +114,15 @@ def test_main_measures_a_part_and_flags_one_that_does_not_reproduce(world, capsy
     # dump lookup searched both run dirs
     assert {p.parent.name for p in world.seen["dumps"]} == {"r1", "r2"}
     assert world.seen["drop_boxed"] is True and world.seen["scale"] == 2.0
+
+
+def test_rows_are_numbered_as_the_client_s_export_was(world):
+    """The client crossed balloons BY NUMBER on round-1 exports, which were
+    numbered by the pre-F1 banded order. Refreshing by the shipped rule
+    renumbers every row, so no part could ever reproduce the client's table
+    again (every run since F1 would report NOT MEASURED)."""
+    cli.main(world.args)
+    assert world.seen["rule"] == "banded"
 
 
 def test_main_exits_zero_when_every_part_is_measured(world):

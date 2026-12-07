@@ -97,9 +97,12 @@ def main(argv=None) -> int:
         for dump_path in candidates:
             dump = load_dump(dump_path)
             rows = [c for c in dump.result.characteristics if not c.suggested]
+            # Banded, not the shipped rule: the client crossed balloons BY
+            # NUMBER on round-1 exports, numbered before F1; any later rule
+            # renumbers and no part could reproduce their table again.
             rows, _ = refresh_rows(rows, drawing,
                                    dump.result.render_scale or dump.scale,
-                                   drop_boxed=not a.keep_boxed)
+                                   drop_boxed=not a.keep_boxed, rule="banded")
             got = {**part_counts(rows, marks, table, names),
                    "run": dump_path.parent.name}
             if got["measured"]:

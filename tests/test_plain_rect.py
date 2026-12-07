@@ -360,6 +360,39 @@ def test_refresh_result_v2_is_the_control_without_outlines(tmp_path):
         c.id for c in numbering.order(kept, vo["views"], vo["title_box"])]
 
 
+def test_refresh_result_banded_reproduces_the_pre_f1_numbering(tmp_path):
+    """feedback_class_check matches the client's crossed balloons BY NUMBER,
+    and round 1's exports were numbered by the banded order every pre-F1
+    export carried. rule="banded" must give exactly that order -- here one
+    part with a callout near each corner, where the clockwise spiral reads
+    the bottom row right to left and the banded order left to right."""
+    import export_share
+    from app.pipeline import numbering
+    scale = 300 / 72.0
+    pdf = tmp_path / ("corners." + "pdf")
+    doc = fitz.open()
+    page = doc.new_page(width=300, height=200)
+    page.draw_rect(fitz.Rect(20, 20, 200, 140), width=2)
+    spots = [(30, 40), (150, 40), (30, 125), (150, 125)]
+    for x, y in spots:
+        page.insert_text((x, y), "8.6", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+
+    def rows():
+        return [Characteristic(pos=i + 1, id=f"r{i}", target_region=(
+            (x - 2) * scale, (y - 12) * scale, (x + 25) * scale, (y + 3) * scale))
+            for i, (x, y) in enumerate(spots)]
+    vo = {}
+    kept, _, _ = export_share.refresh_result(rows(), pdf, scale, views_out=vo,
+                                             rule="banded")
+    banded = [c.id for c in sorted(kept, key=lambda c: c.pos)]
+    assert banded == [c.id for c in numbering.order(kept, None, None)]
+    assert vo["views"] is None and vo["view_outlines"] is None
+    shipped, _, _ = export_share.refresh_result(rows(), pdf, scale)
+    assert banded != [c.id for c in sorted(shipped, key=lambda c: c.pos)]
+
+
 def test_refresh_result_refuses_an_unknown_rule(tmp_path):
     import export_share
     import pytest
