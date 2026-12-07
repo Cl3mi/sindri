@@ -43,7 +43,8 @@ def test_an_entry_holds_what_the_loader_needs(tmp_path, sample_pdf):
     assert result["rows"][0]["balloon_xy"] is not None   # re-placed for today
     facts = json.loads((entry / "campaign.json").read_text())
     grading = {k: facts.pop(k) for k in
-               ("render_scale", "page_rect", "page_px", "run_config", "policy")}
+               ("render_scale", "page_rect", "page_px", "run_config", "policy",
+                "numbering", "placement")}
     assert facts == {"campaign": "pilot-1", "group": "great", "source_run": "r5-control",
                      "doc_hash": "aa", "file_name": "DOC-1.pdf"}
     assert [p.name for p in out.iterdir()] == ["aa"]       # no temp dir left over
@@ -52,6 +53,11 @@ def test_an_entry_holds_what_the_loader_needs(tmp_path, sample_pdf):
     assert grading["render_scale"] == 300 / 72.0
     assert grading["page_rect"] == [0, 0, 595, 842]
     assert grading["run_config"] == RunConfig().model_dump(mode="json")
+    # C2 grades bubble placement in mm; the source dump's run_config predates
+    # the re-placement, so the bundle names the rules that placed the bubbles.
+    from app.pipeline import numbering, ring
+    assert grading["numbering"] == numbering.NUMBERING
+    assert grading["placement"] == ring.PLACEMENT
 
 
 def test_campaign_json_records_the_policy_the_rows_were_derived_under(

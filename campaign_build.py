@@ -31,7 +31,7 @@ from app.batch.worker import result_payload
 from app.eval.anon import Anonymizer
 from app.eval.dump import load_dump
 from app.eval.reapply import reapply_current_code
-from app.pipeline import policy_rules
+from app.pipeline import numbering, policy_rules, ring
 from export_share import _PRED, ScaleMismatch, check_out_dir, refresh_result
 
 __all__ = ["ScaleMismatch", "build_entry", "main"]
@@ -110,7 +110,13 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
             "page_px": page_px,
             "run_config": _run_config_facts(dump.config),
             "policy": {"flag_rules": list(policy_rules.ACTIVE_FLAG_RULES),
-                       "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES]}}),
+                       "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES]},
+            # C2 grades bubble placement in mm, and refresh_result above
+            # renumbered and re-placed every row under today's rules, which
+            # the source dump's run_config predates: the bundle must say
+            # which rules placed the bubbles the client moved.
+            "numbering": numbering.NUMBERING,
+            "placement": ring.PLACEMENT}),
             encoding="utf-8")
         os.replace(tmp, entry)
     except BaseException:
