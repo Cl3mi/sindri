@@ -45,7 +45,10 @@ CONFIRMED balloons, assigned to views exactly as numbering assigns them (v2's bo
      clearance.
    * Solved exactly by isotonic regression on y_i = s_i − i·d (pool adjacent
      violators), then x_i = y_i + i·d.
-   * The ring is opened at band 0's first balloon, so the chain never wraps.
+   * The chain is opened at band 0's first balloon. Pooling can still pull x_0 below
+     s_0 and nothing bounds the chain's span, so a late bubble's spread position can
+     reach round onto the first ones; the clearance check in step 3 catches it (it is
+     nudged out, or counted as a ring fallback), so nothing overlaps.
    * Each x_i maps back to the outline point at that arc length, pushed outward along
      its segment's normal by r + `RING_GAP_PT`.
 
