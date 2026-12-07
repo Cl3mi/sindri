@@ -117,6 +117,26 @@ def bubbles_on_ink(rows, ink, r: float) -> int:
                                c.balloon_xy[0] + r, c.balloon_xy[1] + r)) > 0)
 
 
+def leader_ink(rows, ink) -> int:
+    """Leaders (bubble centre -> callout centre) whose path meets ink on `ink`,
+    counted once each however many cells they cross. The callout's own box,
+    grown by two cells, is skipped exactly as `place._find_whitespace` skips
+    it: a leader must reach its own value's glyphs. A DIAGNOSTIC for the
+    client's "leaders over line work", not a keep term: ring leaders ignore
+    ink by design (§2.5), and this says how often that shows."""
+    n = 0
+    for r in rows:
+        if r.balloon_xy is None or not r.target_region:
+            continue
+        x0, y0, x1, y1 = r.target_region
+        g = 2 * ink.f
+        if ink.segment_ink((float(r.balloon_xy[0]), float(r.balloon_xy[1])),
+                           ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+                           skip_box=(x0 - g, y0 - g, x1 + g, y1 + g)) > 0:
+            n += 1
+    return n
+
+
 def leader_stats(rows):
     """(total_px, n): summed leader length and the number of leaders, so the
     caller can pool the mean over many drawings (and convert px to mm with each

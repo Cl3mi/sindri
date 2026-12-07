@@ -43,7 +43,9 @@ placement metrics on the SAME v4 numbering: the measured refresh places by
 ring (the shipped default), a second refresh on fresh copies by nearest, and
 `placement` per doc holds, per side, `leader_crossings` (proper crossings
 only), `bubbles_on_ink` (against the very page render the boxes were checked
-on, kept in a temp dir that dies with the measurement), `leader_px_sum` /
+on, kept in a temp dir that dies with the measurement), `leaders_on_ink`
+(leaders that meet ink on that render: a diagnostic for the client's "leaders
+over line work", not a keep term), `leader_px_sum` /
 `leader_n` / `leader_mm_sum` and the bubble `rank` in number order, plus the
 ring pass's `ring_bubbles` / `ring_fallback`. The totals sum them and pool
 `leader_mean_mm` and the bubble `rank_mean`. No identity twin is needed for
@@ -94,7 +96,8 @@ def _measure(dump_path: Path, originals: Path):
 
     from app.eval.dump import load_dump
     from app.eval.numbering_metrics import (bubbles_on_ink, closes_on_start, jump_stats,
-                                            leader_crossings, leader_stats, rank_stats)
+                                            leader_crossings, leader_ink, leader_stats,
+                                            rank_stats)
     from app.pipeline import numbering
     from app.pipeline.place import InkMap
     from export_share import ScaleMismatch, refresh_result
@@ -161,6 +164,8 @@ def _measure(dump_path: Path, originals: Path):
                    if c.balloon_xy is not None]
         return {"leader_crossings": leader_crossings(rs),
                 "bubbles_on_ink": bubbles_on_ink(rs, ink, radius),
+                # A diagnostic, not a keep term: ring leaders ignore ink.
+                "leaders_on_ink": leader_ink(rs, ink),
                 "leader_px_sum": round(px, 3), "leader_n": n,
                 # Per doc, with its own scale, so the totals can pool mm
                 # across drawings rendered at different (clamped) scales.
@@ -273,8 +278,8 @@ COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
 # side (the bubble rank's raw sums and hard_steps come from each doc's "rank").
 SIDES = ("nearest", "ring")
 RANK_SUMS = ("hard_steps", "rank_sum", "steps")
-PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leader_px_sum", "leader_n",
-              "leader_mm_sum") + RANK_SUMS
+PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leaders_on_ink", "leader_px_sum",
+              "leader_n", "leader_mm_sum") + RANK_SUMS
 
 
 def _hard_change(c) -> int:
@@ -378,6 +383,7 @@ def _placement_line(p, hard, leader_mm) -> str:
         return "/".join(str(f(s)) for s in SIDES)
     return (f"crossings nearest/ring {pair(lambda s: p[s]['leader_crossings'])} "
             f"on_ink {pair(lambda s: p[s]['bubbles_on_ink'])} "
+            f"leaders_on_ink {pair(lambda s: p[s]['leaders_on_ink'])} "
             f"leader_mm {pair(leader_mm)} bubble_hs {pair(hard)} "
             f"ring {p['ring_bubbles']} fallback {p['ring_fallback']}")
 

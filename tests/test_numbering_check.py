@@ -281,11 +281,11 @@ def _doc_counts(steps, rank_sum, hard=(0, 0), closes=((1, 1), (1, 0)), bands=(2,
                              for o, (v, k) in zip(("v2", "v4"), closes)},
          "order_changed": hard[0] != hard[1],
          "placement": {"ring_bubbles": 4, "ring_fallback": 1, **{
-             side: {"leader_crossings": x, "bubbles_on_ink": ink, "leader_px_sum": px,
-                    "leader_n": 5, "leader_mm_sum": mm,
+             side: {"leader_crossings": x, "bubbles_on_ink": ink, "leaders_on_ink": li,
+                    "leader_px_sum": px, "leader_n": 5, "leader_mm_sum": mm,
                     "rank": {**r, "hard_steps": hs}}
-             for side, x, ink, px, mm, hs in (("nearest", 3, 1, 500.0, 10.0, 2),
-                                              ("ring", 1, 0, 800.0, 16.0, 1))}}}
+             for side, x, ink, li, px, mm, hs in (("nearest", 3, 1, 2, 500.0, 10.0, 2),
+                                                  ("ring", 1, 0, 3, 800.0, 16.0, 1))}}}
     c.update({o: {"jump": j, "rank": r} for o in ORDERS})
     c["v2"] = {"jump": j, "rank": {**r, "hard_steps": hard[0]}}
     c["v4"] = {"jump": j, "rank": {**r, "hard_steps": hard[1]}}
@@ -343,12 +343,14 @@ def test_totals_sum_the_placement_counts_and_pool_leader_mm_and_rank():
     assert (p["ring_bubbles"], p["ring_fallback"]) == (8, 2)
     assert p["nearest"]["leader_crossings"] == 6 and p["ring"]["leader_crossings"] == 2
     assert p["nearest"]["bubbles_on_ink"] == 2 and p["ring"]["bubbles_on_ink"] == 0
+    assert p["nearest"]["leaders_on_ink"] == 4 and p["ring"]["leaders_on_ink"] == 6
     assert p["nearest"]["leader_px_sum"] == 1000.0 and p["ring"]["leader_n"] == 10
     assert p["nearest"]["hard_steps"] == 4 and p["ring"]["hard_steps"] == 2
     # Pooled over every leader of every doc: mm sums over leader counts.
     assert p["nearest"]["leader_mean_mm"] == 2.0 and p["ring"]["leader_mean_mm"] == 3.2
     assert p["ring"]["rank_mean"] == 0.583
-    assert t.line().endswith("crossings nearest/ring 6/2 on_ink 2/0 leader_mm 2.0/3.2 "
+    assert t.line().endswith("crossings nearest/ring 6/2 on_ink 2/0 leaders_on_ink 4/6 "
+                             "leader_mm 2.0/3.2 "
                              "bubble_hs 4/2 ring 8 fallback 2")
 
 
@@ -367,8 +369,9 @@ def test_measure_reports_nearest_and_ring_placement_on_an_outlined_page(outlined
     p = counts["placement"]
     assert set(p) == {"ring", "nearest", "ring_bubbles", "ring_fallback"}
     for side in SIDES:
-        assert set(p[side]) == {"leader_crossings", "bubbles_on_ink", "leader_px_sum",
-                                "leader_n", "leader_mm_sum", "rank"}
+        assert set(p[side]) == {"leader_crossings", "bubbles_on_ink", "leaders_on_ink",
+                                "leader_px_sum", "leader_n", "leader_mm_sum", "rank"}
+        assert 0 <= p[side]["leaders_on_ink"] <= p[side]["leader_n"]
         assert p[side]["leader_n"] == counts["n"] == 8
         assert p[side]["rank"]["steps"] == 7
         assert p[side]["leader_px_sum"] > 0
@@ -417,6 +420,7 @@ def test_the_output_carries_placement_per_doc_and_in_the_totals(outlined, capsys
     t = out["runs"]["r5-control"]["totals"]["placement"]
     for side in SIDES:
         assert t[side]["leader_crossings"] == doc["placement"][side]["leader_crossings"]
+        assert t[side]["leaders_on_ink"] == doc["placement"][side]["leaders_on_ink"]
         assert t[side]["hard_steps"] == doc["placement"][side]["rank"]["hard_steps"]
     assert t["ring_bubbles"] == doc["placement"]["ring_bubbles"]
     assert set(out["feedback_totals"]["placement"]) == set(t)

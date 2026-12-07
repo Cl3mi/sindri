@@ -138,3 +138,20 @@ def test_bubbles_on_ink_and_leader_length():
     rows.append(Characteristic(pos=3, target_region=(0, 0, 2, 2)))
     assert bubbles_on_ink(rows, InkMap(dark, factor=1), r=5) == 1
     assert leader_stats(rows) == (total, 2)
+
+
+def test_leader_ink_counts_leaders_that_meet_ink_not_cells():
+    """The client complained about leaders over line work. A leader counts
+    once however many ink cells it crosses; ink inside its own callout's box
+    (grown by 2 cells, as _find_whitespace skips it) is not a crossing."""
+    import numpy as np
+    from app.eval.numbering_metrics import leader_ink
+    from app.models import Characteristic
+    from app.pipeline.place import InkMap
+    dark = np.zeros((200, 200), dtype=bool)
+    dark[:, 90:110] = True                                  # a thick vertical band
+    rows = [Characteristic(pos=1, balloon_xy=(50, 50), target_region=(145, 45, 155, 55)),
+            Characteristic(pos=2, balloon_xy=(150, 150), target_region=(170, 145, 180, 155)),
+            Characteristic(pos=3, balloon_xy=(20, 100), target_region=(95, 95, 105, 105)),
+            Characteristic(pos=4, target_region=(145, 175, 155, 185))]
+    assert leader_ink(rows, InkMap(dark, factor=3)) == 1
