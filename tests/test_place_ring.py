@@ -240,6 +240,54 @@ def test_ring_v1_reproduces_f3_exactly():
         assert [tuple(map(float, r.balloon_xy)) for r in rows] == want
 
 
+def _inked_page():
+    """A drawing with line work: the part's outline 4 px thick, five hatch
+    lines in the band above the part (where its top ring sits) and one
+    vertical line right of it. Dense enough that ring-v2 forces rows."""
+    d = np.zeros((2000, 2000), dtype=bool)
+    d[498:502, 500:1500] = True
+    d[1498:1502, 500:1500] = True
+    d[500:1500, 498:502] = True
+    d[500:1500, 1498:1502] = True
+    for y in range(300, 480, 40):
+        d[y:y + 2, 300:1700] = True
+    d[:, 1700:1702] = True
+    return d
+
+
+def _dense():
+    return _crowded() + [_c(10, 1000, 1000), _c(11, 530, 900), _c(12, 1100, 1470)]
+
+
+# balloon_xy of placement="ring-v2" on the day ring-v3 was added (F3.1's rule),
+# captured from the code before the change.
+_RING_V2_ROWS = _RING_V1_ROWS
+_RING_V2_CROWDED = [(420.8333333333333, 641.25), (647.86, 472.86), (730.0, 606.6666666666666),
+                    (677.86, 472.86), (692.86, 472.86), (842.14, 472.86),
+                    (857.14, 587.14), (1146.25, 420.8333333333333),
+                    (1579.1666666666667, 700.0)]
+_RING_V2_DENSE_INKED = [(420.8333333333333, 641.25), (647.86, 472.86),
+                        (730.0, 606.6666666666666), (677.86, 472.86), (692.86, 472.86),
+                        (842.14, 587.14), (857.14, 472.86), (1146.25, 245.83333333333331),
+                        (1579.1666666666667, 700.0), (954.6431639747703, 921.439655533732),
+                        (575.3568360252295, 821.439655533732),
+                        (1054.6431639747705, 1391.4396555337319)]
+
+
+def test_ring_v2_reproduces_f31_exactly():
+    """ring-v2 must stay what F3.1 measured."""
+    blank = np.zeros((2000, 2000), dtype=bool)
+    for make, dark, want in ((_rows, blank, _RING_V2_ROWS),
+                             (_crowded, blank, _RING_V2_CROWDED),
+                             (_dense, _inked_page(), _RING_V2_DENSE_INKED)):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v2", stats=stats)
+        assert [tuple(map(float, r.balloon_xy)) for r in rows] == want
+        assert stats["forced_ids"] == ([] if make is _rows else
+                                       ["r2", "r3", "r4", "r5", "r6", "r7"])
+
+
 def test_ring_v2_last_resort_hugs_the_callout_and_is_counted():
     """Ink everywhere but the callouts' own neighbourhood: nothing passes, so
     every balloon hugs its callout (operator: line work allowed) and counts."""
