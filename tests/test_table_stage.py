@@ -194,7 +194,8 @@ def test_the_stage_can_be_switched_off_and_still_measures(
 def test_run_config_records_the_table_stage():
     """A run with stage 4 must differ in RunConfig from one without, or
     _reusable_dump could skip documents as "already predicted" across the
-    change, and compare_runs would not warn."""
+    change, and compare_runs's "table drop differs" warning (which reads this
+    key) could not fire."""
     from app.pipeline.review import active_review_policy
     assert active_review_policy()["table_drop"] == "b3b-v1" == tables.TABLE_DROP
 
