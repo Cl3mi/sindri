@@ -1,6 +1,7 @@
 # 0014. Outer-band bubbles are placed on a ring around each part, in number order
 
-Status: Accepted (kept by operator override)
+Status: Accepted (kept by operator override); amended by [0015](0015-leader-guard-for-bubble-placement.md)
+(2026-12-13: `ring-v2` guards every spot's leader; `ring-v1` remains as `--placement ring-v1`)
 Date: 2026-12-07
 
 ## Context
