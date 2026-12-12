@@ -227,6 +227,18 @@ the DILATED envelope, which already holds the part's dimensions. `refresh_result
 `placement="ring"`, `export_share.py --placement nearest` restores the old one, and `PLACEMENT` is recorded
 in RunConfig.extra, the review header and campaign.json (so new dumps differ in config from older ones).
 `numbering_check` places twice and reports crossings, bubbles/leaders on ink, leader mm and bubble rank.
+**B3b SHIPPED AS DROP STAGE 4 (2026-12-13, as registered; `docs/plans/2026-12-07-b3b-table-drop-result.md` §3).**
+The client says no table is ballooned. After stages 1-3 and the flags, every confirmed row whose box
+centre is in a ruled table (`tables.table_regions`, found once on the UNMASKED page) moves to the tray
+with `tables.TABLE_REASON`; GD&T and `material_core` rows are spared. The regions are stored as
+`ExtractionResult.table_regions` (None = not measured, every older dump). `--reapply-policy` applies
+stage 4 only where they are stored and reports `reapplied_policy.table_drop_not_measured` (scored
+docs without them; every dump before this ship); callers naming their own stages
+(`class_check`, `drop_check`) keep their pinned bases. Recorded as `table_drop: "b3b-v1"` in
+RunConfig.extra, the review header and campaign.json (switch: `tables.ACTIVE_TABLE_DROP`), **so every
+dump predicted from now on differs in config from r6**. `export_share.refresh_result(drop_tables=True)`
+applies it on its own render, so share packs and campaign bundles stop ballooning tables with no
+GPU run; `numbering_check` and `feedback_class_check` pin it off. Not measured natively yet.
 **F3.1 RING-V2 SHIPPED BY OPERATOR OVERRIDE (2026-12-13, `docs/plans/2026-12-13-f3.1-clean-leaders-result.md`, ADR 0015).**
 `placement="ring"` now means `ring-v2`: every spot passes `leaders.LeaderGuard` (the export's own leader,
 pinned to `ballooned_pdf._leader_segment`, meets no other callout or bubble, crosses no placed leader, is
@@ -1309,7 +1321,8 @@ GPU days.
   an unflagged close pair. `class_check` prices round-2 rules on a pinned B3 base
   (`B3_BASE_*`); B1 and B3 candidates cannot share a run.
   **B3b (rows inside ruled tables → tray, `tables.table_drop`, 2026-12-07,
-  `docs/plans/2026-12-07-b3b-table-drop-result.md`) PASSES but is NOT shipped:** fires
+  `docs/plans/2026-12-07-b3b-table-drop-result.md`) PASSES; SHIPPED 2026-12-13 as stage 4
+  with stored regions (§2), the history below is why that storage exists:** fires
   5 / 0 / 6 (all flagged; false −5 / 0 / −5, missed 0 / 0 / +1, precision unchanged).
   Tables are on nearly every drawing (the title block counts) but almost empty of
   balloons after masking and stages 2–3. Shipping needs table regions STORED in

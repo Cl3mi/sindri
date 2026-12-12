@@ -45,6 +45,13 @@ measurement). Priced by `score --table-check` (`app/eval/table_check.py`; rule
 
 ## 3. Shipping is an operator decision, with one real cost
 
+**Status (2026-12-13): SHIPPED as registered** (branch `feature/b3b-ship-tables`): drop stage 4 after
+stages 1-3 and the flags, tray destination, GD&T / `material_core` exempt. The fix below is built:
+regions stored as `ExtractionResult.table_regions` (None on older dumps), `--reapply-policy` applies
+the stage where they exist and reports `table_drop_not_measured`, `table_drop: "b3b-v1"` recorded in
+RunConfig.extra / review header / campaign.json, and `export_share.refresh_result` applies it on its
+own render. The predict run that measures it natively is still owed.
+
 Shipping means:
 * computing `table_regions` during extraction (the page image is there);
 * applying `table_drop` as drop stage 4, with a tray reason;
