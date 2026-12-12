@@ -29,6 +29,8 @@ digest to confirm them.
 | [0011](0011-single-sheet-supported-size-scope-policy.md) | Scope: single-sheet, full-resolution drawings | Accepted |
 | [0012](0012-vlm-required-for-extraction-tesseract-as-loud-fallback.md) | VLM required for extraction; Tesseract a loud fallback | Accepted |
 | [0013](0013-numbering-per-view-along-stored-outlines.md) | Numbering per view, along each view's stored ink outline (v4), mirrored JS/Python | Accepted (override) |
-| [0014](0014-ring-placement-of-outer-band-bubbles.md) | Outer-band bubbles on a ring around each part, in number order | Accepted (override) |
+| [0014](0014-ring-placement-of-outer-band-bubbles.md) | Outer-band bubbles on a ring around each part, in number order | Accepted (override), amended by 0015 |
+| [0015](0015-leader-guard-for-bubble-placement.md) | Every bubble spot passes a leader guard: no crossing, nothing over a value, ≤ 120 pt (ring-v2) | Accepted (override) |
 
-0013 and 0014 were written at the time of the decision (2026-12-07), not retroactively.
+0013 and 0014 were written at the time of the decision (2026-12-07), not retroactively; so was
+0015 (2026-12-13).

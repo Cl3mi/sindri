@@ -227,6 +227,18 @@ the DILATED envelope, which already holds the part's dimensions. `refresh_result
 `placement="ring"`, `export_share.py --placement nearest` restores the old one, and `PLACEMENT` is recorded
 in RunConfig.extra, the review header and campaign.json (so new dumps differ in config from older ones).
 `numbering_check` places twice and reports crossings, bubbles/leaders on ink, leader mm and bubble rank.
+**F3.1 RING-V2 SHIPPED BY OPERATOR OVERRIDE (2026-12-13, `docs/plans/2026-12-13-f3.1-clean-leaders-result.md`, ADR 0015).**
+`placement="ring"` now means `ring-v2`: every spot passes `leaders.LeaderGuard` (the export's own leader,
+pinned to `ballooned_pdf._leader_segment`, meets no other callout or bubble, crosses no placed leader, is
+≤ 120 pt from its callout); last resort `_hug`, counted `forced`; tray placed after with `prior=` the
+confirmed rows; a guard exception re-places by ring-v1 (`v2_failed`). `--placement ring-v1 | nearest`
+reproduce the old rules exactly. Crossings (nearest/v1/v2) dev 5/13/1, test 29/47/2, feedback 1/8/0;
+leaders over callouts 0 and far leaders 0 everywhere; but registered term 3 FAILED (bubble hard_steps
+160 vs nearest 159, 124 vs 122: rejected ring spots fall to the order-blind nearest search). Forced 2.3% /
+9.2% (test: 29 of 42 overlapped callouts); hugs allowed line work, so bubbles on ink rose (test 4 → 32).
+**Operator, for the next placement run: a bubble NEVER sits on ink; when no spot passes, a longer leader on
+whitespace bends first** (crossings and over-value stay forbidden). `numbering_check` now places three
+times; term 1 is `leaders_over_callouts` (registered: callout boxes), `leaders_over_values` adds bubbles.
 
 **D1 SHIPPED, PLAIN-RECT FILTER OFF (2026-12-02, r6 MEASURED, `docs/plans/2026-12-01-d1-result.md`).**
 The registered shipping gate FAILED on dev (missed 106 → 115) and the attribution says why:
@@ -1490,14 +1502,14 @@ GPU days.
 ## 6. Verify before claiming anything works
 
 ```bash
-python -m pytest -q                          # 4018 passed, 2 skipped (2026-12-07; flags below)
+python -m pytest -q                          # 4056 passed, 2 skipped (2026-12-12; flags below)
 bash ~/.claude/hooks/test-sindri-guard.sh    # guard: 51 passed, 0 failed
 python3 -m app.eval.experiment               # arm decision table
 ```
 
 Behind an HTTP proxy, set `NO_PROXY=127.0.0.1,localhost` AND `no_proxy=127.0.0.1,localhost`
 (the shell sets the lowercase one EMPTY and Python prefers it), or the 36 local-server tests
-(`review-serve`, `campaign-deck`) fail as 502. The run used for the 4018:
+(`review-serve`, `campaign-deck`) fail as 502. The run used for the 4056:
 `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost .venv/bin/python -m pytest -q
 -p no:cacheprovider --ignore=tests/browser --ignore=tests/test_vlm_verify_region.py --deselect
 tests/test_campaign_ops_smoke.py::test_local_up_serves_the_campaign_and_local_pull_packs_the_review`. `tests/test_campaign_ops_smoke.py` runs
