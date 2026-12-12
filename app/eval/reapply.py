@@ -25,6 +25,7 @@ import copy
 from app.eval.models import PredictionDump
 from app.eval.general_tolerance import apply_general_tolerance
 from app.pipeline import policy_rules as pr
+from app.pipeline import tables as tbl
 from app.pipeline.extract import _HINTS, _policy_with_suggestions
 from app.pipeline.parser import parse_value
 from app.pipeline.review import review_flags
@@ -87,10 +88,21 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
         fresh.needs_review, fresh.review_reasons = review_flags(
             fresh, rotation_ambiguous, known_note_positions=known_positions)
         new_chars.append(fresh)
+    # Drop stage 4 (B3b) runs only on TODAY's policy: a caller that names its
+    # stages or flags (class_check, drop_check, policy_check) prices against a
+    # PINNED base, which the table stage must not leak into. And only where
+    # the dump stores its page's tables: None means not measured, so the stage
+    # is skipped there and the runner counts the document
+    # (reapplied_policy["table_drop_not_measured"]).
+    regions = dump.result.table_regions
+    tables_on = (drop_stages is None and flag_rules is None
+                 and regions is not None and bool(tbl.ACTIVE_TABLE_DROP))
     stages = pr.ACTIVE_DROP_STAGES if drop_stages is None else drop_stages
     if not fill:
         kept, suggestions = _policy_with_suggestions(new_chars, stages,
                                                      flag_rules=flag_rules)
+        if tables_on:
+            kept, suggestions, _ = tbl.move_table_rows(kept, suggestions, regions)
         dump.result.characteristics = kept
         dump.result.suggestions = suggestions
         return dump
@@ -113,6 +125,9 @@ def reapply_current_code(dump: PredictionDump, fill: bool = False,
             c.review_reasons = [*c.review_reasons, *extra]
     kept, dropped = pr.split_drop_stages(dump.result.characteristics,
                                          stages[1:])
+    suggestions = [c for stage in dropped for c in stage]
+    if tables_on:
+        kept, suggestions, _ = tbl.move_table_rows(kept, suggestions, regions)
     dump.result.characteristics = kept
-    dump.result.suggestions = [c for stage in dropped for c in stage]
+    dump.result.suggestions = suggestions
     return dump

@@ -1187,10 +1187,14 @@ def _cmd_score(args):
         from app.eval.reapply import reapply_current_code
         from app.pipeline import conventions as _conv
         from app.pipeline import policy_rules as pr
+        from app.pipeline import tables as _tables
         dumps = {doc_id: reapply_current_code(d) for doc_id, d in dumps.items()}
         reapplied = {"flag_rules": list(pr.ACTIVE_FLAG_RULES),
                     "drop_rules": list(pr.active_drop_rules()),
                     "conventions": list(_conv.ACTIVE),
+                    # Drop stage 4 (B3b); re-derived only on dumps that store
+                    # their tables, counted below on the scored documents.
+                    "table_drop": _tables.ACTIVE_TABLE_DROP,
                     "reparsed": True}
         print("NOTE: --reapply-policy is scoring dumps re-parsed and "
               "re-flagged under today's code, not as predicted -- the "
@@ -1328,6 +1332,13 @@ def _cmd_score(args):
                        max_pages=max_pages,
                        exclude_clamped=getattr(args, "exclude_clamped", False),
                        missing_dumps=len(missing_preds))
+    if reapplied is not None:
+        # Scored documents whose dump stores no table regions (predicted before
+        # B3b shipped): stage 4 could not be re-derived there, so the derived
+        # number lacks it on exactly these -- the plain-rectangle filter's trap
+        # (D1), said out loud instead of silently. 0 = the stage ran on all.
+        reapplied["table_drop_not_measured"] = sum(
+            dumps[d].result.table_regions is None for d in doc_ids)
     report.reapplied_policy = reapplied
     _write_checked(report_target, report.model_dump_json(indent=1),
                    CLIENT_FILE_MODE)
