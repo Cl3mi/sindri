@@ -102,6 +102,10 @@ class LeaderGuard:
             if math.dist(seg[0], seg[1]) > self.reach:
                 return False
             for box in self.boxes:
+                # By EQUALITY, unlike place._is_clear's identity: two rows with
+                # the very same box exempt each other here. Rare once
+                # contained_duplicate has run, and the boxes are tuples copied
+                # at construction, so identity would not survive anyway.
                 if box == own:
                     continue
                 g = (box[0] - self.m, box[1] - self.m, box[2] + self.m, box[3] + self.m)

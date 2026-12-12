@@ -233,11 +233,38 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     right beside its own callout (line work allowed), counted in `stats` as
     `forced` with the row ids in `forced_ids`. `prior` rows (the confirmed
     balloons, when the tray is placed after them) seed the guard and the placed
-    bubbles, so a tray leader never crosses or covers a delivered one. Every
-    mode reports `forced` / `forced_ids`; they stay 0 / [] outside ring-v2."""
+    bubbles AND callouts, so a tray leader never crosses or covers a delivered
+    one and a tray bubble never sits on a delivered value. Every mode reports
+    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2. They OVERLAP
+    `ring_fallback`: a ring row that falls back and is then hugged counts in
+    both, so never add the two together.
+
+    Never fatal (F3.1 design §2.6): if anything in the ring-v2 checks raises,
+    every row is placed again from scratch by ring-v1, and `stats["v2_failed"]`
+    is 1 (0 otherwise)."""
     mode = "ring-v2" if placement == "ring" else placement
     if mode not in ("nearest", "ring-v1", "ring-v2"):
         raise ValueError(f"unknown placement {placement!r}")
+    kw = dict(dpi=dpi, gap_pt=gap_pt, margin=margin, offset=offset, ink=ink,
+              reach_pt=reach_pt, clearance_pt=clearance_pt, short_side_pt=short_side_pt,
+              views=views, title_box=title_box, outlines=outlines, stats=stats)
+    if mode != "ring-v2":
+        return _place(chars, mode, prior=None, **kw)
+    try:
+        return _place(chars, mode, prior=prior, **kw)
+    except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+        # Half a ring-v2 pass is neither rule; start over by the measured one.
+        for c in chars:
+            c.balloon_xy = None
+        _place(chars, "ring-v1", prior=None, **kw)
+        if stats is not None:
+            stats["v2_failed"] = 1
+        return chars
+
+
+def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt,
+           short_side_pt, views, title_box, outlines, stats, prior):
+    """place_balloons' body for one validated `mode`; may raise in ring-v2."""
     gap = offset if offset is not None else int(round(gap_pt * dpi / 72.0))
     # The marker is drawn with balloon_style's radius for this page, so its
     # footprint in image space scales with the render dpi exactly as the gap
@@ -255,14 +282,18 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
         # (the manual-read endpoint places one row) there is no search for the
         # guard to restrict and no page to keep a hug on, so placement stays
         # the fixed offset it always was.
+        # Their callouts join `boxes` too, so no tray BUBBLE sits on a
+        # delivered value either (`_is_clear` compares by identity, so a
+        # prior box is never mistaken for the row's own).
         prior = [p for p in (prior or []) if p.balloon_xy is not None and p.target_region]
-        guard = LeaderGuard(boxes + [p.target_region for p in prior], r,
-                            _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0)
+        boxes = boxes + [p.target_region for p in prior]
+        guard = LeaderGuard(boxes, r, _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0)
         for p in prior:
             guard.add(p.balloon_xy, p.target_region)
             placed.append(tuple(p.balloon_xy))
     if stats is not None:
-        stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[])
+        stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[],
+                     v2_failed=0)
     if mode in ("ring-v1", "ring-v2") and ink is not None and views and outlines:
         try:
             ring_spots, ring_guard = _ring_pass(

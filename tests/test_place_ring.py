@@ -175,8 +175,11 @@ def _crossings_and_over(rows, r, m):
 
 
 def _crowded():
-    """Callouts bunched under the top edge with one far right, the shape that
-    slid ring-v1 bubbles far along the outline and crossed their leaders."""
+    """Callouts bunched under the top edge with one far right. ring-v1 gives 0
+    crossings and 7 leaders over values here. The callouts OVERLAP (15 px apart,
+    40 wide), so no leader to a middle one can clear its neighbours and ring-v2
+    forces those rows: the case where forced rows are excluded and the others
+    must be clean. The fixtures below exercise the guard without forcing."""
     xs = [700, 715, 730, 745, 760, 775, 790, 805]
     return [_c(i + 1, x, 530) for i, x in enumerate(xs)] + [_c(9, 1470, 700)]
 
@@ -206,14 +209,10 @@ def test_ring_v2_keeps_every_leader_within_reach_of_its_callout():
         assert s is None or math.dist(s[0], s[1]) <= 120 * DPI / 72.0 + 1e-6
 
 
-def test_ring_v1_and_nearest_are_unchanged_by_ring_v2():
-    """ring-v1 is what ships until the measurement; nearest is the control.
-    Neither may move: placement='ring-v1' equals the old 'ring' behaviour."""
+def test_nearest_is_unchanged_by_ring_v2():
+    """nearest is the control ring-v2 is measured against, so it must not move
+    (ring-v1's exact pin is test_ring_v1_reproduces_f3_exactly)."""
     ink = InkMap(np.zeros((2000, 2000), dtype=bool))
-    a, b = _rows(), _rows()
-    place_balloons(a, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring-v1")
-    place_balloons(b, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring-v1")
-    assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
     c, d = _rows(), _rows()
     place_balloons(c, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="nearest")
     place_balloons(d, dpi=DPI, ink=ink)
@@ -268,18 +267,107 @@ def test_ring_alias_is_the_shipped_rule_and_unknown_modes_refuse():
         place_balloons(_rows(), dpi=DPI, ink=ink, placement="sideways")
 
 
+def _r_m():
+    from app.pipeline.balloon_style import style_for_page
+    return style_for_page(None).radius_pt * DPI / 72.0, 2.5 * DPI / 72.0
+
+
+def _placed(rows, mode, **kw):
+    stats = {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=VIEWS, outlines=[SQ], placement=mode, stats=stats, **kw)
+    return stats
+
+
+def test_ring_v2_removes_a_crossing_ring_v1_makes():
+    """Callouts that do not overlap (even grown by the margin), where ring-v1's
+    leaders cross: ring-v2 must leave none, and without forcing anything."""
+    make = lambda: [_c(1, 1421, 611), _c(2, 632, 535), _c(3, 577, 582)]
+    r, m = _r_m()
+    v1 = make()
+    _placed(v1, "ring-v1")
+    assert _crossings_and_over(v1, r, m)[0] >= 1          # the fixture still bites
+    v2 = make()
+    stats = _placed(v2, "ring-v2")
+    assert _crossings_and_over(v2, r, m) == (0, 0)
+    assert stats["forced"] == 0
+
+
+def test_ring_v2_removes_a_leader_over_a_value_ring_v1_makes():
+    make = lambda: [_c(i + 1, 700 + 50 * i, 530) for i in range(8)] + [_c(9, 1470, 700)]
+    r, m = _r_m()
+    v1 = make()
+    _placed(v1, "ring-v1")
+    assert _crossings_and_over(v1, r, m)[1] >= 1          # the fixture still bites
+    v2 = make()
+    stats = _placed(v2, "ring-v2")
+    assert _crossings_and_over(v2, r, m)[1] == 0
+    assert stats["forced"] == 0
+
+
 def test_prior_rows_seed_the_guard_for_the_tray_pass():
     """Tray suggestions are placed after the confirmed rows: their leaders must
     not cross the confirmed leaders either (design §2.5)."""
     ink = InkMap(np.zeros((2000, 2000), dtype=bool))
-    confirmed = _rows()
-    place_balloons(confirmed, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring-v2")
-    tray = [_c(10, 1000, 560)]
-    place_balloons(tray, dpi=DPI, ink=ink, placement="ring-v2", prior=confirmed)
-    from app.pipeline.balloon_style import style_for_page
-    r = style_for_page(None).radius_pt * DPI / 72.0
-    cross, _ = _crossings_and_over(confirmed + tray, r, 2.5 * DPI / 72.0)
-    assert cross == 0
+    r, m = _r_m()
+    conf = _c(1, 1150, 960)
+    conf.balloon_xy = (850, 960)
+    alone = [_c(10, 1000, 1000)]
+    place_balloons(alone, dpi=DPI, ink=ink, placement="ring-v2")
+    assert _crossings_and_over([conf] + alone, r, m)[0] == 1   # the fixture still bites
+    tray = [_c(10, 1000, 1000)]
+    place_balloons(tray, dpi=DPI, ink=ink, placement="ring-v2", prior=[conf])
+    assert _crossings_and_over([conf] + tray, r, m)[0] == 0
+
+
+def test_a_tray_bubble_never_covers_a_confirmed_callout():
+    """A prior row's callout is a value on the page like any other: the tray
+    bubble must not sit on it, not merely keep its leader off it."""
+    from app.pipeline.place import _hits_box
+    ink = InkMap(np.zeros((2000, 2000), dtype=bool))
+    r, _ = _r_m()
+    # The tray row's preferred spot with nothing else on the page...
+    alone = [_c(10, 1000, 1000)]
+    place_balloons(alone, dpi=DPI, ink=ink, placement="ring-v2")
+    bx, by = alone[0].balloon_xy
+    # ...holds a confirmed callout, whose own bubble is well above it.
+    conf = _c(1, round(bx), round(by))
+    conf.balloon_xy = (round(bx), round(by) - 150)
+    tray = [_c(10, 1000, 1000)]
+    place_balloons(tray, dpi=DPI, ink=ink, placement="ring-v2", prior=[conf])
+    pad = r + 3.0 * DPI / 72.0
+    assert not _hits_box(tray[0].balloon_xy, pad, conf.target_region)
+
+
+def test_a_failing_check_pass_falls_back_to_ring_v1(monkeypatch):
+    """Never fatal (design §2.6): a raise anywhere in the ring-v2 checks places
+    that drawing by ring-v1, every row from scratch, and says so in stats."""
+    from app.pipeline.leaders import LeaderGuard
+
+    def boom(self, b, own_box):
+        raise RuntimeError("guard breaks")
+
+    v1 = _rows()
+    _placed(v1, "ring-v1")
+    monkeypatch.setattr(LeaderGuard, "ok", boom)
+    v2 = _rows()
+    stats = _placed(v2, "ring-v2")
+    assert [c.balloon_xy for c in v2] == [c.balloon_xy for c in v1]
+    assert stats["v2_failed"] == 1
+    assert stats["forced"] == 0 and stats["ring_bubbles"] == 4
+
+
+def test_a_spaced_run_sits_in_one_straight_row_under_ring_v2():
+    """The ring-v2 twin of the bunched-run test, at a pitch where the callouts
+    do not overlap: the guard must not break the ring's straight row."""
+    rows = [_c(i + 1, 950 + 50 * i, 530) for i in range(6)]
+    stats = {}
+    place_balloons(rows, dpi=DPI, short_side_pt=595,
+                   ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                   views=VIEWS, outlines=[SQ], placement="ring-v2", stats=stats)
+    ys = [r.balloon_xy[1] for r in rows]
+    assert ys == [pytest.approx(ys[0])] * 6
+    assert stats["ring_bubbles"] == 6 and stats["forced"] == 0
 
 
 def test_without_an_ink_map_ring_v2_is_the_fixed_offset():
