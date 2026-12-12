@@ -122,3 +122,20 @@ def test_suggestion_fields_default_to_nothing_so_old_dumps_load_unchanged():
     from app.models import Characteristic, ExtractionResult
     assert Characteristic(pos=1).suggested is False
     assert ExtractionResult(characteristics=[]).suggestions == []
+
+
+def test_table_regions_none_means_not_measured_and_survives_json():
+    """B3b ships as drop stage 4, and --reapply-policy can only re-derive it
+    from a dump that STORES the page's ruled tables. A dump from before this
+    field has none, which must read as None ("not measured", so reapply skips
+    the stage and counts the document), never [] ("measured, no table"),
+    which would silently claim stage 4 ran and dropped nothing. Both values
+    must survive a JSON round trip, or a stored dump would change meaning."""
+    from app.models import ExtractionResult
+    assert ExtractionResult(characteristics=[]).table_regions is None
+    old = ExtractionResult.model_validate_json('{"characteristics": []}')
+    assert old.table_regions is None
+    for value in (None, [], [(10, 20, 300, 400)]):
+        r = ExtractionResult(characteristics=[], table_regions=value)
+        back = ExtractionResult.model_validate_json(r.model_dump_json())
+        assert back.table_regions == value
