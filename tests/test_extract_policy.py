@@ -333,3 +333,52 @@ def test_extract_ships_v2_and_stores_no_ink_part(tmp_path, monkeypatch):
     polys = [o for o in res.view_outlines if o is not None]
     assert any(not any(_inside_poly(c.balloon_xy, p) for p in polys)
                for c in res.characteristics)
+
+
+def test_extract_places_suggestions_with_the_confirmed_rows_as_prior(tmp_path, monkeypatch):
+    """The tray pass is seeded with the confirmed balloons (F3.1), so a
+    suggestion's leader cannot cross a real balloon's."""
+    import fitz
+    import app.pipeline.extract as extract_mod
+
+    monkeypatch.setattr("app.pipeline.notes_block.locate_notes_block",
+                        lambda image, backend: None)
+    monkeypatch.setattr("app.pipeline.marks_block.locate_marks_block",
+                        lambda image: None)
+    monkeypatch.setattr("app.pipeline.title_block.locate_title_block",
+                        lambda image: None)
+    drawing = tmp_path / ("ink." + "pdf")
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=400)
+    spots = [(120, 120), (320, 120), (320, 280)]
+    for x, y in spots:
+        page.draw_rect(fitz.Rect(x - 40, y - 40, x + 100, y + 40), width=2)
+        page.insert_text((x, y), "8.6 +0.1", fontsize=10)
+    doc.save(drawing)
+    doc.close()
+    k = 300 / 72.0
+    dets = [Detection(box=b, kind="dimension", conf=0.9, inner_box=b)
+            for b in [(int((x - 2) * k), int((y - 12) * k),
+                       int((x + 40) * k), int((y + 3) * k)) for x, y in spots]]
+    monkeypatch.setattr(extract_mod, "detect_characteristics",
+                        lambda image, backend, **kw: dets)
+    real = extract_mod._policy_with_suggestions
+
+    def tray_last(results, *a, **kw):
+        kept, sugg = real(results, *a, **kw)
+        return kept[:-1], [*sugg, kept[-1]]
+    monkeypatch.setattr(extract_mod, "_policy_with_suggestions", tray_last)
+    calls = []
+    real_place = extract_mod.place_balloons
+
+    def spy(chars, *a, **kw):
+        calls.append((list(chars), kw.get("prior")))
+        return real_place(chars, *a, **kw)
+    monkeypatch.setattr(extract_mod, "place_balloons", spy)
+
+    res = extract_mod.extract(drawing, work_dir=tmp_path, dpi=300,
+                              backend=StubVLMBackend(detections=[], text="20"))
+    assert res.suggestions and res.characteristics
+    assert len(calls) >= 2
+    assert calls[1][1] is not None
+    assert [id(c) for c in calls[1][1]] == [id(c) for c in calls[0][0]]

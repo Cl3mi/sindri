@@ -122,14 +122,20 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
     dropped what the run kept would hand the client fewer balloons than the run.
 
-    `placement` "ring" (the default, F3 `ring-v1`) puts the outer band's bubbles
-    on a ring just outside each view's outline, in number order; it needs v4's
-    outlines, so under any other rule it is today's placement. "nearest" is the
-    pre-F3 placement, kept for the visual comparison. `place_stats_out`, a dict,
-    gets the ring pass's `ring_bubbles`, `ring_fallback` and `radius_px`."""
+    `placement` "ring" (the default) is the shipped rule, F3.1's `ring-v2`: the
+    outer band's bubbles sit on a ring just outside each view's outline, in
+    number order, and no leader crosses another or runs over a value. "ring-v1"
+    is F3 as measured and "ring-v2" names the shipped rule explicitly; the ring
+    needs v4's outlines, so under any other rule there is no ring, but
+    ring-v2 still guards the nearest search and hugs.
+    "nearest" is the pre-F3 placement, kept for the visual comparison. The
+    suggestions' pass gets the confirmed rows as `prior`, so a tray leader
+    cannot cross or cover a delivered one. `place_stats_out`, a dict, gets the
+    ring pass's `ring_bubbles`, `ring_fallback`, `radius_px`, `forced`,
+    `forced_ids` and `v2_failed` (of the confirmed rows' pass)."""
     if rule not in ("banded", "v2", "v3", "v4"):
         raise ValueError(f"unknown numbering rule {rule!r}")
-    if placement not in ("ring", "nearest"):
+    if placement not in ("ring", "ring-v1", "ring-v2", "nearest"):
         raise ValueError(f"unknown placement {placement!r}")
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
@@ -192,12 +198,14 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
     kept = number_characteristics(kept, views=views, title_box=title_box,
                                   outlines=outlines)
-    # Outlines only exist under v4, so v2/v3/banded keep today's placement
-    # whatever `placement` says. Suggestions never take the ring (tray rows).
+    # Outlines only exist under v4, so v2/v3/banded get no ring whatever
+    # `placement` says (ring-v2 still guards the nearest search for them).
+    # Suggestions never take the ring (tray rows).
     place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side,
                    views=views, title_box=title_box, outlines=outlines,
                    placement=placement, stats=place_stats_out)
-    place_balloons(kept_s, dpi=scale * 72.0, ink=ink, short_side_pt=short_side)
+    place_balloons(kept_s, dpi=scale * 72.0, ink=ink, short_side_pt=short_side,
+                   placement=placement, prior=kept)
     if views_out is not None:
         views_out.update(views=views, views_method=views_method, title_box=title_box,
                          view_outlines=outlines)
@@ -295,8 +303,10 @@ def main(argv=None) -> int:
                     help="v4 ships; v2 is the measured control; v3 (F1.3a ink parts) "
                          "was measured and not kept, so it is for the visual "
                          "comparison only, never the client")
-    ap.add_argument("--placement", choices=("ring", "nearest"), default="ring",
-                    help="nearest = the pre-F3 placement, for the visual comparison only")
+    ap.add_argument("--placement", choices=("ring", "ring-v2", "ring-v1", "nearest"),
+                    default="ring",
+                    help="ring = the shipped rule (ring-v2); ring-v1 = F3 as measured; "
+                         "nearest = pre-F3")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)

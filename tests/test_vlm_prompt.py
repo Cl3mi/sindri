@@ -309,4 +309,5 @@ def test_predict_extra_records_the_placement_rule():
     """F3: bubble positions follow the placement rule, so a dump must say which
     one it was placed by."""
     from app.eval.runner import _predict_extra
-    assert _predict_extra(detect_only=False)["placement"] == "ring-v1"
+    from app.pipeline.ring import PLACEMENT
+    assert _predict_extra(detect_only=False)["placement"] == PLACEMENT == "ring-v2"
