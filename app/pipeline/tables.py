@@ -8,7 +8,7 @@ GD&T frame (one row of cells) or pair of stacked frames qualifies.
 
 Never raises: a failure yields no tables, i.e. no balloon is dropped."""
 import sys
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image
@@ -89,3 +89,33 @@ def table_drop(c, regions: Sequence[Box]) -> bool:
     if c.target_region is None or c.kind == "gdt":
         return False
     return in_table(c.target_region, regions) and not FLAG_RULES["material_core"](c)
+
+
+# Shipped 2026-12-13 as drop stage 4 (docs/plans/2026-12-07-b3b-table-drop-result.md
+# §3): it passed its registration (train selected, test passes, dev not
+# exercised) and the client asked for it outright. Recorded in RunConfig.extra
+# and the review header under "table_drop", so a run with the stage never
+# looks like one without it. None switches the stage off (regions are still
+# measured and stored).
+TABLE_DROP = "b3b-v1"
+ACTIVE_TABLE_DROP: Optional[str] = TABLE_DROP
+
+# Plain language, like policy_rules.DROP_REASONS: the tray tooltip says WHY the
+# row is not ballooned, where the generic "low confidence" would be false.
+TABLE_REASON = "inside a table — tables are not ballooned; confirm to add"
+
+
+def move_table_rows(kept, suggestions, regions: Sequence[Box]):
+    """(kept, suggestions, n_moved): drop stage 4. Every CONFIRMED row that
+    `table_drop` fires on goes to the tray the way a stage 2+ drop does
+    (suggested, pos 0, its reason appended), so it is never deleted and never
+    exported unconfirmed. Existing suggestions are left as they are: they are
+    already not ballooned, and a second reason would misdescribe why."""
+    stay, moved = [], []
+    for c in kept:
+        (moved if table_drop(c, regions) else stay).append(c)
+    for c in moved:
+        c.suggested = True
+        c.pos = 0
+        c.review_reasons = [*c.review_reasons, TABLE_REASON]
+    return stay, [*suggestions, *moved], len(moved)

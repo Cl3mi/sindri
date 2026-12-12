@@ -45,6 +45,8 @@ def test_no_active_rules_leaves_run_config_as_it_was(monkeypatch):
     monkeypatch.setenv("SINDRI_DROP_PLAIN_RECTS", "0")   # the detect filter is on by default
     from app.pipeline import conventions as conv
     monkeypatch.setattr(conv, "ACTIVE", conv.BASELINE)
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)   # drop stage 4 (B3b)
     # "No active rules" means a baseline run, so the balloon style is baseline too.
     monkeypatch.setenv("SINDRI_BALLOON_CIRCLE_PT", "1.5")
     monkeypatch.setenv("SINDRI_BALLOON_LEADER_PT", "1.0")

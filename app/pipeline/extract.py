@@ -14,6 +14,7 @@ from app.pipeline.parser import parse_value
 from app.pipeline.ocr import get_backend
 from app.pipeline.review import review_flags
 from app.pipeline import policy_rules as pr
+from app.pipeline import tables as tbl
 from app.pipeline import notes_block as nb
 from app.pipeline import marks_block as mb
 from app.pipeline import title_block as tb
@@ -318,6 +319,21 @@ def _policy_with_suggestions(results, drop_stages=None, flag_rules=None):
     return kept, suggestions
 
 
+def _page_tables(image):
+    """The page's ruled tables (B3b), or None when finding them failed.
+
+    tables.table_regions already returns [] on its own errors; this guard is
+    for anything that escapes it, because a table stage must never fail a
+    drawing. None, not []: nothing was measured, and [] would claim the page
+    has no table (models.ExtractionResult.table_regions)."""
+    try:
+        return [tuple(r) for r in tbl.table_regions(image)]
+    except Exception as e:
+        print(f"[sindri.extract] table detection failed: {type(e).__name__}",
+              file=sys.stderr, flush=True)
+        return None
+
+
 def _apply_active_policy(results, drop_stages=None):
     """The kept flag and drop rules, through the SAME functions the offline
     pricing used -- so the price and the shipped behaviour cannot drift apart.
@@ -513,6 +529,15 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     read_regions = [c.target_region for c in results
                     if c.target_region is not None]
     results, suggestions = _policy_with_suggestions(results)
+    # Drop stage 4 (B3b): rows inside a ruled table go to the tray, after
+    # stages 1-3 and the flags, as it was priced. Tables are found on `image`,
+    # the page AS DRAWN: the title block is itself a table and is masked only
+    # on the detector's copy. The regions are stored so --reapply-policy can
+    # re-derive the stage from the dump alone.
+    table_regions = _page_tables(image)
+    if table_regions is not None and tbl.ACTIVE_TABLE_DROP:
+        results, suggestions, _ = tbl.move_table_rows(results, suggestions,
+                                                      table_regions)
 
     emit("place", "Placing balloons")
     # F1: number per view, clockwise from the outside in. Suggestions take part
@@ -566,4 +591,5 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
                             render_scale=render.scale,
                             views=views, views_method=views_method,
                             title_box=title_box, view_outlines=outlines,
-                            detect_stats=detect_stats)
+                            detect_stats=detect_stats,
+                            table_regions=table_regions)

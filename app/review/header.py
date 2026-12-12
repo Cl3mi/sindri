@@ -7,7 +7,7 @@ from typing import Union
 
 import fitz  # PyMuPDF
 
-from app.pipeline import balloon_style, conventions, numbering, ring
+from app.pipeline import balloon_style, conventions, numbering, ring, tables
 from app.pipeline import policy_rules as pr
 from app.pipeline import review as pipeline_review
 from app.pipeline.extract import active_crop_knobs
@@ -35,6 +35,8 @@ def build_header(pdf_path: Union[str, Path], consent: bool) -> dict:
         "pipeline": {
             "flag_rules": list(pr.ACTIVE_FLAG_RULES),
             "drop_stages": [list(s) for s in pr.ACTIVE_DROP_STAGES],
+            # Drop stage 4 (B3b, rows inside ruled tables to the tray); None = off.
+            "table_drop": tables.ACTIVE_TABLE_DROP,
             "crop_knobs": active_crop_knobs(),
             "low_conf": pipeline_review.LOW_CONF,
             "conventions": list(conventions.ACTIVE),

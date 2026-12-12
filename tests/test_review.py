@@ -156,12 +156,14 @@ def test_active_review_policy_reports_the_threshold_for_run_config_extra():
     # again here -- tests/test_policy_rules.py is the one authority for what
     # is currently kept, so a keep/revert decision there cannot desync this
     # assertion from it.
-    from app.pipeline import balloon_style, conventions as conv
+    from app.pipeline import balloon_style, conventions as conv, tables
     assert active_review_policy() == {
         "review_low_conf": LOW_CONF,
         "conventions": list(conv.ACTIVE),
         "flag_rules": list(pr.ACTIVE_FLAG_RULES),
         "drop_rules": list(pr.active_drop_rules()),
+        # drop stage 4 (B3b), shipped 2026-12-13
+        "table_drop": tables.ACTIVE_TABLE_DROP,
         # no "detect_filters": the plain-rect drop is off by default since r6
         # (docs/plans/2026-12-01-d1-result.md); it is recorded only when on
         "balloon_style": balloon_style.recorded(),   # F2 defaults differ from baseline
