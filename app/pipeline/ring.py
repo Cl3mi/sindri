@@ -9,7 +9,12 @@ order and leaders run roughly straight out, without crossing. Python only:
 the review UI never re-places a bubble."""
 import math
 
-PLACEMENT = "ring-v1"
+# The shipped placement rule, recorded in every dump, review header and
+# campaign bundle. ring-v1 was F3 (docs/plans/2026-12-07-f3-ring-placement-result.md):
+# its leaders crossed and ran over values. ring-v2 is F3.1
+# (docs/plans/2026-12-12-f3.1-clean-leaders-design.md): the same ring, with
+# every spot checked by leaders.LeaderGuard. place_balloons keeps ring-v1 by name.
+PLACEMENT = "ring-v2"
 RING_GAP_PT = 7.0       # bubble rim to outline: today's lead (half of gap_pt 14)
 
 

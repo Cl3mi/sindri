@@ -60,6 +60,14 @@ def test_guard_rejects_crossings_far_leaders_and_leaders_through_bubbles():
     assert not g.ok((150, 80), (100, 100, 120, 110))                  # sits on box 2's leader
 
 
+def test_placement_margin_is_the_renderers():
+    """The guard must keep leaders off a value by the clearance the export
+    actually leaves; a different margin would let a 'clean' spot render over one."""
+    from app.pipeline.ballooned_pdf import _MARGIN
+    from app.pipeline.place import _LEADER_MARGIN_PT
+    assert _LEADER_MARGIN_PT == _MARGIN
+
+
 def test_guard_copy_is_independent():
     g = _guard()
     h = g.copy()
