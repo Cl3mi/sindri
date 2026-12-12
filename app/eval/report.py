@@ -1015,6 +1015,25 @@ def compare_runs(a: RunReport, b: RunReport, seed: int = 13,
             f"this delta includes the parser change, not only the treatment. "
             f"State which conventions each side ran wherever this result is "
             f"quoted.")
+    # Drop stage 4 (B3b) is one more post-read stage, recorded on its own key
+    # (it is not in drop_rules), so the policy warning above cannot see it. A
+    # derived report applied it only where dumps store their tables: with any
+    # scored document unmeasured it is "partial", neither on nor off. A
+    # missing key and None both mean off (every run before B3b).
+    def _table_drop(r):
+        rp = r.reapplied_policy
+        if rp is not None and "table_drop" in rp:
+            if rp.get("table_drop") and (rp.get("table_drop_not_measured") or 0) > 0:
+                return "partial"
+            return rp.get("table_drop") or None
+        return (r.config.extra or {}).get("table_drop") or None
+    td_a, td_b = _table_drop(a), _table_drop(b)
+    if td_a != td_b:
+        warnings.append(
+            f"table drop differs: {td_a} -> {td_b}. Drop stage 4 (rows inside "
+            f"ruled tables to the tray) ran on one side only, or only on the "
+            f"dumps that store their tables (partial), so this delta includes "
+            f"it. State which side ran it wherever this result is quoted.")
     # reapplied_policy marks a report as DERIVED (score --reapply-policy
     # re-parsed and re-flagged a stored dump offline) rather than measured by
     # a predict run. Comparing a derived report against a measured one blends

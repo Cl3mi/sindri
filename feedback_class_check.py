@@ -97,12 +97,24 @@ def main(argv=None) -> int:
         for dump_path in candidates:
             dump = load_dump(dump_path)
             rows = [c for c in dump.result.characteristics if not c.suggested]
+            config = getattr(dump, "config", None)
+            if config is not None and (config.extra or {}).get("table_drop"):
+                # drop_tables=False below reproduces the export only on a
+                # pre-B3b dump. A flag only, never a value.
+                print(f"WARN {part}: dump predicted with drop stage 4 "
+                      f"(table_drop): its table rows are already in the tray",
+                      file=sys.stderr)
             # Banded, not the shipped rule: the client crossed balloons BY
             # NUMBER on round-1 exports, numbered before F1; any later rule
             # renumbers and no part could reproduce their table again.
             rows, _ = refresh_rows(rows, drawing,
                                    dump.result.render_scale or dump.scale,
-                                   drop_boxed=not a.keep_boxed, rule="banded")
+                                   drop_boxed=not a.keep_boxed, rule="banded",
+                                   # Round-1 exports predate B3b (drop stage 4)
+                                   # and ballooned table cells; traying them
+                                   # would shift every later number. Exact on
+                                   # pre-B3b dumps only (warned about above).
+                                   drop_tables=False)
             got = {**part_counts(rows, marks, table, names),
                    "run": dump_path.parent.name}
             if got["measured"]:

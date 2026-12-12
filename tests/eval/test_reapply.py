@@ -239,3 +239,65 @@ def test_reapply_prices_a_named_flag_rule_through_the_real_policy():
     assert [c.raw_text for c in out.result.suggestions] == ["S235JR"]
     out = reapply_current_code(_dump([row]))
     assert [c.raw_text for c in out.result.characteristics] == ["S235JR"]
+
+
+# --- drop stage 4 (B3b): only where the dump STORES its tables --------------
+
+TABLE = (0.0, 0.0, 200.0, 100.0)
+
+
+def _table_dump(regions):
+    inside = _tray_row()                                    # centre (50, 20)
+    outside = _tray_row(pos=2, target_region=(800.0, 600.0, 900.0, 640.0))
+    d = _dump([inside, outside])
+    d.result.table_regions = regions
+    return d
+
+
+def test_reapply_applies_the_table_stage_where_regions_are_stored():
+    """A dump predicted with B3b stores its page's tables, so today's code
+    re-derives stage 4 exactly: the row inside goes to the tray with the
+    table reason, the one outside stays a balloon."""
+    from app.pipeline.tables import TABLE_REASON
+    out = reapply_current_code(_table_dump([TABLE]))
+    assert [c.pos for c in out.result.characteristics] == [2]
+    assert len(out.result.suggestions) == 1
+    assert out.result.suggestions[0].suggested
+    assert TABLE_REASON in out.result.suggestions[0].review_reasons
+
+
+def test_reapply_skips_the_table_stage_on_a_dump_without_regions():
+    """None = not measured (every dump from before B3b shipped). Reapply
+    cannot know the page's tables, so it leaves the rows alone; the runner
+    counts such documents as table_drop_not_measured instead."""
+    out = reapply_current_code(_table_dump(None))
+    assert [c.pos for c in out.result.characteristics] == [1, 2]
+    assert not out.result.suggestions
+
+
+def test_reapplying_a_stage_4_dump_is_idempotent():
+    """A dump predicted WITH stage 4 already holds the table row in its
+    suggestions; reapply starts from characteristics + suggestions and must
+    land on the same split, with the reason once, not twice."""
+    from app.pipeline.tables import TABLE_REASON
+    once = reapply_current_code(_table_dump([TABLE]))
+    twice = reapply_current_code(once)
+    assert [c.pos for c in twice.result.characteristics] == [2]
+    assert twice.result.suggestions[0].review_reasons.count(TABLE_REASON) == 1
+
+
+def test_pinned_bases_never_get_the_table_stage():
+    """class_check, drop_check and policy_check price against PINNED bases
+    (CLAUDE.md §2) by naming their stages; stage 4 must not leak into them,
+    or every pinned control would move when a new dump stores tables."""
+    from app.pipeline import policy_rules as pr
+    out = reapply_current_code(_table_dump([TABLE]),
+                               drop_stages=pr.ACTIVE_DROP_STAGES)
+    assert [c.pos for c in out.result.characteristics] == [1, 2]
+
+
+def test_the_table_stage_follows_its_switch(monkeypatch):
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
+    out = reapply_current_code(_table_dump([TABLE]))
+    assert [c.pos for c in out.result.characteristics] == [1, 2]

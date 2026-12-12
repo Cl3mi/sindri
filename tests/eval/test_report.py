@@ -988,6 +988,59 @@ def test_comparison_is_quiet_when_neither_side_has_conventions():
                    for w in compare_runs(a, b, seed=13)["warnings"])
 
 
+def _with_table_drop(run, table_drop=None, reapplied=None):
+    extra = {} if table_drop is None else {"table_drop": table_drop}
+    run.config = RunConfig(model_id="stub", extra=extra)
+    if reapplied is not None:
+        run.reapplied_policy = reapplied
+    return run
+
+
+def _warns_table(cmp):
+    return any("table drop differs" in w for w in cmp["warnings"])
+
+
+def test_comparison_warns_when_one_native_run_has_the_table_stage():
+    """Drop stage 4 (B3b) is a post-read policy stage like flag/drop rules,
+    but it is recorded on its own key (table_drop), which the policy warning
+    never reads: without this a run with it and one without compare quietly."""
+    a = _with_table_drop(_run("a", [10.0, 12.0]))
+    b = _with_table_drop(_run("b", [9.0, 11.0]), "b3b-v1")
+    assert _warns_table(compare_runs(a, b, seed=13))
+
+
+def test_comparison_warns_when_a_derived_side_applied_the_stage_only_partly():
+    """--reapply-policy applies stage 4 only on dumps that store their tables;
+    with any scored document unmeasured, the derived side is neither on nor
+    off, and comparing it to a native run with the stage would credit the
+    missing stage to the treatment."""
+    a = _with_table_drop(_run("a", [10.0, 12.0]), "b3b-v1")
+    b = _with_table_drop(_run("b", [9.0, 11.0]), reapplied={
+        "flag_rules": [], "drop_rules": [], "reparsed": True,
+        "table_drop": "b3b-v1", "table_drop_not_measured": 3})
+    assert _warns_table(compare_runs(a, b, seed=13))
+
+
+def test_two_runs_without_the_table_stage_compare_quietly():
+    """A missing key (every run before B3b) and an explicit None both mean
+    off, so they must not warn against each other."""
+    a = _with_table_drop(_run("a", [10.0, 12.0]))
+    b = _with_table_drop(_run("b", [9.0, 11.0]), reapplied={
+        "flag_rules": [], "drop_rules": [], "reparsed": True,
+        "table_drop": None, "table_drop_not_measured": None})
+    assert not _warns_table(compare_runs(a, b, seed=13))
+    c = _with_table_drop(_run("c", [9.0, 11.0]))
+    assert not _warns_table(compare_runs(a, c, seed=13))
+
+
+def test_a_fully_measured_derived_run_matches_a_native_run_with_the_stage():
+    a = _with_table_drop(_run("a", [10.0, 12.0]), "b3b-v1")
+    b = _with_table_drop(_run("b", [9.0, 11.0]), reapplied={
+        "flag_rules": [], "drop_rules": [], "reparsed": True,
+        "table_drop": "b3b-v1", "table_drop_not_measured": 0})
+    assert not _warns_table(compare_runs(a, b, seed=13))
+
+
 def test_a_reapplied_report_is_read_by_its_reapplied_conventions():
     """The dump config of a --reapply-policy report is stale (it names what the
     dump was predicted with); the conventions it was re-parsed under are in

@@ -79,9 +79,51 @@ def test_reapply_policy_scores_with_the_active_rules_and_says_so(
     assert r["reapplied_policy"] == {"flag_rules": ["nondim_kind"],
                                      "drop_rules": ["empty_read"],
                                      "conventions": list(conv.ACTIVE),
+                                     "table_drop": "b3b-v1",
+                                     # the dump predates stored tables
+                                     "table_drop_not_measured": 1,
                                      "reparsed": True}
     assert r["taxonomy"].get("false_detection", 0) == 0   # empty read dropped
     assert r["taxonomy"].get("escaped_error", 0) == 0     # gdt row flagged
+
+
+def test_reapply_counts_documents_whose_tables_were_never_stored(tmp_path):
+    """Drop stage 4 needs the page's tables, which only dumps predicted since
+    B3b shipped store. A derived price over older dumps silently lacks the
+    stage on those documents (the plain-rectangle filter's trap, D1), so the
+    report and its digest say how many: 0 once every dump stores them."""
+    from app.eval.dump import save_dump
+    dumps, golds = _setup()
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--reapply-policy") == 0
+    r = json.loads((tmp_path / "r.report.json").read_text())
+    assert r["reapplied_policy"]["table_drop_not_measured"] == 1
+    d = dumps["D"]
+    d.result.table_regions = []
+    for p in run.iterdir():
+        p.unlink()
+    save_dump(d, run)
+    assert _score(tmp_path, run, gold_dir, "--reapply-policy") == 0
+    r = json.loads((tmp_path / "r.report.json").read_text())
+    assert r["reapplied_policy"]["table_drop_not_measured"] == 0
+    from app.eval.report import summarize
+    from app.eval.models import RunReport
+    from app.eval.anon import Anonymizer
+    rep = RunReport.model_validate_json((tmp_path / "r.report.json").read_text())
+    dg = summarize(rep, Anonymizer.ephemeral())
+    assert dg["reapplied_policy"]["table_drop_not_measured"] == 0
+
+
+def test_no_not_measured_count_when_the_table_stage_is_off(tmp_path, monkeypatch):
+    """With the stage off nothing was skipped for lack of tables, so a count
+    would describe a stage that never ran: None, not a number."""
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--reapply-policy") == 0
+    r = json.loads((tmp_path / "r.report.json").read_text())
+    assert r["reapplied_policy"]["table_drop"] is None
+    assert r["reapplied_policy"]["table_drop_not_measured"] is None
 
 
 def test_plain_score_records_no_reapplied_policy(tmp_path):

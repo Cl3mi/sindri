@@ -157,3 +157,10 @@ class ExtractionResult(BaseModel):
     # detect.detect_characteristics). None = not measured, as in every dump from
     # before D1 -- never a plausible-looking zero.
     detect_stats: Optional[Dict[str, int]] = None
+    # B3b (drop stage 4): the ruled tables found on the UNMASKED page
+    # (tables.table_regions), render pixels. Stored because a table is a
+    # property of the page, which no dump keeps, and --reapply-policy must be
+    # able to re-derive the stage from the dump alone. None = not measured
+    # (every dump from before B3b shipped: reapply then skips the stage and
+    # counts the document), [] = measured, no table -- never a lying [].
+    table_regions: Optional[List[Tuple[float, float, float, float]]] = None

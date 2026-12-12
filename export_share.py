@@ -26,6 +26,9 @@ re-read, re-parse or re-apply the review policy: values are as the dump has them
 The plain-rectangle filter follows the pipeline's switch -- OFF by default since
 r6 (docs/plans/2026-12-01-d1-result.md); SINDRI_DROP_PLAIN_RECTS=1 drops boxed
 note numbers / datum letters / basic dimensions again. --keep-boxed forces it off.
+Drop stage 4 (B3b, rows inside ruled tables to the tray, so never exported) is
+applied on this tool's own render, following the pipeline's switch, so a share
+pack stops ballooning tables even from a dump predicted before B3b shipped.
 
 --run is a run directory name under <root>/runs, or a path. Hashes are the ids
 `runner summary` prints; they resolve here against the dumps, so no real part
@@ -39,6 +42,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image
 
@@ -87,7 +91,8 @@ def check_out_dir(out, root) -> None:
 def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
                    v2_views_out=None, v3_stats_out=None, rule: str = "v4",
-                   placement: str = "ring", place_stats_out=None):
+                   placement: str = "ring", place_stats_out=None,
+                   drop_tables: Optional[bool] = None, table_stats_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -132,7 +137,19 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     suggestions' pass gets the confirmed rows as `prior`, so a tray leader
     cannot cross or cover a delivered one. `place_stats_out`, a dict, gets the
     ring pass's `ring_bubbles`, `ring_fallback`, `radius_px`, `forced`,
-    `forced_ids` and `v2_failed` (of the confirmed rows' pass)."""
+    `forced_ids` and `v2_failed` (of the confirmed rows' pass).
+
+    `drop_tables` None (the default) follows the pipeline's switch
+    (`tables.ACTIVE_TABLE_DROP`, on since B3b shipped), as `drop_boxed`
+    does; when on it applies drop stage 4 (B3b) on
+    this render: confirmed rows inside a ruled table join the suggestions,
+    tagged as the pipeline tags them, BEFORE numbering, so a share pack or
+    campaign bundle stops ballooning tables with no GPU run. A moved row is
+    not a dropped one, so n_dropped does not count it; `table_stats_out`, a
+    dict, gets `tables` (regions found, None when not looked for) and
+    `to_tray`, and `views_out` gets the regions as `table_regions`. False
+    reproduces an export made before B3b (feedback_class_check's round-1
+    numbers, numbering_check's recorded measurements)."""
     if rule not in ("banded", "v2", "v3", "v4"):
         raise ValueError(f"unknown numbering rule {rule!r}")
     if placement not in ("ring", "ring-v1", "ring-v2", "nearest"):
@@ -140,6 +157,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
         drop_boxed = drop_plain_rectangles_enabled()
+    if drop_tables is None:
+        from app.pipeline import tables as _tables
+        drop_tables = bool(_tables.ACTIVE_TABLE_DROP)
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
         # The float dpi, not a rounded one: a clamped dump's scale is not an
@@ -167,6 +187,22 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                 return [c for c in cs
                         if not (c.target_region and bx.in_plain_rectangle(c.target_region, rects))]
             kept, kept_s = unboxed(rows), unboxed(suggestions)
+            # Drop stage 4 (B3b) after the boxed drop, as extract.py runs it
+            # after the policy: on the page as rendered here (unmasked, the
+            # title block is a table too), and before views and numbering.
+            table_regions, moved = None, 0
+            if drop_tables:
+                from app.pipeline import tables
+                # None on a CV failure: reported as not measured, nothing moves.
+                found = tables.table_regions_or_none(im)
+                if found is not None:
+                    table_regions = [tuple(r) for r in found]
+                    kept, kept_s, moved = tables.move_table_rows(kept, kept_s,
+                                                                 table_regions)
+            if table_stats_out is not None:
+                table_stats_out.update(
+                    tables=None if table_regions is None else len(table_regions),
+                    to_tray=moved)
             # Views come from the rows that SURVIVE the boxed drop, as in
             # extract.py (which detects after its policy drop): a dropped row's
             # anchor must not shape the clusters the survivors are numbered by.
@@ -208,16 +244,18 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    placement=placement, prior=kept)
     if views_out is not None:
         views_out.update(views=views, views_method=views_method, title_box=title_box,
-                         view_outlines=outlines)
+                         view_outlines=outlines, table_regions=table_regions)
     return kept, kept_s, len(rows) + len(suggestions) - len(kept) - len(kept_s)
 
 
 def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None,
-                 rule: str = "v4", placement: str = "ring"):
+                 rule: str = "v4", placement: str = "ring",
+                 drop_tables: Optional[bool] = None):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
-    client-share export writes (it never exports suggestions)."""
+    client-share export writes (it never exports suggestions, so a table row
+    moved to the tray is simply not exported)."""
     kept, _, n = refresh_result(rows, pdf_path, scale, drop_boxed, rule=rule,
-                                placement=placement)
+                                placement=placement, drop_tables=drop_tables)
     return kept, n
 
 

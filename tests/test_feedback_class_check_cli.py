@@ -88,9 +88,10 @@ def world(tmp_path, monkeypatch):
         seen.setdefault("dumps", []).append(Path(path))
         return dump
 
-    def fake_refresh(rows, drawing, scale, drop_boxed=True, rule="v4"):
+    def fake_refresh(rows, drawing, scale, drop_boxed=True, rule="v4",
+                     drop_tables=True):
         seen["rows"], seen["scale"], seen["drop_boxed"] = rows, scale, drop_boxed
-        seen["rule"] = rule
+        seen["rule"], seen["drop_tables"] = rule, drop_tables
         return rows, 0
 
     monkeypatch.setattr("app.eval.dump.load_dump", fake_load)
@@ -123,6 +124,31 @@ def test_rows_are_numbered_as_the_client_s_export_was(world):
     again (every run since F1 would report NOT MEASURED)."""
     cli.main(world.args)
     assert world.seen["rule"] == "banded"
+
+
+def test_rows_keep_their_table_balloons_as_the_client_s_export_did(world):
+    """Round-1 exports predate B3b (drop stage 4), so they ballooned table
+    cells; trays them now would shift every later number and no part could
+    reproduce the client's table."""
+    cli.main(world.args)
+    assert world.seen["drop_tables"] is False
+
+
+def test_a_dump_predicted_with_the_table_stage_is_warned_about(world, monkeypatch,
+                                                               capsys):
+    """drop_tables=False reproduces the export only on a pre-B3b dump; one
+    predicted with stage 4 already holds its table rows in the tray."""
+    import app.eval.dump as dump_mod
+    real = dump_mod.load_dump
+
+    def with_stage(path):
+        d = real(path)          # the fixture's fake dump
+        d.config = SimpleNamespace(extra={"table_drop": "b3b-v1"})
+        return d
+    monkeypatch.setattr(dump_mod, "load_dump", with_stage)
+    cli.main(world.args)
+    err = capsys.readouterr().err
+    assert "WARN" in err and "already in the tray" in err
 
 
 def test_main_exits_zero_when_every_part_is_measured(world):
