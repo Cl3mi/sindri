@@ -114,6 +114,18 @@ def test_reapply_counts_documents_whose_tables_were_never_stored(tmp_path):
     assert dg["reapplied_policy"]["table_drop_not_measured"] == 0
 
 
+def test_no_not_measured_count_when_the_table_stage_is_off(tmp_path, monkeypatch):
+    """With the stage off nothing was skipped for lack of tables, so a count
+    would describe a stage that never ran: None, not a number."""
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--reapply-policy") == 0
+    r = json.loads((tmp_path / "r.report.json").read_text())
+    assert r["reapplied_policy"]["table_drop"] is None
+    assert r["reapplied_policy"]["table_drop_not_measured"] is None
+
+
 def test_plain_score_records_no_reapplied_policy(tmp_path):
     run, gold_dir = _write(tmp_path)
     assert _score(tmp_path, run, gold_dir) == 0

@@ -26,6 +26,9 @@ re-read, re-parse or re-apply the review policy: values are as the dump has them
 The plain-rectangle filter follows the pipeline's switch -- OFF by default since
 r6 (docs/plans/2026-12-01-d1-result.md); SINDRI_DROP_PLAIN_RECTS=1 drops boxed
 note numbers / datum letters / basic dimensions again. --keep-boxed forces it off.
+Drop stage 4 (B3b, rows inside ruled tables to the tray, so never exported) is
+applied on this tool's own render, following the pipeline's switch, so a share
+pack stops ballooning tables even from a dump predicted before B3b shipped.
 
 --run is a run directory name under <root>/runs, or a path. Hashes are the ids
 `runner summary` prints; they resolve here against the dumps, so no real part

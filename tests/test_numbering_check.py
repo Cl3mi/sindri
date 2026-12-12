@@ -240,6 +240,22 @@ def test_measure_keeps_table_rows_like_every_recorded_measurement(corpus, monkey
     assert seen and all(v is False for v in seen)
 
 
+def test_measure_warns_on_a_dump_predicted_with_the_table_stage(corpus, capsys):
+    """drop_tables=False reproduces the pre-B3b row set only on a pre-B3b dump;
+    a dump predicted with stage 4 already holds its table rows in the tray,
+    which the measurement must say (a flag, never a value)."""
+    tmp, runs, originals = corpus
+    path = runs / "r5-control" / f"{DOC}.pred.json"
+    d = load_dump(path)
+    d.config = RunConfig(extra={"table_drop": "b3b-v1"})
+    path.unlink()
+    save_dump(d, runs / "r5-control")
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    err = capsys.readouterr().err
+    assert "WARN" in err and "already in the tray" in err
+    assert DOC not in err
+
+
 def test_v2_is_run_on_the_same_points_and_views_with_no_outlines(corpus, monkeypatch):
     """v4's views carry outlines; the control must not see them, or v2 would
     silently become v4 and the comparison would measure nothing."""

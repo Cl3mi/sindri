@@ -124,6 +124,11 @@ def _measure(dump_path: Path, originals: Path):
         return None, dump, None, "no_drawing"
     res = dump.result
     scale = res.render_scale or dump.scale
+    if (dump.config.extra or {}).get("table_drop"):
+        # drop_tables=False below reproduces the pre-B3b row set only on a
+        # pre-B3b dump. A flag only: no id, no value.
+        print("WARN: a dump predicted with drop stage 4 (table_drop): its table "
+              "rows are already in the tray", file=sys.stderr)
     vo = {}
     # Copies: refresh_result renumbers and re-places in place, and the
     # source dump must stay as stored for _renumbered. Confirmed rows only as
@@ -139,7 +144,8 @@ def _measure(dump_path: Path, originals: Path):
             # drop on; the product default turned off at r6 must not move them.
             drop_boxed=True,
             # Pinned OFF for the same reason: every recorded F1/F3 measurement
-            # ran without drop stage 4 (B3b, shipped 2026-12-13).
+            # ran without drop stage 4 (B3b, shipped 2026-12-13). This
+            # reproduces that only on pre-B3b dumps (warned about above).
             drop_tables=False,
             # Explicit, so a later default cannot silently change which rule
             # this side measures. v2 needs no second detection: it uses the

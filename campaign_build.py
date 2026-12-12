@@ -66,10 +66,13 @@ def _run_config_facts(config) -> dict:
 
 
 def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
-                group: str, run: str, doc_hash: str) -> Path:
+                group: str, run: str, doc_hash: str,
+                table_stats_out: dict = None) -> Path:
     """Build <out>/<doc_hash>/ atomically: everything goes into a hidden temp
     dir that is renamed into place only once complete, so an interrupted or
-    failing build never leaves an entry the loader would take as whole."""
+    failing build never leaves an entry the loader would take as whole.
+    `table_stats_out`, a dict, gets refresh_result's drop-stage-4 counts
+    (`tables`, `to_tray`)."""
     out = Path(out)
     entry = out / doc_hash
     tmp = out / f".{doc_hash}.tmp"
@@ -83,12 +86,19 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
         # so a page that no longer renders at the dump's scale must refuse the
         # entry -- a PDF export may keep stored rows, this may not. page.png
         # is the very render the boxes were checked against.
-        vo = {}
+        vo, ts = {}, {}
         rows, suggestions, _ = refresh_result(
             res.characteristics, pdf_path, scale, suggestions=res.suggestions,
-            strict=True, page_out=tmp / "page.png", views_out=vo)
+            strict=True, page_out=tmp / "page.png", views_out=vo,
+            table_stats_out=ts)
         # refresh_result applied drop stage 4 (B3b) on this render by the
         # pipeline's switch, which campaign.json's policy below records.
+        if table_stats_out is not None:
+            table_stats_out.update(ts)
+        # A switched-off (or failed) refresh measured no tables: keep what the
+        # dump stores rather than overwrite it with None.
+        if vo.get("table_regions") is None:
+            vo["table_regions"] = res.table_regions
         _check_ids([*rows, *suggestions])
         res = res.model_copy(update={"characteristics": rows,
                                      "suggestions": suggestions,
@@ -153,7 +163,7 @@ def main(argv=None) -> int:
     m = json.loads(Path(args.manifest).expanduser().read_text(encoding="utf-8"))
     roles = m.get("roles") or {}
     anon = Anonymizer()
-    failed = 0
+    failed = to_tray = 0
     for entry in m["runs"]:
         run_dir = root / "runs" / entry["run"]
         by_hash = {anon(p.name[:-len(_PRED)]): p for p in run_dir.glob(f"*{_PRED}")}
@@ -179,9 +189,10 @@ def main(argv=None) -> int:
                 print(f"SKIP {h}: {why}", file=sys.stderr)
                 failed += 1
                 continue
+            ts = {}
             try:
                 build_entry(dump_path, pdf, out, campaign=args.name, group=roles[h],
-                            run=entry["run"], doc_hash=h)
+                            run=entry["run"], doc_hash=h, table_stats_out=ts)
             except ScaleMismatch:
                 print(f"SKIP {h}: page no longer renders at the dump's scale",
                       file=sys.stderr)
@@ -194,9 +205,13 @@ def main(argv=None) -> int:
                 print(f"SKIP {h}: {type(e).__name__}", file=sys.stderr)
                 failed += 1
                 continue
-            print(f"ok   {h} ({roles[h]})")
+            # A count only: balloons drop stage 4 (B3b) moved to the tray.
+            moved = ts.get("to_tray", 0)
+            to_tray += moved
+            print(f"ok   {h} ({roles[h]}) table_to_tray={moved}")
     n = sum(1 for p in out.iterdir() if p.is_dir() and not p.name.startswith("."))
-    print(f"\n{n} drawings in {out}" + (f"  ({failed} FAILED -- see above)" if failed else ""))
+    print(f"\n{n} drawings in {out}, table rows to tray: {to_tray}"
+          + (f"  ({failed} FAILED -- see above)" if failed else ""))
     return 1 if failed else 0
 
 

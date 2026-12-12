@@ -217,6 +217,46 @@ def test_a_failing_entry_is_skipped_by_type_and_the_rest_still_build(
     assert (out / hg / "campaign.json").is_file()
 
 
+def test_the_summary_counts_table_rows_moved_to_the_tray(
+        tmp_path, sample_pdf, monkeypatch, capsys):
+    """The operator sees how many balloons drop stage 4 (B3b) moved to the
+    tray while building, as a count only (never a value or real id)."""
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "table_regions_or_none",
+                        lambda image, *a, **kw: [(30, 30, 130, 80)])
+    root, man, hb, hg = _root(tmp_path, sample_pdf, monkeypatch)
+    campaign_build.main(["--root", str(root), "--manifest", str(man),
+                         "--name", "p", "--out", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert f"ok   {hg} (great) table_to_tray=1" in out
+    assert "table rows to tray: 1" in out
+
+
+def test_a_switched_off_bundle_keeps_the_dump_s_stored_regions(
+        tmp_path, sample_pdf, monkeypatch):
+    """With the stage off refresh_result measures nothing (table_regions
+    None); that must not overwrite the regions the dump already stores."""
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
+    stored = [(1.0, 2.0, 3.0, 4.0)]
+    captured = {}
+    real = campaign_build.result_payload
+
+    def spy(res):
+        captured["regions"] = res.table_regions
+        return real(res)
+    monkeypatch.setattr(campaign_build, "result_payload", spy)
+    path = _dump(tmp_path, sample_pdf)
+    from app.eval.dump import load_dump
+    d = load_dump(path)
+    d.result.table_regions = stored
+    path.unlink()
+    save_dump(d, tmp_path / "runs" / "r5-control")
+    campaign_build.build_entry(path, sample_pdf, tmp_path / "bundle", campaign="p",
+                               group="great", run="r", doc_hash="aa")
+    assert captured["regions"] == stored
+
+
 def test_a_rerun_keeps_complete_entries(tmp_path, sample_pdf, monkeypatch, capsys):
     root, man, hb, hg = _root(tmp_path, sample_pdf, monkeypatch)
     out = tmp_path / "out"

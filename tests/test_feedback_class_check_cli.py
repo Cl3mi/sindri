@@ -134,6 +134,23 @@ def test_rows_keep_their_table_balloons_as_the_client_s_export_did(world):
     assert world.seen["drop_tables"] is False
 
 
+def test_a_dump_predicted_with_the_table_stage_is_warned_about(world, monkeypatch,
+                                                               capsys):
+    """drop_tables=False reproduces the export only on a pre-B3b dump; one
+    predicted with stage 4 already holds its table rows in the tray."""
+    import app.eval.dump as dump_mod
+    real = dump_mod.load_dump
+
+    def with_stage(path):
+        d = real(path)          # the fixture's fake dump
+        d.config = SimpleNamespace(extra={"table_drop": "b3b-v1"})
+        return d
+    monkeypatch.setattr(dump_mod, "load_dump", with_stage)
+    cli.main(world.args)
+    err = capsys.readouterr().err
+    assert "WARN" in err and "already in the tray" in err
+
+
 def test_main_exits_zero_when_every_part_is_measured(world):
     (world.marks / "bad.marks.json").unlink()
     assert cli.main(world.args) == 0

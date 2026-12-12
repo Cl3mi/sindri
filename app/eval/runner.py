@@ -1337,8 +1337,10 @@ def _cmd_score(args):
         # B3b shipped): stage 4 could not be re-derived there, so the derived
         # number lacks it on exactly these -- the plain-rectangle filter's trap
         # (D1), said out loud instead of silently. 0 = the stage ran on all.
-        reapplied["table_drop_not_measured"] = sum(
-            dumps[d].result.table_regions is None for d in doc_ids)
+        # None when the stage is off: nothing was skipped for lack of tables.
+        reapplied["table_drop_not_measured"] = (
+            sum(dumps[d].result.table_regions is None for d in doc_ids)
+            if reapplied.get("table_drop") else None)
     report.reapplied_policy = reapplied
     _write_checked(report_target, report.model_dump_json(indent=1),
                    CLIENT_FILE_MODE)
