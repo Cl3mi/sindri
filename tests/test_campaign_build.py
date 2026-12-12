@@ -84,7 +84,7 @@ def test_a_table_row_reaches_the_bundle_as_a_suggestion(tmp_path, sample_pdf,
     bundle's own render, so an old dump's table balloon arrives as a
     suggestion, never as a confirmed balloon and never deleted."""
     from app.pipeline import tables
-    monkeypatch.setattr(tables, "table_regions",
+    monkeypatch.setattr(tables, "table_regions_or_none",
                         lambda image, *a, **kw: [(30, 30, 130, 80)])
     entry = campaign_build.build_entry(_dump(tmp_path, sample_pdf), sample_pdf,
                                        tmp_path / "bundle", campaign="p", group="great",

@@ -322,12 +322,13 @@ def _policy_with_suggestions(results, drop_stages=None, flag_rules=None):
 def _page_tables(image):
     """The page's ruled tables (B3b), or None when finding them failed.
 
-    tables.table_regions already returns [] on its own errors; this guard is
-    for anything that escapes it, because a table stage must never fail a
-    drawing. None, not []: nothing was measured, and [] would claim the page
-    has no table (models.ExtractionResult.table_regions)."""
+    tables.table_regions_or_none returns None on its own errors (not
+    table_regions, whose [] would be stored as "measured, no table":
+    models.ExtractionResult.table_regions); this guard is for anything that
+    escapes it, because a table stage must never fail a drawing."""
     try:
-        return [tuple(r) for r in tbl.table_regions(image)]
+        regions = tbl.table_regions_or_none(image)
+        return None if regions is None else [tuple(r) for r in regions]
     except Exception as e:
         print(f"[sindri.extract] table detection failed: {type(e).__name__}",
               file=sys.stderr, flush=True)

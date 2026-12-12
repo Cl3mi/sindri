@@ -184,8 +184,12 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
             table_regions, moved = None, 0
             if drop_tables:
                 from app.pipeline import tables
-                table_regions = [tuple(r) for r in tables.table_regions(im)]
-                kept, kept_s, moved = tables.move_table_rows(kept, kept_s, table_regions)
+                # None on a CV failure: reported as not measured, nothing moves.
+                found = tables.table_regions_or_none(im)
+                if found is not None:
+                    table_regions = [tuple(r) for r in found]
+                    kept, kept_s, moved = tables.move_table_rows(kept, kept_s,
+                                                                 table_regions)
             if table_stats_out is not None:
                 table_stats_out.update(
                     tables=None if table_regions is None else len(table_regions),

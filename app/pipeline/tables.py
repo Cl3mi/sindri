@@ -58,8 +58,19 @@ def _groups(cells: List[Box]) -> List[List[Box]]:
 
 def table_regions(image: Image.Image, min_side: int = 12,
                   max_area_frac: float = 0.05) -> List[Box]:
-    from app.pipeline.boxes import _find_rectangles
+    """The regions, [] on any failure: what table_check priced with, where a
+    failure simply drops nothing. Never STORE this result -- a failure would
+    read as "measured, no table"; use table_regions_or_none for that."""
+    out = table_regions_or_none(image, min_side, max_area_frac)
+    return [] if out is None else out
+
+
+def table_regions_or_none(image: Image.Image, min_side: int = 12,
+                          max_area_frac: float = 0.05) -> Optional[List[Box]]:
+    """The regions, or None when finding them failed (not measured), so a
+    stored dump can tell a CV failure from a page without tables."""
     try:
+        from app.pipeline.boxes import _find_rectangles
         gray = np.array(image.convert("L"))
         cells = _find_rectangles(gray, min_side, max_area_frac)
         out = []
@@ -72,7 +83,7 @@ def table_regions(image: Image.Image, min_side: int = 12,
     except Exception as e:                       # never fatal, as boxes.py
         print(f"[sindri.tables] table detection failed: {type(e).__name__}",
               file=sys.stderr, flush=True)
-        return []
+        return None
 
 
 def in_table(box, regions: Sequence[Box]) -> bool:

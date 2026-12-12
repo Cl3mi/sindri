@@ -100,7 +100,7 @@ def test_extract_stores_the_regions_and_trays_the_table_row(
     def fake_regions(image, *a, **kw):
         seen.append(image)
         return [REGION]
-    monkeypatch.setattr(tables, "table_regions", fake_regions)
+    monkeypatch.setattr(tables, "table_regions_or_none", fake_regions)
     res = _extract(quiet_page, sample_pdf, tmp_path)
     assert len(seen) == 1                       # computed ONCE per page
     assert res.table_regions == [REGION]
@@ -132,7 +132,7 @@ def test_extract_finds_tables_on_the_unmasked_page(
     monkeypatch.setattr(tb_mod, "read_title_block", lambda image, r, b: [])
     monkeypatch.setattr(tb_mod, "mask_region", fake_mask)
     seen = []
-    monkeypatch.setattr(tables, "table_regions",
+    monkeypatch.setattr(tables, "table_regions_or_none",
                         lambda image, *a, **kw: seen.append(image) or [])
     _extract(quiet_page, sample_pdf, tmp_path)
     assert masked and seen and all(s is not m for s in seen for m in masked)
@@ -140,21 +140,50 @@ def test_extract_finds_tables_on_the_unmasked_page(
 
 def test_a_table_failure_never_fails_the_drawing(
         quiet_page, sample_pdf, tmp_path, monkeypatch):
-    """table_regions already returns [] on its own errors; anything escaping
-    it must still not fail extraction. Nothing was measured, so the stored
-    value is None (not measured), never a lying []."""
+    """table_regions_or_none already returns None on its own errors; anything
+    escaping it must still not fail extraction. Nothing was measured, so the
+    stored value is None (not measured), never a lying []."""
     def boom(image, *a, **kw):
         raise RuntimeError("no")
-    monkeypatch.setattr(tables, "table_regions", boom)
+    monkeypatch.setattr(tables, "table_regions_or_none", boom)
     res = _extract(quiet_page, sample_pdf, tmp_path)
     assert res.table_regions is None
     assert len(res.characteristics) == 2
 
 
+def test_a_cv_failure_is_not_measured_rather_than_no_table(monkeypatch):
+    """table_regions swallows every error into [] (what table_check priced
+    with), which stored on a dump would claim "measured, no table". The
+    stored value must come from table_regions_or_none: None on failure."""
+    import app.pipeline.boxes as boxes_mod
+    from PIL import Image
+
+    def boom(*a, **kw):
+        raise RuntimeError("cv")
+    monkeypatch.setattr(boxes_mod, "_find_rectangles", boom)
+    im = Image.new("RGB", (200, 200), "white")
+    assert tables.table_regions_or_none(im) is None
+    assert tables.table_regions(im) == []
+    from app.pipeline.extract import _page_tables
+    assert _page_tables(im) is None
+
+
+def test_extract_stores_none_when_the_cv_fails(
+        quiet_page, sample_pdf, tmp_path, monkeypatch):
+    import app.pipeline.boxes as boxes_mod
+
+    def boom(*a, **kw):
+        raise RuntimeError("cv")
+    monkeypatch.setattr(boxes_mod, "_find_rectangles", boom)
+    res = _extract(quiet_page, sample_pdf, tmp_path)
+    assert res.table_regions is None and len(res.characteristics) == 2
+
+
 def test_the_stage_can_be_switched_off_and_still_measures(
         quiet_page, sample_pdf, tmp_path, monkeypatch):
     monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
-    monkeypatch.setattr(tables, "table_regions", lambda image, *a, **kw: [REGION])
+    monkeypatch.setattr(tables, "table_regions_or_none",
+                        lambda image, *a, **kw: [REGION])
     res = _extract(quiet_page, sample_pdf, tmp_path)
     assert res.table_regions == [REGION]
     assert len(res.characteristics) == 2
@@ -243,6 +272,21 @@ def test_refresh_result_can_keep_table_rows(tmp_path):
     assert sorted(c.raw_text for c in kept) == ["12", "8.6"] and not sugg
     assert vo["table_regions"] is None
     assert st == {"tables": None, "to_tray": 0}
+
+
+def test_refresh_result_reports_a_cv_failure_as_not_measured(tmp_path, monkeypatch):
+    import export_share
+    import app.pipeline.boxes as boxes_mod
+    pdf, cell, free = _table_drawing(tmp_path)
+
+    def boom(*a, **kw):
+        raise RuntimeError("cv")
+    monkeypatch.setattr(boxes_mod, "_find_rectangles", boom)
+    vo, st = {}, {}
+    kept, sugg, _ = export_share.refresh_result(
+        [cell, free], pdf, SCALE, views_out=vo, table_stats_out=st)
+    assert len(kept) == 2 and not sugg
+    assert st == {"tables": None, "to_tray": 0} and vo["table_regions"] is None
 
 
 def test_refresh_rows_passes_the_table_switch_through(tmp_path):
