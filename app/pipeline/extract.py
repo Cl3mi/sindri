@@ -547,7 +547,7 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # Suggestions are placed AFTER the real balloons, in their own pass, so
     # they can never push a real balloon away from its callout.
     place_balloons(suggestions, dpi=render.dpi, ink=ink,
-                   short_side_pt=short_side)
+                   short_side_pt=short_side, prior=results)
     # Free text outside the structured blocks (e.g. margin notes). Exclude the
     # notes/marks/title regions AND every region the main detector already
     # captured, so loose_text only adds text nothing else picked up

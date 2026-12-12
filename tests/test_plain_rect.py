@@ -435,6 +435,47 @@ def test_refresh_result_refuses_an_unknown_placement(tmp_path):
         export_share.refresh_result(rows(), pdf, scale, placement="sideways")
 
 
+def test_refresh_result_accepts_every_placement_mode(tmp_path):
+    import export_share
+    pdf, scale, rows = _outlined_page(tmp_path)
+    for mode in ("ring", "ring-v1", "ring-v2", "nearest"):
+        kept, _, _ = export_share.refresh_result(rows(), pdf, scale, placement=mode)
+        assert len(kept) == 2
+
+
+def test_refresh_result_ring_v1_is_f3_as_measured(tmp_path):
+    """ring-v1 through the export must equal place_balloons' own ring-v1 and
+    never run the v2 guard (forced stays 0), so F3's numbers stay reproducible."""
+    import export_share
+    pdf, scale, rows = _outlined_page(tmp_path)
+    st = {}
+    v1, _, _ = export_share.refresh_result(rows(), pdf, scale, placement="ring-v1",
+                                           place_stats_out=st)
+    assert st["forced"] == 0 and st["ring_bubbles"] > 0
+    v2, _, _ = export_share.refresh_result(rows(), pdf, scale, placement="ring-v2")
+    assert len(v2) == len(v1)
+
+
+def test_refresh_result_places_suggestions_with_the_confirmed_rows_as_prior(
+        tmp_path, monkeypatch):
+    """The tray pass must see the confirmed balloons or its leaders could cross
+    them (ring-v2's guard is seeded from `prior`)."""
+    import export_share
+    pdf, scale, rows = _outlined_page(tmp_path)
+    rs = rows()
+    calls = []
+    real = export_share.place_balloons
+
+    def spy(chars, *a, **kw):
+        calls.append((list(chars), kw.get("prior")))
+        return real(chars, *a, **kw)
+    monkeypatch.setattr(export_share, "place_balloons", spy)
+    kept, sugg, _ = export_share.refresh_result(rs[:1], pdf, scale, suggestions=rs[1:])
+    assert len(calls) == 2
+    assert calls[1][1] is not None
+    assert [id(c) for c in calls[1][1]] == [id(c) for c in calls[0][0]]
+
+
 def test_main_passes_placement_through_to_export_one(tmp_path, monkeypatch):
     import export_share
     monkeypatch.delenv("CLAUDECODE", raising=False)
@@ -453,12 +494,14 @@ def test_main_passes_placement_through_to_export_one(tmp_path, monkeypatch):
     pdfs.mkdir()
     (pdfs / ("abc." + "pdf")).write_text("x")
     (rd / f"abc{export_share._PRED}").write_text("x")
-    for extra, want in (([], "ring"), (["--placement", "nearest"], "nearest")):
+    for extra, want in (([], "ring"), (["--placement", "nearest"], "nearest"),
+                        (["--placement", "ring-v1"], "ring-v1"),
+                        (["--placement", "ring-v2"], "ring-v2")):
         out = tmp_path / f"out-{want}"
         assert export_share.main(["--root", str(root), "--pdfs", str(pdfs),
                                   "--out", str(out), "--run", "run-a",
                                   "--ids", "abc", *extra]) == 0
-    assert seen == ["ring", "nearest"]
+    assert seen == ["ring", "nearest", "ring-v1", "ring-v2"]
 
 
 def test_extraction_result_without_outlines_says_none():
