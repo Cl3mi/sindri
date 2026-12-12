@@ -102,7 +102,11 @@ def main(argv=None) -> int:
             # renumbers and no part could reproduce their table again.
             rows, _ = refresh_rows(rows, drawing,
                                    dump.result.render_scale or dump.scale,
-                                   drop_boxed=not a.keep_boxed, rule="banded")
+                                   drop_boxed=not a.keep_boxed, rule="banded",
+                                   # Round-1 exports predate B3b (drop stage 4)
+                                   # and ballooned table cells; traying them
+                                   # would shift every later number.
+                                   drop_tables=False)
             got = {**part_counts(rows, marks, table, names),
                    "run": dump_path.parent.name}
             if got["measured"]:

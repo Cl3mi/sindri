@@ -31,7 +31,7 @@ from app.batch.worker import result_payload
 from app.eval.anon import Anonymizer
 from app.eval.dump import load_dump
 from app.eval.reapply import reapply_current_code
-from app.pipeline import numbering, policy_rules, ring
+from app.pipeline import numbering, policy_rules, ring, tables
 from export_share import _PRED, ScaleMismatch, check_out_dir, refresh_result
 
 __all__ = ["ScaleMismatch", "build_entry", "main"]
@@ -86,7 +86,10 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
         vo = {}
         rows, suggestions, _ = refresh_result(
             res.characteristics, pdf_path, scale, suggestions=res.suggestions,
-            strict=True, page_out=tmp / "page.png", views_out=vo)
+            strict=True, page_out=tmp / "page.png", views_out=vo,
+            # Drop stage 4 (B3b) on this render, following the pipeline's
+            # switch so campaign.json's policy below says what was applied.
+            drop_tables=bool(tables.ACTIVE_TABLE_DROP))
         _check_ids([*rows, *suggestions])
         res = res.model_copy(update={"characteristics": rows,
                                      "suggestions": suggestions,
@@ -110,7 +113,8 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
             "page_px": page_px,
             "run_config": _run_config_facts(dump.config),
             "policy": {"flag_rules": list(policy_rules.ACTIVE_FLAG_RULES),
-                       "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES]},
+                       "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES],
+                       "table_drop": tables.ACTIVE_TABLE_DROP},
             # C2 grades bubble placement in mm, and refresh_result above
             # renumbered and re-placed every row under today's rules, which
             # the source dump's run_config predates: the bundle must say

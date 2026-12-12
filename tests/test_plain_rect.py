@@ -174,7 +174,9 @@ def test_refresh_result_reports_the_views_it_numbered_with(tmp_path):
     row2 = Characteristic(pos=2, target_region=(20 * scale, 20 * scale, 45 * scale, 34 * scale))
     vo = {}
     kept, _, _ = export_share.refresh_result([row, row2], pdf, scale, views_out=vo)
-    assert set(vo) == {"views", "views_method", "title_box", "view_outlines"}
+    # table_regions: drop stage 4 (B3b) ran on this render, so a bundle can store it.
+    assert set(vo) == {"views", "views_method", "title_box", "view_outlines",
+                       "table_regions"}
     # The returned rows were numbered by the returned views (the same check
     # the review UI will make when it renumbers).
     from app.pipeline import numbering

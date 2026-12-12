@@ -179,3 +179,78 @@ def test_run_config_omits_the_table_stage_when_off(monkeypatch):
 def test_review_header_records_the_table_stage(sample_pdf):
     from app.review.header import build_header
     assert build_header(sample_pdf, consent=False)["pipeline"]["table_drop"] == "b3b-v1"
+
+
+# --- the export refresh (share packs, campaign bundles) ----------------------
+
+SCALE = 300 / 72.0
+
+
+def _table_drawing(tmp_path):
+    """A page with a ruled 3 x 4 table (points 40..160 x 40..88) and a
+    dimension far from it. Returns (pdf, row in the table, row outside)."""
+    import fitz
+    pdf = tmp_path / "d.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=300)
+    for r in range(4):
+        for c in range(3):
+            x, y = 40 + 40 * c, 40 + 12 * r
+            page.draw_rect(fitz.Rect(x, y, x + 40, y + 12), color=(0, 0, 0), width=1)
+    page.insert_text((83, 62), "12", fontsize=8)
+    page.insert_text((300, 220), "8.6", fontsize=10)
+    doc.save(pdf)
+    doc.close()
+    s = SCALE
+    cell = Characteristic(pos=1, kind="dimension", raw_text="12",
+                          target_region=(82 * s, 54 * s, 96 * s, 63 * s))
+    free = Characteristic(pos=2, kind="dimension", raw_text="8.6",
+                          target_region=(298 * s, 208 * s, 325 * s, 222 * s))
+    return pdf, cell, free
+
+
+def test_refresh_result_trays_table_rows_and_reports_it(tmp_path):
+    """Share packs and campaign bundles are rebuilt from stored dumps by
+    refresh_result, which renders the page itself: computing the tables
+    there makes them stop ballooning tables at once, with no GPU run. The
+    table row joins the suggestions BEFORE numbering, so the survivors are
+    numbered from 1; the regions reach views_out so a bundle can store them;
+    the 3-tuple return is unchanged (a moved row is not a dropped one)."""
+    import export_share
+    pdf, cell, free = _table_drawing(tmp_path)
+    vo, st = {}, {}
+    kept, sugg, n = export_share.refresh_result(
+        [cell, free], pdf, SCALE, views_out=vo, table_stats_out=st)
+    assert [c.raw_text for c in kept] == ["8.6"] and kept[0].pos == 1
+    assert [c.raw_text for c in sugg] == ["12"]
+    assert sugg[0].suggested and sugg[0].pos == 0
+    assert tables.TABLE_REASON in sugg[0].review_reasons
+    assert n == 0
+    assert st == {"tables": 1, "to_tray": 1}
+    assert len(vo["table_regions"]) == 1
+
+
+def test_refresh_result_can_keep_table_rows(tmp_path):
+    """drop_tables=False reproduces an export made before B3b shipped
+    (feedback_class_check must match round-1 numbers; numbering_check keeps
+    its recorded measurements). Nothing is measured then: None, not []."""
+    import export_share
+    pdf, cell, free = _table_drawing(tmp_path)
+    vo, st = {}, {}
+    kept, sugg, _ = export_share.refresh_result(
+        [cell, free], pdf, SCALE, views_out=vo, table_stats_out=st,
+        drop_tables=False)
+    assert sorted(c.raw_text for c in kept) == ["12", "8.6"] and not sugg
+    assert vo["table_regions"] is None
+    assert st == {"tables": None, "to_tray": 0}
+
+
+def test_refresh_rows_passes_the_table_switch_through(tmp_path):
+    """refresh_rows is the client-share export's path: confirmed rows only,
+    so a table row is simply no longer exported."""
+    import export_share
+    pdf, cell, free = _table_drawing(tmp_path)
+    rows, _ = export_share.refresh_rows([cell.model_copy(), free.model_copy()], pdf, SCALE)
+    assert [c.raw_text for c in rows] == ["8.6"]
+    rows, _ = export_share.refresh_rows([cell, free], pdf, SCALE, drop_tables=False)
+    assert len(rows) == 2

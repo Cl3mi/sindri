@@ -223,6 +223,23 @@ def test_measure_refreshes_by_v4(corpus, monkeypatch):
     assert seen == ["v4", "v4", "v4"]
 
 
+def test_measure_keeps_table_rows_like_every_recorded_measurement(corpus, monkeypatch):
+    """Every recorded F1/F3 numbering and placement measurement ran without
+    drop stage 4 (B3b), so this tool pins it off, as it pins the boxed drop
+    on: a later default must not move what it measures."""
+    import export_share
+    tmp, runs, originals = corpus
+    seen = []
+    real = export_share.refresh_result
+
+    def spy(*a, **k):
+        seen.append(k.get("drop_tables"))
+        return real(*a, **k)
+    monkeypatch.setattr(export_share, "refresh_result", spy)
+    assert cli.main(_args(tmp, runs, originals)) == 0
+    assert seen and all(v is False for v in seen)
+
+
 def test_v2_is_run_on_the_same_points_and_views_with_no_outlines(corpus, monkeypatch):
     """v4's views carry outlines; the control must not see them, or v2 would
     silently become v4 and the comparison would measure nothing."""

@@ -70,8 +70,28 @@ def test_campaign_json_records_the_policy_the_rows_were_derived_under(
                                        tmp_path / "bundle", campaign="p", group="great",
                                        run="r", doc_hash="aa")
     policy = json.loads((entry / "campaign.json").read_text())["policy"]
+    from app.pipeline import tables
+    # table_drop: drop stage 4 (B3b), applied by refresh_result on this render.
     assert policy == {"flag_rules": list(policy_rules.ACTIVE_FLAG_RULES),
-                      "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES]}
+                      "drop_stages": [list(s) for s in policy_rules.ACTIVE_DROP_STAGES],
+                      "table_drop": tables.ACTIVE_TABLE_DROP}
+
+
+def test_a_table_row_reaches_the_bundle_as_a_suggestion(tmp_path, sample_pdf,
+                                                        monkeypatch):
+    """B3b: the client grades what ships today, and today a balloon inside a
+    ruled table goes to the tray. refresh_result applies the stage on the
+    bundle's own render, so an old dump's table balloon arrives as a
+    suggestion, never as a confirmed balloon and never deleted."""
+    from app.pipeline import tables
+    monkeypatch.setattr(tables, "table_regions",
+                        lambda image, *a, **kw: [(30, 30, 130, 80)])
+    entry = campaign_build.build_entry(_dump(tmp_path, sample_pdf), sample_pdf,
+                                       tmp_path / "bundle", campaign="p", group="great",
+                                       run="r", doc_hash="aa")
+    rows = json.loads((entry / "result.json").read_text())["rows"]
+    assert [(r["id"], r["suggested"], r["pos"]) for r in rows] == [("r1", True, 0)]
+    assert tables.TABLE_REASON in rows[0]["review_reasons"]
 
 
 def test_run_config_never_carries_a_filesystem_path(tmp_path, sample_pdf):
