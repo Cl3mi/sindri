@@ -86,10 +86,9 @@ def build_entry(dump_path: Path, pdf_path: Path, out: Path, *, campaign: str,
         vo = {}
         rows, suggestions, _ = refresh_result(
             res.characteristics, pdf_path, scale, suggestions=res.suggestions,
-            strict=True, page_out=tmp / "page.png", views_out=vo,
-            # Drop stage 4 (B3b) on this render, following the pipeline's
-            # switch so campaign.json's policy below says what was applied.
-            drop_tables=bool(tables.ACTIVE_TABLE_DROP))
+            strict=True, page_out=tmp / "page.png", views_out=vo)
+        # refresh_result applied drop stage 4 (B3b) on this render by the
+        # pipeline's switch, which campaign.json's policy below records.
         _check_ids([*rows, *suggestions])
         res = res.model_copy(update={"characteristics": rows,
                                      "suggestions": suggestions,

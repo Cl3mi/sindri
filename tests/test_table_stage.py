@@ -289,6 +289,17 @@ def test_refresh_result_reports_a_cv_failure_as_not_measured(tmp_path, monkeypat
     assert st == {"tables": None, "to_tray": 0} and vo["table_regions"] is None
 
 
+def test_the_export_refresh_follows_the_pipeline_switch(tmp_path, monkeypatch):
+    """drop_tables None (the default) follows tables.ACTIVE_TABLE_DROP, as
+    drop_boxed follows the pipeline's own switch: an export that trays what
+    the pipeline keeps would hand the client fewer balloons than a run."""
+    import export_share
+    monkeypatch.setattr(tables, "ACTIVE_TABLE_DROP", None)
+    pdf, cell, free = _table_drawing(tmp_path)
+    rows, _ = export_share.refresh_rows([cell, free], pdf, SCALE)
+    assert sorted(c.raw_text for c in rows) == ["12", "8.6"]
+
+
 def test_refresh_rows_passes_the_table_switch_through(tmp_path):
     """refresh_rows is the client-share export's path: confirmed rows only,
     so a table row is simply no longer exported."""

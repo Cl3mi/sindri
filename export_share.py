@@ -39,6 +39,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image
 
@@ -88,7 +89,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
                    suggestions=(), strict: bool = False, page_out=None, views_out=None,
                    v2_views_out=None, v3_stats_out=None, rule: str = "v4",
                    placement: str = "ring", place_stats_out=None,
-                   drop_tables: bool = True, table_stats_out=None):
+                   drop_tables: Optional[bool] = None, table_stats_out=None):
     """(rows, suggestions, n_dropped): the stored rows AND tray suggestions as
     a fresh run would deliver them -- minus those inside a plain rectangle
     (when `drop_boxed`; n_dropped counts both), confirmed rows renumbered, and
@@ -135,7 +136,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     ring pass's `ring_bubbles`, `ring_fallback`, `radius_px`, `forced`,
     `forced_ids` and `v2_failed` (of the confirmed rows' pass).
 
-    `drop_tables` (default True, what ships) applies drop stage 4 (B3b) on
+    `drop_tables` None (the default) follows the pipeline's switch
+    (`tables.ACTIVE_TABLE_DROP`, on since B3b shipped), as `drop_boxed`
+    does; when on it applies drop stage 4 (B3b) on
     this render: confirmed rows inside a ruled table join the suggestions,
     tagged as the pipeline tags them, BEFORE numbering, so a share pack or
     campaign bundle stops ballooning tables with no GPU run. A moved row is
@@ -151,6 +154,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
         drop_boxed = drop_plain_rectangles_enabled()
+    if drop_tables is None:
+        from app.pipeline import tables as _tables
+        drop_tables = bool(_tables.ACTIVE_TABLE_DROP)
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
         # The float dpi, not a rounded one: a clamped dump's scale is not an
@@ -241,7 +247,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
 def refresh_rows(rows, pdf_path, scale: float, drop_boxed: bool = None,
                  rule: str = "v4", placement: str = "ring",
-                 drop_tables: bool = True):
+                 drop_tables: Optional[bool] = None):
     """(rows, n_dropped): refresh_result for confirmed rows only -- what the
     client-share export writes (it never exports suggestions, so a table row
     moved to the tray is simply not exported)."""
