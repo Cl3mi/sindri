@@ -1,5 +1,7 @@
 """Numbering-order metrics for F1 (docs/plans/2026-11-29-f1-numbering-design.md §6),
-and placed-bubble metrics for F3 (docs/plans/2026-12-07-f3-ring-placement-design.md §4).
+and placed-bubble metrics for F3 (docs/plans/2026-12-07-f3-ring-placement-design.md §4)
+and F3.1 (docs/plans/2026-12-12-f3.1-clean-leaders-design.md: leaders over values,
+far leaders, forced rows boxed in by overlapping callouts).
 Counts only: the inputs are positions, the outputs numbers."""
 import math
 from typing import Sequence, Tuple
@@ -143,3 +145,78 @@ def leader_stats(rows):
     drawing's own scale) instead of averaging per-drawing means."""
     lengths = [math.dist(b, t) for b, t in _leaders(rows)]
     return sum(lengths), len(lengths)
+
+
+def _grown(box, m):
+    return (box[0] - m, box[1] - m, box[2] + m, box[3] + m)
+
+
+def _segments(rows, r, margin):
+    """(row, segment) for every row whose export leader is visible: the
+    renderer's own arithmetic, so a measurement says what the client sees."""
+    from app.pipeline.leaders import leader_segment
+    out = []
+    for row in rows:
+        if row.balloon_xy is None or not row.target_region:
+            continue
+        seg = leader_segment((float(row.balloon_xy[0]), float(row.balloon_xy[1])),
+                             row.target_region, r, margin)
+        if seg is not None:
+            out.append((row, seg))
+    return out
+
+
+def leaders_over_values(rows, r: float, margin: float, skip_ids=()) -> int:
+    """Leaders (as the renderer draws them) that meet ANOTHER row's callout box
+    grown by `margin`, or another row's bubble circle of radius `r`: the
+    client's "leaders running over values" that ring-v2 is built to prevent.
+    A leader counts once however many obstacles it meets. Rows in `skip_ids`
+    (forced bubbles, which ring-v2 places by its documented last resort)
+    own no counted leader, but their boxes and bubbles still obstruct the
+    others. `leader_crossings` stays centre-to-centre for comparability with
+    F3's run; this one is the stricter, renderer-true count."""
+    from app.pipeline.leaders import segment_hits_box, segment_hits_circle
+    skip = set(skip_ids)
+    n = 0
+    for row, (p, q) in _segments(rows, r, margin):
+        if row.id in skip:
+            continue
+        for other in rows:
+            if other is row:
+                continue
+            if other.target_region and segment_hits_box(p, q, _grown(other.target_region, margin)):
+                n += 1
+                break
+            if other.balloon_xy is not None and segment_hits_circle(
+                    p, q, (float(other.balloon_xy[0]), float(other.balloon_xy[1])), r):
+                n += 1
+                break
+    return n
+
+
+def far_leaders(rows, r: float, margin: float, reach: float) -> int:
+    """Leaders longer than `reach`: the price of a clean leader is a longer
+    one, and this says how often that price is paid."""
+    return sum(1 for _, (p, q) in _segments(rows, r, margin) if math.dist(p, q) > reach)
+
+
+def forced_overlapped(rows, margin: float, forced_ids) -> int:
+    """Forced rows whose own callout, grown by `margin`, meets another row's
+    grown callout. A callout boxed in by overlapping neighbours has no leader
+    that avoids a neighbour's value, so ring-v2 must force it; the keep rule
+    counts only NON-forced leaders, so this split shows whether a high forced
+    rate comes from overlapping detector boxes or from crowding."""
+    forced = set(forced_ids)
+    n = 0
+    for row in rows:
+        if row.id not in forced or not row.target_region:
+            continue
+        a = _grown(row.target_region, margin)
+        for other in rows:
+            if other is row or not other.target_region:
+                continue
+            b = _grown(other.target_region, margin)
+            if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                n += 1
+                break
+    return n

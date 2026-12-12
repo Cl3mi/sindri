@@ -38,18 +38,30 @@ so the comparison is fair. Output is counts and closed words keyed by SALTED
 doc id, to feedback/out/numbering-check.json (git-ignored); the terminal gets
 totals and the changed salted ids only.
 
-F3 (docs/plans/2026-12-07-f3-ring-placement-design.md, section 4) adds
-placement metrics on the SAME v4 numbering: the measured refresh places by
-ring (the shipped default), a second refresh on fresh copies by nearest, and
+F3 and F3.1 (docs/plans/2026-12-07-f3-ring-placement-design.md section 4;
+docs/plans/2026-12-12-f3.1-clean-leaders-design.md) add placement metrics on
+the SAME v4 numbering. Three sides, each a refresh on fresh copies: `nearest`
+(the old blank-spot placement), `ring-v1` (F3's ring) and `ring-v2` (the
+shipped ring, where no leader crosses another or runs over a value). ring-v2 is
+the measured side that also feeds the views, `v4_pos` and the page render.
 `placement` per doc holds, per side, `leader_crossings` (proper crossings
-only), `bubbles_on_ink` (against the very page render the boxes were checked
-on, kept in a temp dir that dies with the measurement), `leaders_on_ink`
-(leaders that meet ink on that render: a diagnostic for the client's "leaders
-over line work", not a keep term), `leader_px_sum` /
-`leader_n` / `leader_mm_sum` and the bubble `rank` in number order, plus the
-ring pass's `ring_bubbles` / `ring_fallback`. The totals sum them and pool
-`leader_mean_mm` and the bubble `rank_mean`. No identity twin is needed for
-this: `balloon_xy` never reaches scoring.
+only; it stays centre-to-centre, bubble to callout centre, so it is comparable
+with the F3 run), `leaders_over_values` (leaders as the RENDERER draws them
+that meet another row's callout box or bubble), `far_leaders` (longer than 120
+pt), `bubbles_on_ink` (against the very page render the boxes were checked
+on, kept in a temp dir that dies with the measurement), `leaders_on_ink` (a
+diagnostic for the client's "leaders over line work", not a keep term),
+`leader_px_sum` / `leader_n` / `leader_mm_sum`, the bubble `rank` in number
+order, and the ring pass's `ring_bubbles` / `ring_fallback` / `forced` (0 for
+nearest). `forced` is ring-v2's documented last resort, a bubble hugging its
+callout; it OVERLAPS `ring_fallback`, so never add them. Forced rows' own
+leaders are excluded from `leaders_over_values` (their boxes and bubbles still
+obstruct the others), and `forced_overlapped` counts how many forced rows had
+a callout overlapping a neighbour's: a callout boxed in by overlapping boxes
+has no clean leader, so this splits forced into detector overlap and real
+crowding. The forced ids themselves are never written. The totals sum all of
+these per side and pool `leader_mean_mm` and the bubble `rank_mean`. No
+identity twin is needed: `balloon_xy` never reaches scoring.
 
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
 every dump unchanged except `pos` on its stored rows (the positions v4 gave
@@ -95,8 +107,9 @@ def _measure(dump_path: Path, originals: Path):
     from PIL import Image
 
     from app.eval.dump import load_dump
-    from app.eval.numbering_metrics import (bubbles_on_ink, closes_on_start, jump_stats,
-                                            leader_crossings, leader_ink, leader_stats,
+    from app.eval.numbering_metrics import (bubbles_on_ink, closes_on_start, far_leaders,
+                                            forced_overlapped, jump_stats, leader_crossings,
+                                            leader_ink, leader_stats, leaders_over_values,
                                             rank_stats)
     from app.pipeline import numbering
     from app.pipeline.place import InkMap
@@ -130,20 +143,30 @@ def _measure(dump_path: Path, originals: Path):
             # same views, only without the outlines.
             rule="v4", **extra)
 
-    pst = {}
+    def fresh():
+        return [c.model_copy(deep=True) for c in res.characteristics if not c.suggested]
+
+    # One refresh per placement on fresh copies (refresh_result places in
+    # place, so each side's bubbles must survive to be measured), the SAME v4
+    # numbering throughout. Each keeps its own rows and place stats.
+    sides, stats = {}, {}
     # The page render is client content: it lives only in a temp dir that is
     # gone when the measurement ends, never in the repo or the client root.
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "page.png"
         try:
-            # The measured side: v4 numbering with the shipped (ring) placement.
-            rows, _, _ = refresh(copies, views_out=vo, place_stats_out=pst, page_out=page)
-            # F3's control: the SAME numbering, nearest-blank bubbles. Fresh
-            # copies, because refresh_result places in place and the ring
-            # side's bubbles must survive to be measured.
-            near, _, _ = refresh(
-                [c.model_copy(deep=True) for c in res.characteristics if not c.suggested],
-                placement="nearest")
+            for side in SIDES:
+                st = {}
+                kw = {"page_out": page} if side == PAGE_SIDE else {}
+                if side == PAGE_SIDE:
+                    # The measured side: it also feeds the views and v4_pos.
+                    rows, _, _ = refresh(copies, placement=side, views_out=vo,
+                                         place_stats_out=st, **kw)
+                    sides[side] = rows
+                else:
+                    sides[side], _, _ = refresh(fresh(), placement=side,
+                                                place_stats_out=st)
+                stats[side] = st
         except ScaleMismatch:
             return None, dump, None, "scale_mismatch"
         except Exception:   # the type alone is enough; its text may hold a value
@@ -154,26 +177,43 @@ def _measure(dump_path: Path, originals: Path):
             # The same ink map the placer avoided (from_image's defaults), so
             # "on ink" means what placement was trying not to do.
             ink = InkMap.from_image(im)
-    radius = pst.get("radius_px", 0.0)
+    rows = sides[PAGE_SIDE]
+    # One radius for every side: the bubbles are the same size whoever placed
+    # them, and nearest's stats need not carry it.
+    radius = stats[PAGE_SIDE].get("radius_px", 0.0)
+    margin, reach = 2.5 * scale, 120 * scale   # 2.5 pt and 120 pt at the dump's scale
 
-    def placed(rs):
-        """F3's per-placement counts. Only bubble positions differ between the
-        two sides, so the numbering metrics below are not repeated here."""
+    def placed(side):
+        """Per-placement counts. Only bubble positions differ between the
+        sides, so the numbering metrics below are not repeated here."""
+        rs, st = sides[side], stats[side]
         px, n = leader_stats(rs)
         centres = [c.balloon_xy for c in sorted(rs, key=lambda c: c.pos)
                    if c.balloon_xy is not None]
+        # Nearest has no ring pass and nothing forced: 0, not absent.
+        ring = side != "nearest"
+        forced_ids = list(st.get("forced_ids", ())) if ring else []
         return {"leader_crossings": leader_crossings(rs),
                 "bubbles_on_ink": bubbles_on_ink(rs, ink, radius),
                 # A diagnostic, not a keep term: ring leaders ignore ink.
                 "leaders_on_ink": leader_ink(rs, ink),
+                # Forced bubbles are ring-v2's documented last resort: their
+                # leaders are out of this count, and forced_overlapped says
+                # how many of them were boxed in by overlapping callouts.
+                "leaders_over_values": leaders_over_values(rs, radius, margin,
+                                                            skip_ids=forced_ids),
+                "far_leaders": far_leaders(rs, radius, margin, reach),
                 "leader_px_sum": round(px, 3), "leader_n": n,
                 # Per doc, with its own scale, so the totals can pool mm
                 # across drawings rendered at different (clamped) scales.
                 "leader_mm_sum": round(px / scale * 25.4 / 72.0, 3),
-                "rank": rank_stats(centres)}
-    placement = {"nearest": placed(near), "ring": placed(rows),
-                 "ring_bubbles": pst.get("ring_bubbles", 0),
-                 "ring_fallback": pst.get("ring_fallback", 0)}
+                "rank": rank_stats(centres),
+                "ring_bubbles": st.get("ring_bubbles", 0) if ring else 0,
+                "ring_fallback": st.get("ring_fallback", 0) if ring else 0,
+                # `forced` overlaps `ring_fallback`: never add them.
+                "forced": st.get("forced", 0) if ring else 0,
+                "forced_overlapped": forced_overlapped(rs, margin, forced_ids)}
+    placement = {side: placed(side) for side in SIDES}
     # v4's position for each stored confirmed row, aligned by index (ids may
     # be blank on old dumps; refresh_result keeps the copies' identity), None
     # for a row the boxed drop removed. The identity twin must carry exactly
@@ -276,10 +316,12 @@ CLOSES = ("v2", "v4")
 COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
 # F3: the two placements of the same v4 numbering, and what the totals sum per
 # side (the bubble rank's raw sums and hard_steps come from each doc's "rank").
-SIDES = ("nearest", "ring")
+SIDES = ("nearest", "ring-v1", "ring-v2")
+PAGE_SIDE = "ring-v2"     # the measured side: it feeds views, v4_pos and the page
 RANK_SUMS = ("hard_steps", "rank_sum", "steps")
-PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leaders_on_ink", "leader_px_sum",
-              "leader_n", "leader_mm_sum") + RANK_SUMS
+PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leaders_on_ink", "leaders_over_values",
+              "far_leaders", "leader_px_sum", "leader_n", "leader_mm_sum", "ring_bubbles",
+              "ring_fallback", "forced", "forced_overlapped") + RANK_SUMS
 
 
 def _hard_change(c) -> int:
@@ -304,8 +346,7 @@ class _Totals(dict):
                          **dict.fromkeys(COUNTERS, 0),
                          closes_on_start={o: {"views": 0, "closes": 0} for o in CLOSES},
                          methods={"ink": 0, "clusters": 0, "none": 0},
-                         placement={"ring_bubbles": 0, "ring_fallback": 0,
-                                    **{s: dict.fromkeys(PLACE_SUMS, 0) for s in SIDES}})
+                         placement={s: dict.fromkeys(PLACE_SUMS, 0) for s in SIDES})
         self._ratios = []
         self._rank = {o: [0, 0] for o in ORDERS}    # sum of ranks, steps
         self._changed = []                          # (hard_change, hash)
@@ -334,8 +375,6 @@ class _Totals(dict):
         if c["n"]:
             self._ratios.append(c["views"] / c["n"])
         p, tp = c["placement"], self["placement"]
-        tp["ring_bubbles"] += p["ring_bubbles"]
-        tp["ring_fallback"] += p["ring_fallback"]
         for s in SIDES:
             for k in PLACE_SUMS:
                 # The bubble rank's raw sums sit under "rank" per doc.
@@ -377,15 +416,19 @@ class _Totals(dict):
 
 
 def _placement_line(p, hard, leader_mm) -> str:
-    """F3's nearest-against-ring counts as one line, per doc or per total;
-    `hard(side)` and `leader_mm(side)` read each from wherever it is kept."""
-    def pair(f):
+    """F3/F3.1's nearest/ring-v1/ring-v2 counts as one line, per doc or per
+    total; `hard(side)` and `leader_mm(side)` read each from wherever it is kept."""
+    def triple(f):
         return "/".join(str(f(s)) for s in SIDES)
-    return (f"crossings nearest/ring {pair(lambda s: p[s]['leader_crossings'])} "
-            f"on_ink {pair(lambda s: p[s]['bubbles_on_ink'])} "
-            f"leaders_on_ink {pair(lambda s: p[s]['leaders_on_ink'])} "
-            f"leader_mm {pair(leader_mm)} bubble_hs {pair(hard)} "
-            f"ring {p['ring_bubbles']} fallback {p['ring_fallback']}")
+
+    def key(k):
+        return triple(lambda s: p[s][k])
+    return (f"crossings {key('leader_crossings')} over_values {key('leaders_over_values')} "
+            f"far {key('far_leaders')} on_ink {key('bubbles_on_ink')} "
+            f"leaders_on_ink {key('leaders_on_ink')} leader_mm {triple(leader_mm)} "
+            f"bubble_hs {triple(hard)} ring {key('ring_bubbles')} "
+            f"fallback {key('ring_fallback')} forced {key('forced')} "
+            f"forced_overlap {key('forced_overlapped')}")
 
 
 def _counters_line(closes, c) -> str:
