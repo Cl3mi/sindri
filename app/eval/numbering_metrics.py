@@ -175,19 +175,39 @@ def leaders_over_values(rows, r: float, margin: float, skip_ids=()) -> int:
     own no counted leader, but their boxes and bubbles still obstruct the
     others. `leader_crossings` stays centre-to-centre for comparability with
     F3's run; this one is the stricter, renderer-true count."""
+    return _over(rows, r, margin, skip_ids, bubbles=True)
+
+
+def leaders_over_callouts(rows, r: float, margin: float, skip_ids=()) -> int:
+    """`leaders_over_values` counting callout BOXES only: design §4 term 1 as
+    registered (the plan widened over_values to bubbles). Same skip semantics."""
+    return _over(rows, r, margin, skip_ids, bubbles=False)
+
+
+def _ids(ids) -> set:
+    """A set of row ids without "": Characteristic.id defaults to "", so a
+    blank would otherwise skip (or count as forced) every blank-id row."""
+    return {i for i in ids if i}
+
+
+def _over(rows, r, margin, skip_ids, bubbles) -> int:
     from app.pipeline.leaders import segment_hits_box, segment_hits_circle
-    skip = set(skip_ids)
+    skip = _ids(skip_ids)
     n = 0
     for row, (p, q) in _segments(rows, r, margin):
         if row.id in skip:
             continue
+        own = tuple(row.target_region)
         for other in rows:
             if other is row:
                 continue
-            if other.target_region and segment_hits_box(p, q, _grown(other.target_region, margin)):
+            # Mirrors LeaderGuard.ok: another row on the very same box is the
+            # same value, not an obstacle.
+            if other.target_region and tuple(other.target_region) != own and \
+                    segment_hits_box(p, q, _grown(other.target_region, margin)):
                 n += 1
                 break
-            if other.balloon_xy is not None and segment_hits_circle(
+            if bubbles and other.balloon_xy is not None and segment_hits_circle(
                     p, q, (float(other.balloon_xy[0]), float(other.balloon_xy[1])), r):
                 n += 1
                 break
@@ -206,7 +226,7 @@ def forced_overlapped(rows, margin: float, forced_ids) -> int:
     that avoids a neighbour's value, so ring-v2 must force it; the keep rule
     counts only NON-forced leaders, so this split shows whether a high forced
     rate comes from overlapping detector boxes or from crowding."""
-    forced = set(forced_ids)
+    forced = _ids(forced_ids)
     n = 0
     for row in rows:
         if row.id not in forced or not row.target_region:

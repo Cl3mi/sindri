@@ -380,6 +380,30 @@ def test_without_an_ink_map_ring_v2_is_the_fixed_offset():
     assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
 
 
+def test_a_hug_avoids_a_placed_leader_through_its_spot():
+    """A hug is exempt from the guard's checks, but it must not sit on an
+    EARLIER clean leader: that leader would then run over a bubble and count as
+    a non-forced leader over a value."""
+    from app.pipeline.leaders import LeaderGuard, segment_hits_circle
+    from app.pipeline.place import _hug
+    r, m = _r_m()
+    ink = InkMap(np.zeros((2000, 2000), dtype=bool))
+    box = (980, 990, 1020, 1010)
+    pad, lead = r + 3.0 * DPI / 72.0, 14.0 * 0.5 * DPI / 72.0
+    free = _hug(box, r, pad, lead, [box], [], ink, 10, None)
+    guard = LeaderGuard([box], r, m, 10_000)
+    guard.leaders.append(((free[0] - 300, free[1]), (free[0] + 300, free[1])))
+    spot = _hug(box, r, pad, lead, [box], [], ink, 10, guard)
+    assert spot != free
+    assert not any(segment_hits_circle(p, q, spot, r) for p, q in guard.leaders)
+    # When every spot is on a leader the old ranking still returns one.
+    guard.leaders.append(((0, 1000), (2000, 1000)))
+    guard.leaders.append(((1000, 0), (1000, 2000)))
+    guard.leaders.append(((0, 0), (2000, 2000)))
+    guard.leaders.append(((0, 2000), (2000, 0)))
+    assert _hug(box, r, pad, lead, [box], [], ink, 10, guard) is not None
+
+
 def test_a_hugged_balloon_never_leaves_the_page():
     """A balloon off the sheet is not drawn at all: the last resort must keep
     it on the page even for a callout in the page corner."""

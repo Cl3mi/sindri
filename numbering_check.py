@@ -109,8 +109,8 @@ def _measure(dump_path: Path, originals: Path):
     from app.eval.dump import load_dump
     from app.eval.numbering_metrics import (bubbles_on_ink, closes_on_start, far_leaders,
                                             forced_overlapped, jump_stats, leader_crossings,
-                                            leader_ink, leader_stats, leaders_over_values,
-                                            rank_stats)
+                                            leader_ink, leader_stats, leaders_over_callouts,
+                                            leaders_over_values, rank_stats)
     from app.pipeline import numbering
     from app.pipeline.place import InkMap
     from export_share import ScaleMismatch, refresh_result
@@ -192,7 +192,7 @@ def _measure(dump_path: Path, originals: Path):
                    if c.balloon_xy is not None]
         # Nearest has no ring pass and nothing forced: 0, not absent.
         ring = side != "nearest"
-        forced_ids = list(st.get("forced_ids", ())) if ring else []
+        forced_ids = _skip_ids(st.get("forced_ids", ())) if ring else []
         return {"leader_crossings": leader_crossings(rs),
                 "bubbles_on_ink": bubbles_on_ink(rs, ink, radius),
                 # A diagnostic, not a keep term: ring leaders ignore ink.
@@ -202,6 +202,9 @@ def _measure(dump_path: Path, originals: Path):
                 # how many of them were boxed in by overlapping callouts.
                 "leaders_over_values": leaders_over_values(rs, radius, margin,
                                                             skip_ids=forced_ids),
+                # Boxes only: keep-rule term 1 as registered (§4).
+                "leaders_over_callouts": leaders_over_callouts(rs, radius, margin,
+                                                                skip_ids=forced_ids),
                 "far_leaders": far_leaders(rs, radius, margin, reach),
                 "leader_px_sum": round(px, 3), "leader_n": n,
                 # Per doc, with its own scale, so the totals can pool mm
@@ -212,6 +215,9 @@ def _measure(dump_path: Path, originals: Path):
                 "ring_fallback": st.get("ring_fallback", 0) if ring else 0,
                 # `forced` overlaps `ring_fallback`: never add them.
                 "forced": st.get("forced", 0) if ring else 0,
+                # 1 = ring-v2 raised and this side is really ring-v1's
+                # placement; without it the side would silently measure v1.
+                "v2_failed": st.get("v2_failed", 0) if ring else 0,
                 "forced_overlapped": forced_overlapped(rs, margin, forced_ids)}
     placement = {side: placed(side) for side in SIDES}
     # v4's position for each stored confirmed row, aligned by index (ids may
@@ -314,14 +320,22 @@ def _reversed(dump):
 ORDERS = ("banded", "v2", "v4")
 CLOSES = ("v2", "v4")
 COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
-# F3: the two placements of the same v4 numbering, and what the totals sum per
-# side (the bubble rank's raw sums and hard_steps come from each doc's "rank").
+# F3/F3.1: the three placements (nearest, ring-v1, ring-v2) of the same v4
+# numbering, and what the totals sum per side (the bubble rank's raw sums and
+# hard_steps come from each doc's "rank").
 SIDES = ("nearest", "ring-v1", "ring-v2")
 PAGE_SIDE = "ring-v2"     # the measured side: it feeds views, v4_pos and the page
 RANK_SUMS = ("hard_steps", "rank_sum", "steps")
 PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leaders_on_ink", "leaders_over_values",
               "far_leaders", "leader_px_sum", "leader_n", "leader_mm_sum", "ring_bubbles",
-              "ring_fallback", "forced", "forced_overlapped") + RANK_SUMS
+              "ring_fallback", "forced", "forced_overlapped", "leaders_over_callouts",
+              "v2_failed") + RANK_SUMS
+
+
+def _skip_ids(ids) -> list:
+    """Forced ids without "": Characteristic.id defaults to "", and a blank in
+    the skip set would silence every blank-id row's leader."""
+    return [i for i in ids if i]
 
 
 def _hard_change(c) -> int:
@@ -424,11 +438,12 @@ def _placement_line(p, hard, leader_mm) -> str:
     def key(k):
         return triple(lambda s: p[s][k])
     return (f"crossings {key('leader_crossings')} over_values {key('leaders_over_values')} "
+            f"over_callouts {key('leaders_over_callouts')} "
             f"far {key('far_leaders')} on_ink {key('bubbles_on_ink')} "
             f"leaders_on_ink {key('leaders_on_ink')} leader_mm {triple(leader_mm)} "
             f"bubble_hs {triple(hard)} ring {key('ring_bubbles')} "
             f"fallback {key('ring_fallback')} forced {key('forced')} "
-            f"forced_overlap {key('forced_overlapped')}")
+            f"forced_overlap {key('forced_overlapped')} v2_failed {key('v2_failed')}")
 
 
 def _counters_line(closes, c) -> str:

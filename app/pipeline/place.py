@@ -8,7 +8,7 @@ import math
 from typing import Optional
 
 from app.pipeline.balloon_style import style_for_page
-from app.pipeline.leaders import LeaderGuard
+from app.pipeline.leaders import LeaderGuard, segment_hits_circle
 from app.pipeline.ring import RING_GAP_PT
 
 # Clear space the export leaves between a leader's end and its callout (pt).
@@ -218,8 +218,10 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     ring just outside the outline, in number order (`_ring_pass`); every row the
     ring did not place then goes through the loop below as always. `stats`, if
     given, receives `ring_bubbles`, `ring_fallback` and `radius_px`. With
-    `placement="nearest"`, or no views or outlines, placement is exactly what it
-    was before F3; `placement="ring-v1"` is exactly F3 as measured.
+    `placement="nearest"`, or ring-v1 with no views or outlines, placement is
+    exactly what it was before F3 (ring-v2 still guards every spot: unoutlined
+    views, title rows, cluster-fallback drawings and the tray included);
+    `placement="ring-v1"` is exactly F3 as measured.
 
     ring-v2 (F3.1, docs/plans/2026-12-12-f3.1-clean-leaders-design.md §2; what
     `placement="ring"` means since then): ring-v1 let leaders cross and run over
@@ -235,7 +237,8 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     balloons, when the tray is placed after them) seed the guard and the placed
     bubbles AND callouts, so a tray leader never crosses or covers a delivered
     one and a tray bubble never sits on a delivered value. Every mode reports
-    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2. They OVERLAP
+    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2. A hug also avoids
+    sitting on a placed leader where any spot allows it. They OVERLAP
     `ring_fallback`: a ring row that falls back and is then hugged counts in
     both, so never add the two together.
 
@@ -336,7 +339,7 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
             # line work allowed; counted, and its tiny leader exempt from the
             # checks, but added to the guard so later leaders avoid it.
             spot = _hug(c.target_region, r, pad, gap_pt * 0.5 * dpi / 72.0, boxes, placed,
-                        ink, margin)
+                        ink, margin, guard)
             c.balloon_xy = spot
             placed.append(spot)
             guard.add(spot, c.target_region)
@@ -359,11 +362,15 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
     return chars
 
 
-def _hug(box, r, pad, lead_px, boxes, placed, ink, margin):
+def _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard=None):
     """The ring-v2 last resort: eight spots just outside the callout at the
-    shortest leader, up-left first (the historical corner); the first whose
-    bubble clears every other callout and bubble wins, else the first. It
-    never fails, so a balloon is never lost however crowded the page is.
+    shortest leader, up-left first (the historical corner). Ranked: the first
+    whose bubble clears every other callout and bubble AND has no placed
+    leader running through it (`guard`, may be None); else the first clear of
+    boxes and bubbles; else the first. A hug is exempt from the leader checks
+    itself, but sitting on an earlier clean leader would turn that leader into
+    a counted one over a bubble. It never fails, so a balloon is never lost
+    however crowded the page is.
 
     Only spots whose marker stays on the page (`margin` in, as the fixed-offset
     fallback clamps) are candidates: a balloon off the sheet is not drawn at
@@ -376,9 +383,13 @@ def _hug(box, r, pad, lead_px, boxes, placed, ink, margin):
              (x1 + k, y1 + k), (cx, y1 + d), (x0 - k, y1 + k), (x0 - d, cy)]
     on_page = [s for s in spots
                if ink.inside_page((s[0] - r, s[1] - r, s[0] + r, s[1] + r), margin)]
-    for s in on_page:
-        if _is_clear(s, pad, boxes, placed, box):
-            return s
+    clear = [s for s in on_page if _is_clear(s, pad, boxes, placed, box)]
+    if guard is not None:
+        for s in clear:
+            if not any(segment_hits_circle(p, q, s, r) for p, q in guard.leaders):
+                return s
+    if clear:
+        return clear[0]
     if on_page:
         return on_page[0]
     x, y = spots[0]

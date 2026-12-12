@@ -126,7 +126,8 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     outer band's bubbles sit on a ring just outside each view's outline, in
     number order, and no leader crosses another or runs over a value. "ring-v1"
     is F3 as measured and "ring-v2" names the shipped rule explicitly; the ring
-    needs v4's outlines, so under any other rule it is today's placement.
+    needs v4's outlines, so under any other rule there is no ring, but
+    ring-v2 still guards the nearest search and hugs.
     "nearest" is the pre-F3 placement, kept for the visual comparison. The
     suggestions' pass gets the confirmed rows as `prior`, so a tray leader
     cannot cross or cover a delivered one. `place_stats_out`, a dict, gets the
@@ -197,8 +198,9 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
 
     kept = number_characteristics(kept, views=views, title_box=title_box,
                                   outlines=outlines)
-    # Outlines only exist under v4, so v2/v3/banded keep today's placement
-    # whatever `placement` says. Suggestions never take the ring (tray rows).
+    # Outlines only exist under v4, so v2/v3/banded get no ring whatever
+    # `placement` says (ring-v2 still guards the nearest search for them).
+    # Suggestions never take the ring (tray rows).
     place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side,
                    views=views, title_box=title_box, outlines=outlines,
                    placement=placement, stats=place_stats_out)

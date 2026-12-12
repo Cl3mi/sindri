@@ -220,6 +220,44 @@ def test_rows_without_a_bubble_or_callout_have_no_leader_over_values():
     assert leaders_over_values([a, no_box], 1.0, 0.0) == 0
 
 
+def test_over_callouts_counts_boxes_only_where_over_values_also_counts_bubbles():
+    """Design §4 term 1 is about callout boxes; the plan widened over_values to
+    bubbles. Reporting both lets the term be read exactly as registered."""
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    a = _idrow("a", 0, 0, (19, -1, 21, 1))
+    b = _idrow("b", 10, 0, (9, 30, 11, 32), pos=2)    # b's bubble on a's path, box not
+    assert leaders_over_values([a, b], 1.0, 0.0) == 1
+    assert leaders_over_callouts([a, b], 1.0, 0.0) == 0
+    # A box in the way counts in both, and skip_ids keep their semantics.
+    c = _idrow("c", 10, 20, (9, -1, 11, 1), pos=3)
+    assert leaders_over_callouts([a, c], 1.0, 0.0) == 1
+    assert leaders_over_callouts([a, c], 1.0, 0.0, skip_ids={"a"}) == 0
+
+
+def test_rows_with_the_very_same_box_do_not_obstruct_each_other():
+    """Mirrors LeaderGuard.ok, which exempts other boxes EQUAL to the own box:
+    two rows on one callout are one value, so neither leader runs over it."""
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    a = _idrow("a", 0, 0, (9, -1, 11, 1))
+    b = _idrow("b", 0, 30, (9, -1, 11, 1), pos=2)
+    assert leaders_over_values([a, b], 1.0, 0.0) == 0
+    assert leaders_over_callouts([a, b], 1.0, 0.0) == 0
+
+
+def test_a_blank_id_is_never_a_skip_or_forced_id():
+    """Characteristic.id defaults to "": a blank in the skip set would silence
+    every blank-id row, so it is dropped before use."""
+    from app.eval.numbering_metrics import (forced_overlapped, leaders_over_callouts,
+                                            leaders_over_values)
+    a = _idrow("", 0, 0, (9, -1, 11, 1))
+    b = _idrow("", 5, 10, (4, -1, 6, 1), pos=2)
+    assert leaders_over_values([a, b], 1.0, 0.0, skip_ids=[""]) == 1
+    assert leaders_over_callouts([a, b], 1.0, 0.0, skip_ids=[""]) == 1
+    o1 = _idrow("", 0, 0, (0, 0, 10, 10))
+    o2 = _idrow("", 0, 0, (8, 8, 20, 20), pos=2)
+    assert forced_overlapped([o1, o2], 0.0, [""]) == 0
+
+
 def test_far_leaders_counts_segments_longer_than_reach():
     from app.eval.numbering_metrics import far_leaders
     long_ = _idrow("a", 0, 0, (99, -1, 101, 1))
