@@ -722,6 +722,23 @@ def test_no_other_stage_cleans_the_crop(tmp_path):
         assert "SINDRI_CROP_CLEAN" not in line, line
 
 
+def test_every_stage_loads_the_model_offline(tmp_path):
+    """The GPU host has no route to huggingface.co. Loading by repo id makes
+    transformers HEAD-check every config file first, and on 2026-12-13 that
+    retried to its limit and failed fb4-control before a single drawing.
+    The weights are in the sindri-models volume, so the hub is never needed:
+    every container gets HF_HUB_OFFLINE=1 (and transformers' own switch)."""
+    env, calls = _stub_env(tmp_path)
+    _with_docs_file(tmp_path)
+    _run(tmp_path, env, "r6control", "r6controltest", "r7control", "cropclean",
+         "fb4control", "fb4cropclean")
+    lines = calls.read_text().splitlines()
+    assert len(lines) == 6
+    for line in lines:
+        assert "HF_HUB_OFFLINE=1" in line, line
+        assert "TRANSFORMERS_OFFLINE=1" in line, line
+
+
 # --- the feedback-drawing preview (2026-12-13) --------------------------------
 #
 # The operator wants renders of the 4 client feedback drawings under today's

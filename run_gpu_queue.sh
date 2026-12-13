@@ -364,7 +364,11 @@ for stage in "${STAGES[@]}"; do
     else
       LAUNCH=(podman run "${DEVICE_ARGS[@]}")
     fi
+    # Offline: this host cannot reach huggingface.co, and loading by repo id
+    # HEAD-checks every config file first; those retries failed fb4-control
+    # outright on 2026-12-13. The weights are in sindri-models, so read only that.
     RUNCMD=("${LAUNCH[@]}" --rm
+      -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1
       $(stage_backend "$stage") $(stage_env "$stage")
       -v sindri-models:/models
       -v "$RROOT":/data:Z
