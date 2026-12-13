@@ -1068,10 +1068,10 @@ def _cmd_score(args):
             return 1
     class_rules = None
     if getattr(args, "class_check", False):
-        from app.eval.class_check import CANDIDATE_FLAGS
-        from app.pipeline.policy_rules import B3_DROPS, POLICY_CLASS_DROPS
+        from app.eval.class_check import B3_FAMILY, CANDIDATE_FLAGS
+        from app.pipeline.policy_rules import POLICY_CLASS_DROPS
         b1 = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
-        known = (*b1, *B3_DROPS)
+        known = (*b1, *B3_FAMILY)
         # No --class-rules prices B1's family, as before B3 existed.
         class_rules = ([n for n in args.class_rules.split(",") if n]
                        if args.class_rules else list(b1))
@@ -1081,7 +1081,7 @@ def _cmd_score(args):
             print(f"ERROR: unknown class rule(s) {unknown}; known: "
                   f"{list(known)}", file=sys.stderr)
             return 1
-        in_b3 = [n in B3_DROPS for n in class_rules]
+        in_b3 = [n in B3_FAMILY for n in class_rules]
         if any(in_b3) and not all(in_b3):
             print("ERROR: B1 and B3 class rules are priced on different bases; "
                   "run them separately.", file=sys.stderr)

@@ -428,6 +428,76 @@ def _dimension_no_value(c, chars):
     return c.kind == "dimension" and not c.nominal
 
 
+# --- tiny text (round 3, docs/plans/2026-12-13-tiny-text-registration.md)
+# Values printed far smaller than the drawing's callouts ("a half px font in a
+# symbol", operator, round-2 note) are indices inside surface / weld / datum
+# symbols, not values the client balloons. A row sees no page scale, so the
+# test is RELATIVE to the drawing's own text height, which is dpi-free and
+# the same in detail views drawn at another scale.
+
+# A box no taller than this many widths is one line of text; taller is a
+# stacked tolerance or vertical text, which is not the drawing's text height.
+SINGLE_LINE_ASPECT = 1.6
+# Fewer single-line dimension rows than this give no stable median.
+TINY_TEXT_MIN_REF = 5
+
+
+def _is_vertical(box) -> bool:
+    # extract._is_vertical's rule, which decides whether a box is READ as
+    # rotated text; tests pin the two equal. Not imported: extract imports
+    # this module.
+    return (box[3] - box[1]) > (box[2] - box[0]) * 1.3
+
+
+def _text_height(box) -> float:
+    """The height of the text in `box`: across its lines, i.e. the shorter
+    side when the box is read as vertical text."""
+    w, h = abs(box[2] - box[0]), abs(box[3] - box[1])
+    return min(w, h) if _is_vertical(box) else h
+
+
+def _measurable(box) -> bool:
+    # A degenerate box has no text height; as a reference row it would pull
+    # the median to 0, and as a candidate it says nothing about text size.
+    return box is not None and _area(box) > 0
+
+
+def tiny_text_median(rows: Sequence[Characteristic]):
+    """The drawing's callout text height: the median over its single-line
+    `dimension` rows, or None with fewer than TINY_TEXT_MIN_REF of them."""
+    hs = []
+    for r in rows:
+        b = r.target_region
+        if r.kind != "dimension" or not _measurable(b):
+            continue
+        if abs(b[3] - b[1]) <= SINGLE_LINE_ASPECT * abs(b[2] - b[0]):
+            hs.append(_text_height(b))
+    if len(hs) < TINY_TEXT_MIN_REF:
+        return None
+    hs.sort()
+    m = len(hs) // 2
+    return hs[m] if len(hs) % 2 else (hs[m - 1] + hs[m]) / 2.0
+
+
+def _tiny_text(k: float):
+    """Drop a row whose text height is below k x the drawing's median.
+
+    The registration takes that median over the drawing's rows BEFORE any
+    stage drops them, so a drop can never move its own reference. A stage
+    only sees what earlier stages left, so `reference` carries those earlier
+    rows in (class_check passes the dump's rows as reapply starts from them);
+    without it the median is over `chars`, the rows this stage was given."""
+    def rule(c, chars, reference=None):
+        b = c.target_region
+        # gdt: a frame's cells are small by construction. material_core: the
+        # client balloons material / coating / weight "99% of the time".
+        if c.kind == "gdt" or _material_core(c) or not _measurable(b):
+            return False
+        med = tiny_text_median(chars if reference is None else reference)
+        return med is not None and _text_height(b) < k * med
+    return rule
+
+
 DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]] = {
     "verifier_below_050": _verifier_below(0.50),
     "verifier_below_070": _verifier_below(0.70),
@@ -451,6 +521,9 @@ DROP_RULES: Dict[str, Callable[[Characteristic, Sequence[Characteristic]], bool]
     "note_number_list": _note_number_list,
     "dimension_no_value": _dimension_no_value,
     "overlap_duplicate": _overlap_duplicate,
+    "tiny_text_045": _tiny_text(0.45),
+    "tiny_text_055": _tiny_text(0.55),
+    "tiny_text_065": _tiny_text(0.65),
 }
 
 # The B1 candidates, priced by app/eval/class_check.py. theoretical_no_nominal
@@ -463,6 +536,11 @@ POLICY_CLASS_DROPS: Tuple[str, ...] = (
 # The B3 candidates (round 2), priced by class_check against a pinned copy of
 # the policy shipped when they were registered, not B1's older base.
 B3_DROPS: Tuple[str, ...] = ("overlap_duplicate",)
+# The tiny-text candidates (round 3), one per registered k. Priced by
+# class_check on the same pinned B3 base, one k at a time: selection is the
+# largest k that passes on train (registration §2).
+TINY_TEXT_DROPS: Tuple[str, ...] = ("tiny_text_045", "tiny_text_055",
+                                    "tiny_text_065")
 
 # A tray row reaches the reviewer with its reasons as a tooltip; a policy
 # class says WHY it is not ballooned, where the phantom drops' generic
@@ -483,6 +561,8 @@ DROP_REASONS: Dict[str, str] = {
     "dimension_no_value": "no value read — often a view label; confirm to add",
     "overlap_duplicate": "same value as the balloon it overlaps — detected "
                          "twice; confirm to add",
+    **{n: "text far smaller than the drawing's callouts — often an index "
+          "inside a symbol; confirm to add" for n in TINY_TEXT_DROPS},
 }
 
 

@@ -51,6 +51,25 @@ def test_a_b3_rule_is_priced_by_name_on_its_own_base(tmp_path):
     assert "material_core" in r["base_flags"]
 
 
+def test_a_tiny_text_variant_is_priced_by_name_on_the_b3_base(tmp_path):
+    """Registration §2: `score --class-check --class-rules tiny_text_<k>`."""
+    run, gold_dir = _write(tmp_path)
+    out = tmp_path / "class.json"
+    assert _score(tmp_path, run, gold_dir, "--class-check", "--class-rules",
+                  "tiny_text_055", "--class-out", str(out)) == 0
+    r = json.loads(out.read_text())
+    assert list(r["rules"]) == ["tiny_text_055"]
+    assert "material_core" in r["base_flags"]
+
+
+def test_mixing_tiny_text_and_b1_rules_fails_before_scoring(tmp_path, capsys):
+    run, gold_dir = _write(tmp_path)
+    assert _score(tmp_path, run, gold_dir, "--class-check", "--class-rules",
+                  "tiny_text_045,count_multiplier") == 1
+    assert not (tmp_path / "r.report.json").exists()
+    assert "different bases" in capsys.readouterr().err
+
+
 def test_mixing_b1_and_b3_rules_fails_before_scoring(tmp_path, capsys):
     run, gold_dir = _write(tmp_path)
     assert _score(tmp_path, run, gold_dir, "--class-check", "--class-rules",
