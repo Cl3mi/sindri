@@ -141,3 +141,220 @@ def test_the_input_is_never_mutated():
 def test_degenerate_crops_do_not_raise(size):
     img = Image.new("RGB", size, "black")
     assert remove_lines(img, box_h_px=10).size == size
+
+
+# =============================================================================
+# The knob: SINDRI_CROP_CLEAN, recorded against the frozen baseline
+# =============================================================================
+
+from app.pipeline import extract as ex  # noqa: E402
+
+
+def _page_with_lines():
+    """A 'page' with a callout-sized box at (60, 60, 160, 80) crossed by a
+    long black line and a red one -- what the read crop should lose."""
+    img = Image.new("RGB", (300, 200), "white")
+    d = ImageDraw.Draw(img)
+    d.text((70, 62), "12.5", fill="black", font=ImageFont.load_default(size=14))
+    d.line([(0, 70), (299, 70)], fill="black", width=1)
+    d.line([(100, 0), (100, 199)], fill=(220, 30, 30), width=2)
+    return img
+
+
+def _red(img):
+    a = np.asarray(img.convert("RGB")).astype(int)
+    return int(((a.max(axis=2) - a.min(axis=2)) > 40).sum())
+
+
+@pytest.fixture
+def no_clean_env(monkeypatch):
+    monkeypatch.delenv("SINDRI_CROP_CLEAN", raising=False)
+    return monkeypatch
+
+
+def test_the_knob_is_off_when_absent_or_empty():
+    """Off is the default: every dump ever taken read an uncleaned crop."""
+    assert ex.resolve_crop_clean({}) is None
+    assert ex.resolve_crop_clean({"SINDRI_CROP_CLEAN": ""}) is None
+    assert ex.resolve_crop_clean({"SINDRI_CROP_CLEAN": "lines"}) == "lines"
+
+
+@pytest.mark.parametrize("bad", ["Lines", "1", "on", "colour", "lines,colour"])
+def test_any_other_value_is_refused(bad):
+    """Like SINDRI_DETECT_MAX_TOKENS: falling back to off would serve the
+    control under the arm's run name and read as "cleaning did nothing"."""
+    with pytest.raises(ValueError):
+        ex.resolve_crop_clean({"SINDRI_CROP_CLEAN": bad})
+    with pytest.raises(ValueError):
+        ex.active_crop_knobs({"SINDRI_CROP_CLEAN": bad})
+
+
+def test_it_is_recorded_only_when_on():
+    """Absent at the default, so r6's RunConfig and every older one is
+    unchanged; present when on, so `_reusable_dump` can never reuse an
+    uncleaned dump for a cleaned run or the other way round."""
+    off = ex.active_crop_knobs({})
+    assert "crop_clean" not in off
+    on = ex.active_crop_knobs({"SINDRI_CROP_CLEAN": "lines"})
+    assert on == {**off, "crop_clean": "lines"}
+    # Against the FROZEN baseline, not today's defaults: even a run pinned
+    # back to 6/40/3.0 that cleans must say so.
+    assert ex.active_crop_knobs({"SINDRI_CROP_PAD": "6",
+                                 "SINDRI_CROP_CLEAN": "lines"}) == {"crop_clean": "lines"}
+
+
+def test_the_knob_reaches_the_dump_config(monkeypatch):
+    from app.eval.runner import _predict_extra
+    monkeypatch.setenv("SINDRI_CROP_CLEAN", "lines")
+    assert _predict_extra(detect_only=False)["crop_clean"] == "lines"
+    monkeypatch.delenv("SINDRI_CROP_CLEAN")
+    assert "crop_clean" not in _predict_extra(detect_only=False)
+
+
+def test_off_by_default_the_read_crop_is_byte_identical(no_clean_env):
+    page = _page_with_lines()
+    crop = ex._prep_crop(page, (60, 60, 160, 100), 300, 200, pad=24)
+    assert crop.tobytes() == page.crop((36, 36, 184, 124)).tobytes()
+
+
+def test_on_the_read_crop_loses_the_lines(no_clean_env):
+    no_clean_env.setenv("SINDRI_CROP_CLEAN", "lines")
+    page = _page_with_lines()
+    before = page.tobytes()
+    crop = ex._prep_crop(page, (60, 60, 160, 100), 300, 200, pad=24)
+    raw = page.crop((36, 36, 184, 124))
+    assert crop.tobytes() == remove_lines(raw, box_h_px=40).tobytes()
+    assert _red(crop) == 0 and _red(raw) > 0
+    assert page.tobytes() == before          # the page itself is untouched
+
+
+def test_cleaning_runs_before_the_upscale(no_clean_env):
+    """L is in RENDER px of the box. A 50 px bar beside a 20 px box survives
+    (L = 60); cleaning after a 2x upscale would see it as 100 px and remove
+    a bar the registration keeps."""
+    no_clean_env.setenv("SINDRI_CROP_CLEAN", "lines")
+    page = Image.new("RGB", (200, 100), "white")
+    a = np.asarray(page).copy()
+    a[50, 40:90] = 0
+    page = Image.fromarray(a)
+    crop = ex._prep_crop(page, (30, 40, 130, 60), 200, 100, pad=0)   # 20 px
+    assert crop.height == 40                                         # upscaled
+    assert _dark(crop) > 0
+
+
+def test_an_explicit_clean_argument_overrides_the_environment(no_clean_env):
+    """second_read re-cuts crops as a STORED dump was read; it must use that
+    dump's setting, not the shell's."""
+    no_clean_env.setenv("SINDRI_CROP_CLEAN", "lines")
+    page = _page_with_lines()
+    raw = page.crop((36, 36, 184, 124))
+    assert ex._prep_crop(page, (60, 60, 160, 100), 300, 200, pad=24,
+                         clean=None).tobytes() == raw.tobytes()
+    no_clean_env.delenv("SINDRI_CROP_CLEAN")
+    assert _red(ex._prep_crop(page, (60, 60, 160, 100), 300, 200, pad=24,
+                              clean="lines")) == 0
+
+
+def test_second_read_carries_the_dumps_setting():
+    from app.eval.second_read import crop_env
+    assert crop_env({"crop_clean": "lines"})["SINDRI_CROP_CLEAN"] == "lines"
+    assert "SINDRI_CROP_CLEAN" not in crop_env({})
+
+
+def test_extract_cleans_the_read_crops_and_never_the_detection_input(tmp_path, monkeypatch):
+    """The scoping gate the registration names (n_pred identical) holds only
+    if detection sees exactly the page it saw before. The detector gets the
+    red line; the reader does not."""
+    import fitz
+    from app.pipeline.detect import Detection
+    from tests.conftest import StubVLMBackend
+
+    class Recording(StubVLMBackend):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.detect_images, self.read_images = [], []
+
+        def detect_regions(self, image):
+            self.detect_images.append(image.copy())
+            return super().detect_regions(image)
+
+        def read_region(self, image):
+            self.read_images.append(image.copy())
+            return super().read_region(image)
+
+    path = tmp_path / ("sheet" + ".p" + "df")
+    doc = fitz.open()
+    page = doc.new_page(width=842, height=595)
+    page.insert_text((110, 130), "12,5", fontsize=14)
+    page.draw_line((0, 125), (842, 125), color=(1, 0, 0), width=1.5)
+    doc.save(path)
+    doc.close()
+
+    def run(env_value):
+        if env_value is None:
+            monkeypatch.delenv("SINDRI_CROP_CLEAN", raising=False)
+        else:
+            monkeypatch.setenv("SINDRI_CROP_CLEAN", env_value)
+        backend = Recording(detections=[
+            Detection(box=(100, 110, 200, 140), kind="dimension", conf=0.9)])
+        ex.extract(path, tmp_path / f"work-{env_value}", dpi=72, backend=backend)
+        return backend
+
+    off, on = run(None), run("lines")
+    assert off.read_images and on.read_images
+    assert all(_red(im) > 0 for im in off.read_images)
+    assert all(_red(im) == 0 for im in on.read_images)
+    assert [im.tobytes() for im in on.detect_images] == \
+        [im.tobytes() for im in off.detect_images]
+    assert sum(_red(im) for im in on.detect_images) > 0
+
+
+def test_extract_refuses_a_bad_value_before_any_read(tmp_path, monkeypatch):
+    import fitz
+    from app.pipeline.detect import Detection
+    from tests.conftest import StubVLMBackend
+
+    class NoRead(StubVLMBackend):
+        def read_region(self, image):
+            raise AssertionError("a read ran under a refused knob")
+
+    path = tmp_path / ("sheet" + ".p" + "df")
+    doc = fitz.open()
+    doc.new_page(width=842, height=595)
+    doc.save(path)
+    doc.close()
+    monkeypatch.setenv("SINDRI_CROP_CLEAN", "yes")
+    with pytest.raises(ValueError):
+        ex.extract(path, tmp_path / "work", dpi=72, backend=NoRead(detections=[
+            Detection(box=(100, 110, 200, 140), kind="dimension", conf=0.9)]))
+
+
+def test_training_crops_follow_the_same_knob(tmp_path, monkeypatch):
+    """app/train/dataset.py cuts its crops with the pipeline's _prep_crop so a
+    training crop is the crop inference reads. A cleaned arm whose training
+    crops kept the lines would teach an adapter an input it never receives."""
+    from app.eval.models import GoldCharacteristic, GoldDoc
+    from app.train.dataset import build_pairs
+
+    class _Box:
+        target_region, kind, subtype = (90, 90, 200, 120), "dimension", ""
+
+    gold = GoldDoc(doc_id="D", pdf="d", excel="d", page_rect=(0.0, 0.0, 842.0, 595.0),
+                   characteristics=[GoldCharacteristic(
+                       balloon=1, position_pt=(100, 100), char_type="Distance",
+                       nominal="20", upper_tol="0,1", lower_tol="-0,1")])
+    page = Image.new("RGB", (842, 595), "white")
+    d = ImageDraw.Draw(page)
+    d.text((100, 95), "20", fill="black", font=ImageFont.load_default(size=16))
+    d.line([(0, 105), (841, 105)], fill=(220, 30, 30), width=2)
+
+    def written(env_value, out):
+        if env_value is None:
+            monkeypatch.delenv("SINDRI_CROP_CLEAN", raising=False)
+        else:
+            monkeypatch.setenv("SINDRI_CROP_CLEAN", env_value)
+        build_pairs(gold, page, [(1, _Box())], out)
+        return Image.open(next(out.glob("*.png"))).convert("RGB")
+
+    assert _red(written(None, tmp_path / "off")) > 0
+    assert _red(written("lines", tmp_path / "on")) == 0
