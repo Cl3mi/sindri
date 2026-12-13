@@ -247,7 +247,7 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     balloons, when the tray is placed after them) seed the guard and the placed
     bubbles AND callouts, so a tray leader never crosses or covers a delivered
     one and a tray bubble never sits on a delivered value. Every mode reports
-    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2. A hug also avoids
+    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2 and ring-v3. A hug also avoids
     sitting on a placed leader where any spot allows it. They OVERLAP
     `ring_fallback`: a ring row that falls back and is then hugged counts in
     both, so never add the two together.
@@ -263,8 +263,8 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     `reach_pt` the bubble still goes on whitespace (`_off_ink_resort`):
     a guarded search to 240 pt (`stretched`), else the nearest blank spot with
     the leader checks dropped (`forced`), else, with no blank spot within
-    240 pt, ring-v2's hug (`forced` AND `forced_on_ink`, ids in
-    `forced_on_ink_ids`). `stretched` and `forced` exclude each other. If
+    240 pt, ring-v2's hug (`forced`, and `forced_on_ink` with ids in
+    `forced_on_ink_ids` when the hugged bubble's padded circle holds ink). `stretched` and `forced` exclude each other. If
     ring-v3 raises, the drawing is placed again by ring-v2 (and, should that
     raise too, by ring-v1 as above) and `stats["v3_failed"]` is 1. Every mode
     reports these keys, 0 / [] where they do not apply."""
@@ -308,7 +308,7 @@ def _place_v2(chars, prior, kw):
 
 def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt,
            short_side_pt, views, title_box, outlines, stats, prior):
-    """place_balloons' body for one validated `mode`; may raise in ring-v2."""
+    """place_balloons' body for one validated `mode`; may raise in ring-v2/ring-v3."""
     gap = offset if offset is not None else int(round(gap_pt * dpi / 72.0))
     # The marker is drawn with balloon_style's radius for this page, so its
     # footprint in image space scales with the render dpi exactly as the gap
@@ -390,7 +390,10 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
                 else:
                     stats["forced"] += 1
                     stats["forced_ids"].append(c.id)
-                    if kind == "on_ink":
+                    # A hug can land on whitespace the ray search's coarse
+                    # sampling missed; the count says what is on the page.
+                    if kind == "hug" and ink.ink_in((spot[0] - pad, spot[1] - pad,
+                                                     spot[0] + pad, spot[1] + pad)) > 0:
                         stats["forced_on_ink"] += 1
                         stats["forced_on_ink_ids"].append(c.id)
             continue
@@ -437,8 +440,9 @@ def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard
                    its leader may cross or cover). A spot no placed leader
                    runs through is preferred, as `_hug` prefers one, so an
                    earlier clean leader does not end up over this bubble.
-      "on_ink":    only when the page has no blank spot within `far`: ring-v2's
-                   `_hug` (counted forced AND forced_on_ink)."""
+      "hug":       only when the search finds no blank spot within `far`:
+                   ring-v2's `_hug` (counted forced, and forced_on_ink when
+                   its padded circle actually holds ink)."""
     spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
                             max_reach=far, accept=lambda xy: guard.ok(xy, box, reach=far))
     if spot is not None:
@@ -450,7 +454,7 @@ def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard
                                 max_reach=far, accept=accept)
         if spot is not None:
             return spot, "blank"
-    return _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard), "on_ink"
+    return _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard), "hug"
 
 
 def _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard=None):

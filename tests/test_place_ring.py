@@ -368,6 +368,24 @@ def test_ring_v3_hugs_on_ink_only_when_no_blank_spot_exists():
     assert stats["stretched"] == 0
 
 
+def test_a_hug_that_lands_on_whitespace_is_not_counted_on_ink():
+    """The ray search samples 18 directions at pad/2 steps, so a blank pocket
+    can hold the hug's up-left spot while no search point fits in it. That
+    hug is forced but readable: forced_on_ink must say what is on the page,
+    not which step placed the bubble."""
+    r, _ = _r_m()
+    k = (r + 14.0 * 0.5 * DPI / 72.0) * 0.7071
+    rows, stats = [_c(1, 1000, 1000)], {}
+    hx, hy = rows[0].target_region[0] - k, rows[0].target_region[1] - k
+    p = _pad() + 3                                  # a cell's worth of slack
+    dark = np.ones((2000, 2000), dtype=bool)
+    dark[int(hy - p):int(hy + p) + 1, int(hx - p):int(hx + p) + 1] = False
+    place_balloons(rows, dpi=DPI, ink=InkMap(dark), placement="ring-v3", stats=stats)
+    assert rows[0].balloon_xy == pytest.approx((hx, hy))        # the hug's own spot
+    assert stats["forced"] == 1 and _off_ink(rows, dark) == []
+    assert stats["forced_on_ink"] == 0 and stats["forced_on_ink_ids"] == []
+
+
 def test_ring_v3_on_a_blank_page_forces_and_stretches_nothing():
     for make in (_rows, _crowded, _dense):
         rows, stats = make(), {}
