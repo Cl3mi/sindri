@@ -441,7 +441,7 @@ def test_a_flagged_material_row_is_out_of_material_kinds_reach():
 def test_every_policy_class_drop_has_a_reviewer_reason_and_nothing_else_does():
     """Tray drops (B1 classes and B3) say why; stage 1-2 drops do not need
     to, since their rows vanish or carry the generic low-confidence reason."""
-    tray = set(pr.POLICY_CLASS_DROPS) | set(pr.B3_DROPS)
+    tray = set(pr.POLICY_CLASS_DROPS) | set(pr.B3_DROPS) | set(pr.TINY_TEXT_DROPS)
     assert set(pr.DROP_REASONS) == tray
     assert tray <= set(pr.DROP_RULES)
     assert all(r and "rule:" not in r for r in pr.DROP_REASONS.values())
@@ -540,3 +540,130 @@ def test_overlap_duplicate_chain_keeps_the_local_maximum():
 def test_overlap_duplicate_is_a_b3_drop_with_a_reviewer_reason():
     assert "overlap_duplicate" in pr.B3_DROPS
     assert "overlap_duplicate" in pr.DROP_REASONS
+
+
+# ---- tiny_text (docs/plans/2026-12-13-tiny-text-registration.md) -----------
+
+def _row(w, h, kind="dimension", x=0, y=0, **kw):
+    """A row whose box is w x h render px, at (x, y)."""
+    return _c(box=(x, y, x + w, y + h), kind=kind, raw_text="20", **kw)
+
+
+def _normals(n=5, w=100, h=40):
+    # Spread out so no other rule's geometry ever ties them together.
+    return [_row(w, h, x=300 * i) for i in range(n)]
+
+
+def test_tiny_text_fires_on_a_tiny_box_among_normal_callouts():
+    """The operator's "half px font in a symbol": a value far smaller than
+    the drawing's own callout text. The normal callouts set the scale."""
+    normals = _normals()
+    tiny = _row(20, 10, kind="surface", x=2000)
+    chars = [*normals, tiny]
+    rule = pr.DROP_RULES["tiny_text_045"]
+    assert rule(tiny, chars)                     # 10 < 0.45 * 40 = 18
+    assert not any(rule(c, chars) for c in normals)
+
+
+def test_tiny_text_threshold_is_strict_and_the_variants_nest():
+    """k sets the cut: a box exactly at k x median stays (the registration
+    says "below"), and a larger k fires on a superset of a smaller one."""
+    normals = _normals()
+    at_055 = _row(60, 22, x=2000)               # 0.55 * 40 = 22
+    chars = [*normals, at_055]
+    assert not pr.DROP_RULES["tiny_text_055"](at_055, chars)
+    assert pr.DROP_RULES["tiny_text_065"](at_055, chars)
+    assert not pr.DROP_RULES["tiny_text_045"](at_055, chars)
+
+
+def test_tiny_text_needs_five_single_line_dimension_rows():
+    """Four rows give no stable median, so the rule stays silent rather than
+    measuring a drawing against a scale it does not have. The tiny row is a
+    single-line dimension too, so it is the fourth; a fifth row arms it."""
+    normals = _normals(n=3)
+    tiny = _row(20, 10, x=2000)
+    assert not pr.DROP_RULES["tiny_text_065"](tiny, [*normals, tiny])
+    fifth = _row(100, 40, x=2500)
+    assert pr.DROP_RULES["tiny_text_065"](tiny, [*normals, fifth, tiny])
+
+
+def test_tiny_text_reference_is_single_line_dimension_rows_only():
+    """Stacked tolerances (h > 1.6 w) and non-dimension rows are not the
+    drawing's text height: counting them would raise the median and send
+    ordinary callouts to the tray. Without them only four rows remain
+    (three normal callouts and the tiny one)."""
+    stacked = [_row(50, 100, x=300 * i, y=500) for i in range(6)]   # 100 > 80
+    notes = [_row(100, 200, kind="note", x=300 * i, y=900) for i in range(6)]
+    normals = _normals(n=3)
+    tiny = _row(20, 10, x=2000)
+    assert pr.tiny_text_median([*stacked, *notes, *normals, tiny]) is None
+    assert not pr.DROP_RULES["tiny_text_065"](
+        tiny, [*stacked, *notes, *normals, tiny])
+    # A fifth single-line dimension row makes the median 40, not 100.
+    plain = _row(100, 40, x=2500)
+    rows = [*stacked, *notes, *normals, plain, tiny]
+    assert pr.tiny_text_median(rows) == 40
+    assert pr.DROP_RULES["tiny_text_065"](tiny, rows)
+    assert not any(pr.DROP_RULES["tiny_text_065"](c, rows)
+                   for c in [*normals, plain])
+
+
+def test_tiny_text_never_fires_on_gdt_or_material_core():
+    """Exempt as in B3b: a GD&T frame's cells are small by construction, and
+    material / coating / weight rows are the class the client balloons
+    "99% of the time"."""
+    normals = _normals()
+    gdt = _row(20, 10, kind="gdt", x=2000)
+    core = _c(box=(2000, 300, 2020, 310), kind="material", raw_text="S235JR")
+    other_material = _c(box=(2000, 600, 2020, 610), kind="material",
+                        raw_text="tiny")
+    chars = [*normals, gdt, core, other_material]
+    rule = pr.DROP_RULES["tiny_text_065"]
+    assert pr.FLAG_RULES["material_core"](core)
+    assert not rule(gdt, chars)
+    assert not rule(core, chars)
+    # Only the CORE material rows are exempt, not the kind as a whole.
+    assert rule(other_material, chars)
+
+
+def test_tiny_text_measures_vertical_boxes_across_their_lines():
+    """Rotated text: the box's height runs along the text, so the text's own
+    height is the box's WIDTH (extract._is_vertical's convention). A tall
+    narrow box is tiny text, a tall wide one normal-sized."""
+    normals = _normals()
+    tiny_vertical = _row(10, 60, x=2000)        # across: 10 < 18
+    normal_vertical = _row(40, 120, x=2500)     # across: 40
+    chars = [*normals, tiny_vertical, normal_vertical]
+    rule = pr.DROP_RULES["tiny_text_045"]
+    assert rule(tiny_vertical, chars)
+    assert not rule(normal_vertical, chars)
+
+
+def test_tiny_text_vertical_test_is_extracts():
+    """One definition of "vertical" for the read and for this rule, or a box
+    read as rotated text would be measured as horizontal here."""
+    from app.pipeline.extract import _is_vertical
+    for box in [(0, 0, 100, 40), (0, 0, 40, 52), (0, 0, 40, 53),
+                (0, 0, 10, 60), (0, 0, 50, 50)]:
+        assert pr._is_vertical(box) == _is_vertical(box), box
+
+
+def test_tiny_text_reference_rows_can_be_given_explicitly():
+    """The registration takes the median over the rows BEFORE any stage
+    drops them. A later stage sees only the survivors; given the earlier
+    rows as the reference, an earlier stage's drops cannot move the median."""
+    normals = _normals()
+    tiny = _row(20, 10, x=2000)
+    survivors = [normals[0], tiny]              # stages 1-4 left only these
+    rule = pr.DROP_RULES["tiny_text_065"]
+    assert not rule(tiny, survivors)            # 2 rows: no median at all
+    assert rule(tiny, survivors, reference=[*normals, tiny])
+
+
+def test_tiny_text_is_a_registered_candidate_not_an_active_stage():
+    """Priced by class_check before anything ships (registration §2)."""
+    assert pr.TINY_TEXT_DROPS == ("tiny_text_045", "tiny_text_055",
+                                  "tiny_text_065")
+    for name in pr.TINY_TEXT_DROPS:
+        assert name in pr.DROP_RULES and name in pr.DROP_REASONS
+        assert name not in pr.active_drop_rules()
