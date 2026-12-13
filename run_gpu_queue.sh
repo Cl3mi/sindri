@@ -70,7 +70,7 @@ IMAGE_VLLM="${IMAGE_VLLM:-sindri-vllm}"
 
 if [ -z "$GPU_INDEX" ] || [ ${#STAGES[@]} -eq 0 ]; then
     echo "usage: run_gpu_queue.sh <gpu-index>[,<gpu-index>] <stage> [<stage>...]" >&2
-    echo "stages: trainpredict awqgate base72bnf4 awqcontrol nf4control lora72bnf4 lora72bawq loraread loramerged mergedcontrol vllmcontrol vllmlora hybrid hybridgate awqtest cropctx cropctx48 tallpad r4control r4controltest r5control r5controltest r6control r6controltest r6d1 verifytrain verifydev verifytest" >&2
+    echo "stages: trainpredict awqgate base72bnf4 awqcontrol nf4control lora72bnf4 lora72bawq loraread loramerged mergedcontrol vllmcontrol vllmlora hybrid hybridgate awqtest cropctx cropctx48 tallpad r4control r4controltest r5control r5controltest r6control r6controltest r6d1 r7control cropclean verifytrain verifydev verifytest" >&2
     echo "  the hybrid stages serve two checkpoints and need two cards: 0,1" >&2
     exit 2
 fi
@@ -121,6 +121,8 @@ stage_run()    { case "$1" in trainpredict) echo "r3-trainpredict" ;;
                               r6control)    echo "r6-control" ;;
                               r6controltest) echo "r6-controltest" ;;
                               r6d1)         echo "r6-d1" ;;
+                              cropclean)    echo "r7-cropclean" ;;
+                              r7control)    echo "r7-control" ;;
                               verifytrain)  echo "v1-train" ;;
                               verifydev)    echo "v1-dev" ;;
                               verifytest)   echo "v1-test" ;; esac; }
@@ -197,8 +199,16 @@ stage_env()    { case "$1" in
                    # D1's attribution arm: the plain-rectangle drop is a PRE-read
                    # filter that r5 predates, so this switches it off to leave D1
                    # (salvage + cap 2048) as the only detection change vs r5.
-                   r6d1)
+                   # r7control is cropclean's MATCHED control: the same env minus
+                   # the knob, predicted on the same code. r6-d1 predates B3b's
+                   # table stage (whose regions its dumps lack) and ring
+                   # placement, so it cannot be the control any more.
+                   r6d1|r7control)
                      echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=0" ;;
+                   # Line removal in the READ crop: r7control's env (filter off
+                   # spelled out, as r6-d1 ran) plus the one knob.
+                   cropclean)
+                     echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=0 -e SINDRI_CROP_CLEAN=lines" ;;
                    # The filter is OFF by default since r6's result; these two
                    # were predicted with it ON, so a resume must say so or its
                    # RunConfig no longer matches their dumps.
@@ -231,6 +241,8 @@ stage_why()    { case "$1" in
     r6control)    echo "D1 + PLAIN-RECT FILTER on dev = THE SHIPPING CONFIGURATION (current code, no knob set): SINDRI_DETECT_MAX_TOKENS defaults to 2048 (was 1024), a cut-off detection list keeps its complete items, and the pre-read plain-rectangle drop (fa1cb6f, 2026-10-20) is on. It is NOT a single-variable arm: r5 predates the filter and the post-read changes (value conventions A, B1 stage 3, limit_filled, F1/F1.2 numbering). Attribute with r6d1 (D1 alone) and r5 REAPPLIED under today's code (score --reapply-policy). Registration: docs/plans/2026-12-01-d1-registration.md." ;;
     r6controltest) echo "D1 + PLAIN-RECT FILTER on the frozen test split -- the shipping configuration, same code as r6control. The shipping gate is r6-controltest vs r5-controltest reapplied. No attribution arm exists on test by design (the split is spendable once per question). See docs/plans/2026-12-01-d1-registration.md." ;;
     r6d1)         echo "D1 ALONE on dev: r6control's code with SINDRI_DROP_PLAIN_RECTS=0, so the only detection-side differences from r5 are the salvage and the 2048 cap. r6d1 vs r5-control reapplied = D1's own effect; r6control vs r6d1 = the plain-rectangle filter's effect. Dev only. See docs/plans/2026-12-01-d1-registration.md." ;;
+    r7control)    echo "Matched control for r7-cropclean; also measures B3b's table stage natively. Same env as cropclean minus SINDRI_CROP_CLEAN (= r6d1's env) on current code: since r6-d1 the code gained table_drop (B3b stage 4, which needs stored table regions r6-d1's dumps lack, so --reapply-policy cannot reproduce it), ring-v3 placement and more, so r7-cropclean vs r6-d1 is not a single-variable comparison. Dev only. Registration: docs/plans/2026-12-13-crop-line-removal-registration.md." ;;
+    cropclean)    echo "LINE REMOVAL IN THE READ CROP on dev: r6d1's config plus SINDRI_CROP_CLEAN=lines -- horizontal/vertical dark runs >= max(2.5 x box height, 60) px and pixels with chroma > 40 are painted white after the pad, before the upscale; detection untouched. Judge vs r7-control (its matched control; run both on the same card, one after the other), not r6-d1. VOID GATE, registered: n_pred identical and per-kind matched/false identical on kinds not relabelled by the read. Keep iff escaped_error not up, delivered and matched precision not down, field_acc up, review cost better under >= 5 of 6 weightings; then confirm on test. Registration: docs/plans/2026-12-13-crop-line-removal-registration.md." ;;
     r5controltest) echo "NATIVE CONFIRMATION OF THE PHANTOM DROPS on the frozen test split -- current code, no knob. Derived exactly from r4-controltest's dumps. PREDICTION, registered: mean_review_cost 148.82, n_pred 281, delivered 24 = correct 23 / escaped 1 / phantom 0, delivered_precision 0.9583, missed 126. Same reading of any difference as r5control." ;;
     r4controltest) echo "THE SHIPPED CONFIGURATION ON THE FROZEN TEST SPLIT -- current code, shipped pad 24, active flag/drop rules, no knob. The policy's test number 149.73 is DERIVED from r3-awqtest, which was predicted at pad 6, so this run measures pad and policy together and CANNOT reproduce 149.73 to the decimal the way r4-control did on dev. PREDICTION, registered 2026-10-05: detection is upstream of the crop, so missed is EXACTLY 108 (contended 39 / isolated 38 / unlocated 31) and n_pred 357 +-5; cost ~147.5 in [144.0, 150.5] (dev's pad move under this policy was 120.93 -> 118.73); auto-accept precision > 0.6986 and rate >= 0.1747. If missed is not 108 the serving changed, not the crop, and nothing is quotable until that is explained. Score: SPLIT=test, scoped, against reapply-test." ;;
     r4control)    echo "CURRENT CODE, NO KNOB -- the native confirmation of the 2026-09-25 policy arms. They were priced exactly from stored dumps and three rules were kept (flags nondim_kind + no_tolerance, drop contained_duplicate); score --reapply-policy on r3-cropctx then gave 118.73 on dev through the pipeline's own _apply_active_policy. PREDICTION, registered: this run's scoped dev numbers equal reapply-dev TO THE DECIMAL -- 118.73, escaped_error 17, auto-accept precision 0.8046, n_pred 563 -- because decoding is greedy and every change since r3-cropctx is post-read. If it does not, a derivation step is wrong and no derived number is quotable. Full result: docs/plans/2026-09-25-policy-arms-result.md." ;;

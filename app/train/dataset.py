@@ -64,7 +64,9 @@ def build_pairs(gold, page_image, matched: Iterable[Tuple[int, object]],
             # The RESOLVED pad, not the default constant. A training crop that
             # differs from an inference crop is exactly what this module's
             # docstring exists to prevent, and pinning the constant here would
-            # reintroduce it the first time an arm moved the knob.
+            # reintroduce it the first time an arm moved the knob. The same
+            # holds for SINDRI_CROP_CLEAN: _prep_crop resolves it at call time,
+            # so a training build under the arm's env cuts cleaned crops too.
             crop = _prep_crop(page_image, box, w, h,
                               pad=resolve_crop_knobs()[0])
             name = f"{gold.doc_id}-{balloon:04d}.png"

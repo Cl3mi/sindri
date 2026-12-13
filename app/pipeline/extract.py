@@ -208,6 +208,31 @@ def crop_pad_for(height_px: float, env=None) -> int:
     return tall if height_px >= threshold else base
 
 
+# Line removal in the READ crop (2026-12-13, docs/plans/2026-12-13-crop-line-
+# removal-registration.md): `crop_clean.remove_lines` paints long straight
+# strokes and coloured pixels white before the crop is upscaled. Off unless
+# SINDRI_CROP_CLEAN=lines. The frozen baseline is "off" -- every dump before
+# this knob read an uncleaned crop -- so it is recorded only when on, and
+# ANY other value is refused rather than read as off, for the reason the
+# numeric crop knobs refuse: off under an arm's run name reads as "cleaning
+# made no difference".
+_CROP_CLEAN_MODES = ("lines",)
+_FROM_ENV = object()
+
+
+def resolve_crop_clean(env=None):
+    """None (off) or "lines". Raises ValueError on any other value."""
+    raw = (os.environ if env is None else env).get("SINDRI_CROP_CLEAN")
+    if raw is None or str(raw) == "":
+        return None
+    if raw not in _CROP_CLEAN_MODES:
+        raise ValueError(
+            f"SINDRI_CROP_CLEAN={raw!r} is not one of {_CROP_CLEAN_MODES} (or "
+            f"empty for off). Refusing to fall back to off: that serves the "
+            f"control's crop under the arm's run name.")
+    return raw
+
+
 def active_crop_knobs(env=None) -> dict:
     """The crop knobs for RunConfig.extra -- empty when all three are default.
 
@@ -227,24 +252,46 @@ def active_crop_knobs(env=None) -> dict:
         out = {k[0]: v for k, v in zip(_CROP_KNOBS, values)}
         out["crop_pad_tall"] = tall
         out["crop_tall_h"] = threshold
+    clean = resolve_crop_clean(env)
+    if clean is not None:
+        # Alone, not with the base knobs: an absent base key already means
+        # the frozen 6/40/3.0 (second_read.crop_env reads it that way), so
+        # this key is the whole difference from the run it is compared to.
+        out["crop_clean"] = clean
     return out
 
 
-def _prep_crop(image, box, w, h, pad: int, min_h=None, max_upscale=None):
-    """Crop, pad, and upscale a small crop toward a legible size.
+def _prep_crop(image, box, w, h, pad: int, min_h=None, max_upscale=None,
+               clean=_FROM_ENV):
+    """Crop, pad, optionally clean, and upscale a small crop toward a legible
+    size.
 
-    min_h/max_upscale resolve from the environment at call time so an arm does
-    not have to thread them through every call site -- the same reason
-    `read_prompt()` is called inside the backend rather than passed in."""
+    min_h/max_upscale/clean resolve from the environment at call time so an
+    arm does not have to thread them through every call site -- the same
+    reason `read_prompt()` is called inside the backend rather than passed in.
+    `clean=None` forces it off: second_read re-cuts a STORED dump's crops and
+    must use that dump's setting, not the shell's.
+
+    Every caller cuts a READ crop (extract's read loop, the training-pair
+    builder, second_read); detection tiles the page itself and never comes
+    here, which is what keeps the cleaning arm's detection bit-identical."""
     if min_h is None or max_upscale is None:
         _, env_min_h, env_max_upscale = resolve_crop_knobs()
         min_h = env_min_h if min_h is None else min_h
         max_upscale = env_max_upscale if max_upscale is None else max_upscale
+    if clean is _FROM_ENV:
+        clean = resolve_crop_clean()
     x0, y0, x1, y1 = box
     if pad:
         x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
         x1, y1 = min(w, x1 + pad), min(h, y1 + pad)
     crop = image.crop((x0, y0, x1, y1))
+    if clean == "lines":
+        # After the pad, so a line is judged over the context the reader will
+        # actually see; BEFORE the upscale, so L is in render px of the box
+        # and a short bar does not become a "line" by being magnified.
+        from app.pipeline.crop_clean import remove_lines
+        crop = remove_lines(crop, box_h_px=box[3] - box[1])
     ch = crop.height
     if 0 < ch < min_h:
         scale = min(max_upscale, min_h / ch)
@@ -475,6 +522,7 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
     # mid-document would produce a dump whose crops came from two settings.
     resolve_crop_knobs()
     resolve_tall_pad()
+    resolve_crop_clean()
     total = len(detections)
     emit("ocr", f"Reading {total} region{'' if total == 1 else 's'}", 0, total)
     results = []

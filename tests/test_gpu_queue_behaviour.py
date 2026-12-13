@@ -692,6 +692,36 @@ def test_the_r6_control_stages_switch_the_plain_rect_filter_on_explicitly(tmp_pa
         assert "SINDRI_DROP_PLAIN_RECTS=1" in _podman_line(calls, run)
 
 
+def test_cropclean_is_r6d1_plus_the_line_removal_knob_on_dev(tmp_path):
+    """The crop-line-removal arm (docs/plans/2026-12-13-crop-line-removal-
+    registration.md) is judged against r7-control, so the two stages must
+    differ in ONE variable: same model, same split, the plain-rect filter
+    explicitly off, and SINDRI_CROP_CLEAN=lines under a fresh run name, so a
+    resume can never reuse the control's dumps."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6d1", "r7control", "cropclean").returncode == 0
+    arm = _podman_line(calls, "r7-cropclean")
+    assert "SINDRI_CROP_CLEAN=lines" in arm, arm
+    assert "--split dev" in arm and "--split test" not in arm, arm
+    assert arm.count("--device") == 1, arm
+    # r7-control is the MATCHED control the keep rule uses: predicted on the
+    # same code as the arm, because post-read code (B3b's table stage, whose
+    # regions r6-d1's dumps lack, and ring placement) moved since r6-d1 and
+    # --reapply-policy cannot reproduce all of it. r6-d1 stays a reference.
+    for ctl_run in ("r7-control", "r6-d1"):
+        ctl = _podman_line(calls, ctl_run)
+        assert "SINDRI_CROP_CLEAN" not in ctl, ctl
+        assert arm.replace(" -e SINDRI_CROP_CLEAN=lines", "").replace(
+            "r7-cropclean", ctl_run) == ctl, (arm, ctl)
+
+
+def test_no_other_stage_cleans_the_crop(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    _run(tmp_path, env, "r6control", "r6controltest", "r6d1", "r7control", "cropctx")
+    for line in calls.read_text().splitlines():
+        assert "SINDRI_CROP_CLEAN" not in line, line
+
+
 def _with_podman_gpu(tmp_path, env):
     """Install a stub ~/bin/podman-gpu that records its argv.
 

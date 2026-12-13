@@ -26,7 +26,8 @@ from app.eval.reparse import (_HINTS, _dump_conventions, _matches_gold,
 # with, imported rather than copied so the check cannot drift from them.
 from app.pipeline.extract import (_BASELINE_CROP_KNOBS, _best_read, _clamp,
                                   _is_vertical, _prep_crop, _safe_read,
-                                  crop_pad_for, resolve_crop_knobs)
+                                  crop_pad_for, resolve_crop_clean,
+                                  resolve_crop_knobs)
 from app.pipeline.ocr.base import OcrResult
 # Module scope is safe: paddle_backend imports paddleocr only on the first read.
 from app.pipeline.ocr.paddle_backend import _reading_order
@@ -291,6 +292,9 @@ def crop_env(extra) -> Dict:
         env["SINDRI_CROP_PAD_TALL"] = extra["crop_pad_tall"]
     if "crop_tall_h" in extra:
         env["SINDRI_CROP_TALL_H"] = extra["crop_tall_h"]
+    # Absent = off, which is what every dump without the key was read with.
+    if "crop_clean" in extra:
+        env["SINDRI_CROP_CLEAN"] = extra["crop_clean"]
     return env
 
 
@@ -421,6 +425,7 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline")
             page = im.convert("RGB")
     env = crop_env(dump.config.extra)
     _, min_h, max_upscale = resolve_crop_knobs(env)
+    clean = resolve_crop_clean(env)
     counting = _Counting(reader, normalize)
     out = {}
     # The scorer's pred_by_pos keeps the LAST row of a shared pos, so that is the
@@ -454,7 +459,7 @@ def read_rows(dump, pdf_path, reader, normalize=lambda t: t, variant="pipeline")
         read_box = cv_read_box(box) if cv else box
         crop = _prep_crop(page, read_box, render.width, render.height,
                           pad=0 if cv else crop_pad_for(read_box[3] - read_box[1], env=env),
-                          min_h=min_h, max_upscale=max_upscale)
+                          min_h=min_h, max_upscale=max_upscale, clean=clean)
         t0 = time.perf_counter()
         if c.subtype == "gdt":
             text, _ = _safe_read(counting.read_region, crop)
