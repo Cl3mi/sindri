@@ -388,6 +388,24 @@ def test_ring_v3_bubbles_are_off_ink_unless_counted_forced_on_ink():
         assert _off_ink(rows, page, skip=set(stats["forced_on_ink_ids"])) == []
 
 
+def test_ring_v3_non_forced_leaders_are_clean_by_the_cluster_metric():
+    """Keep-rule term 2 (design §4) measures ring-v3 with the cluster
+    exemption; the guard and the metric share one helper, so every non-forced
+    ring-v3 leader must count 0 there, crossings included."""
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    r, m = _r_m()
+    for make, dark in ((_crowded, np.zeros((2000, 2000), dtype=bool)),
+                       (_dense, _inked_page()), (_dense, np.zeros((2000, 2000), dtype=bool))):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v3", stats=stats)
+        skip = set(stats["forced_ids"])
+        assert leaders_over_callouts(rows, r, m, skip_ids=skip, cluster=True) == 0
+        assert leaders_over_values(rows, r, m, skip_ids=skip, cluster=True) == 0
+        checked = [c for c in rows if c.id not in skip]
+        assert _crossings_and_over(checked, r, m)[0] == 0
+
+
 def test_every_mode_reports_the_ring_v3_counts():
     for mode in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
         stats = {}

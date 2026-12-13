@@ -1,7 +1,8 @@
 """Numbering-order metrics for F1 (docs/plans/2026-11-29-f1-numbering-design.md §6),
 and placed-bubble metrics for F3 (docs/plans/2026-12-07-f3-ring-placement-design.md §4)
 and F3.1 (docs/plans/2026-12-12-f3.1-clean-leaders-design.md: leaders over values,
-far leaders, forced rows boxed in by overlapping callouts).
+far leaders, forced rows boxed in by overlapping callouts) and F3.2
+(docs/plans/2026-12-13-f3.2-off-ink-design.md §3: the cluster exemption).
 Counts only: the inputs are positions, the outputs numbers."""
 import math
 from typing import Sequence, Tuple
@@ -166,7 +167,7 @@ def _segments(rows, r, margin):
     return out
 
 
-def leaders_over_values(rows, r: float, margin: float, skip_ids=()) -> int:
+def leaders_over_values(rows, r: float, margin: float, skip_ids=(), cluster=False) -> int:
     """Leaders (as the renderer draws them) that meet ANOTHER row's callout box
     grown by `margin`, or another row's bubble circle of radius `r`: the
     client's "leaders running over values" that ring-v2 is built to prevent.
@@ -174,14 +175,22 @@ def leaders_over_values(rows, r: float, margin: float, skip_ids=()) -> int:
     (forced bubbles, which ring-v2 places by its documented last resort)
     own no counted leader, but their boxes and bubbles still obstruct the
     others. `leader_crossings` stays centre-to-centre for comparability with
-    F3's run; this one is the stricter, renderer-true count."""
-    return _over(rows, r, margin, skip_ids, bubbles=True)
+    F3's run; this one is the stricter, renderer-true count.
+
+    `cluster=True` measures ring-v3 by ring-v3's own definition (F3.2
+    design §2.1, §4 term 2): a callout overlapping the leader owner's, met only
+    on the leader's final stretch inside that cluster, is not counted, exactly
+    as leaders.LeaderGuard(cluster=True) accepts it (the same helper decides).
+    Without it a guard-legal leader through an overlap would count. False
+    keeps the definition F3.1's run measured nearest and ring-v2 by."""
+    return _over(rows, r, margin, skip_ids, bubbles=True, cluster=cluster)
 
 
-def leaders_over_callouts(rows, r: float, margin: float, skip_ids=()) -> int:
+def leaders_over_callouts(rows, r: float, margin: float, skip_ids=(), cluster=False) -> int:
     """`leaders_over_values` counting callout BOXES only: design §4 term 1 as
-    registered (the plan widened over_values to bubbles). Same skip semantics."""
-    return _over(rows, r, margin, skip_ids, bubbles=False)
+    registered (the plan widened over_values to bubbles). Same skip and
+    `cluster` semantics."""
+    return _over(rows, r, margin, skip_ids, bubbles=False, cluster=cluster)
 
 
 def _ids(ids) -> set:
@@ -190,14 +199,24 @@ def _ids(ids) -> set:
     return {i for i in ids if i}
 
 
-def _over(rows, r, margin, skip_ids, bubbles) -> int:
-    from app.pipeline.leaders import segment_hits_box, segment_hits_circle
+def _over(rows, r, margin, skip_ids, bubbles, cluster=False) -> int:
+    from app.pipeline.leaders import leader_meets_obstacle, segment_hits_box, segment_hits_circle
     skip = _ids(skip_ids)
     n = 0
     for row, (p, q) in _segments(rows, r, margin):
         if row.id in skip:
             continue
         own = tuple(row.target_region)
+        if cluster:
+            # The guard's own check, so measurement and placement cannot drift.
+            others = [o for o in rows if o is not row]
+            if leader_meets_obstacle(p, q, own, [o.target_region for o in others
+                                                 if o.target_region], margin, cluster=True)                     or (bubbles and any(
+                        segment_hits_circle(p, q, (float(o.balloon_xy[0]),
+                                                   float(o.balloon_xy[1])), r)
+                        for o in others if o.balloon_xy is not None)):
+                n += 1
+            continue
         for other in rows:
             if other is row:
                 continue
@@ -214,10 +233,13 @@ def _over(rows, r, margin, skip_ids, bubbles) -> int:
     return n
 
 
-def far_leaders(rows, r: float, margin: float, reach: float) -> int:
+def far_leaders(rows, r: float, margin: float, reach: float, skip_ids=()) -> int:
     """Leaders longer than `reach`: the price of a clean leader is a longer
-    one, and this says how often that price is paid."""
-    return sum(1 for _, (p, q) in _segments(rows, r, margin) if math.dist(p, q) > reach)
+    one, and this says how often that price is paid. Rows in `skip_ids` (forced
+    bubbles, F3.2's far_leaders_240 of non-forced leaders) are not counted."""
+    skip = _ids(skip_ids)
+    return sum(1 for row, (p, q) in _segments(rows, r, margin)
+               if row.id not in skip and math.dist(p, q) > reach)
 
 
 def forced_overlapped(rows, margin: float, forced_ids) -> int:

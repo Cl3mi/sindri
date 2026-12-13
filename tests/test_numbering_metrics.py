@@ -279,3 +279,48 @@ def test_forced_overlapped_counts_forced_rows_whose_callout_meets_a_neighbours()
     d = _idrow("d", 0, 0, (11, 0, 20, 10), pos=4)
     assert forced_overlapped([a, d], 0.0, {"a"}) == 0
     assert forced_overlapped([a, d], 1.0, {"a"}) == 1
+
+
+# --- F3.2: ring-v3's cluster exemption and far leaders past 240 pt -----------
+
+def test_cluster_option_mirrors_the_guard_on_an_overlapping_neighbour():
+    """A ring-v3 leader the guard accepted (it meets an overlapping
+    neighbour only inside the cluster) must not be counted over a callout,
+    or the keep rule's term 2 would count the very leaders ring-v3 allows.
+    Same geometry as tests/test_leaders.py's cluster cases."""
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    from app.pipeline.leaders import LeaderGuard
+    a = _idrow("a", 140, 90, (100, 100, 120, 110))
+    n = _idrow("n", 125, 200, (115, 100, 135, 110), pos=2)   # its bubble far below
+    assert LeaderGuard([a.target_region, n.target_region], 5, 1, 100, cluster=True).ok(
+        a.balloon_xy, a.target_region)
+    assert leaders_over_callouts([a], 5, 1) == 0                   # alone: nothing to meet
+    assert leaders_over_callouts([a, n], 5, 1, skip_ids={"n"}) == 1
+    assert leaders_over_callouts([a, n], 5, 1, skip_ids={"n"}, cluster=True) == 0
+    assert leaders_over_values([a, n], 5, 1, skip_ids={"n"}, cluster=True) == 0
+
+
+def test_cluster_option_still_counts_a_neighbour_met_before_the_cluster():
+    from app.eval.numbering_metrics import leaders_over_callouts
+    a = _idrow("a", 150, 50, (100, 100, 120, 110))
+    n = _idrow("n", 300, 300, (118, 40, 124, 101), pos=2)
+    assert leaders_over_callouts([a, n], 5, 1, skip_ids={"n"}, cluster=True) == 1
+
+
+def test_cluster_option_still_counts_a_non_overlapping_callout_and_bubbles():
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    a = _idrow("a", 0, 0, (19, -1, 21, 1))
+    c = _idrow("c", 10, 20, (9, -1, 11, 1), pos=2)
+    assert leaders_over_callouts([a, c], 1.0, 0.0, skip_ids={"c"}, cluster=True) == 1
+    b = _idrow("b", 10, 0, (9, 30, 11, 32), pos=2)               # a bubble on a's path
+    assert leaders_over_values([a, b], 1.0, 0.0, skip_ids={"b"}, cluster=True) == 1
+
+
+def test_far_leaders_skips_forced_rows():
+    """far_leaders_240 counts NON-forced leaders (keep rule term 4): a forced
+    row's leader is the documented last resort."""
+    from app.eval.numbering_metrics import far_leaders
+    long_ = _idrow("a", 0, 0, (99, -1, 101, 1))
+    short = _idrow("b", 0, 50, (9, 49, 11, 51), pos=2)
+    assert far_leaders([long_, short], 1.0, 0.0, 50.0, skip_ids={"a"}) == 0
+    assert far_leaders([long_, short], 1.0, 0.0, 50.0, skip_ids=[""]) == 1
