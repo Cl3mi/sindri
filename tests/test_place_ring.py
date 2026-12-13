@@ -240,6 +240,223 @@ def test_ring_v1_reproduces_f3_exactly():
         assert [tuple(map(float, r.balloon_xy)) for r in rows] == want
 
 
+def _inked_page():
+    """A drawing with line work: the part's outline 4 px thick, five hatch
+    lines in the band above the part (where its top ring sits) and one
+    vertical line right of it. Dense enough that ring-v2 forces rows."""
+    d = np.zeros((2000, 2000), dtype=bool)
+    d[498:502, 500:1500] = True
+    d[1498:1502, 500:1500] = True
+    d[500:1500, 498:502] = True
+    d[500:1500, 1498:1502] = True
+    for y in range(300, 480, 40):
+        d[y:y + 2, 300:1700] = True
+    d[:, 1700:1702] = True
+    return d
+
+
+def _dense():
+    return _crowded() + [_c(10, 1000, 1000), _c(11, 530, 900), _c(12, 1100, 1470)]
+
+
+# balloon_xy of placement="ring-v2" on the day ring-v3 was added (F3.1's rule),
+# captured from the code before the change.
+_RING_V2_ROWS = _RING_V1_ROWS
+_RING_V2_CROWDED = [(420.8333333333333, 641.25), (647.86, 472.86), (730.0, 606.6666666666666),
+                    (677.86, 472.86), (692.86, 472.86), (842.14, 472.86),
+                    (857.14, 587.14), (1146.25, 420.8333333333333),
+                    (1579.1666666666667, 700.0)]
+_RING_V2_DENSE_INKED = [(420.8333333333333, 641.25), (647.86, 472.86),
+                        (730.0, 606.6666666666666), (677.86, 472.86), (692.86, 472.86),
+                        (842.14, 587.14), (857.14, 472.86), (1146.25, 245.83333333333331),
+                        (1579.1666666666667, 700.0), (954.6431639747703, 921.439655533732),
+                        (575.3568360252295, 821.439655533732),
+                        (1054.6431639747705, 1391.4396555337319)]
+
+
+def test_ring_v2_reproduces_f31_exactly():
+    """ring-v2 must stay what F3.1 measured."""
+    blank = np.zeros((2000, 2000), dtype=bool)
+    for make, dark, want in ((_rows, blank, _RING_V2_ROWS),
+                             (_crowded, blank, _RING_V2_CROWDED),
+                             (_dense, _inked_page(), _RING_V2_DENSE_INKED)):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v2", stats=stats)
+        assert [tuple(map(float, r.balloon_xy)) for r in rows] == want
+        assert stats["forced_ids"] == ([] if make is _rows else
+                                       ["r2", "r3", "r4", "r5", "r6", "r7"])
+
+
+# --- F3.2: ring-v3, bubbles never on lines ----------------------------------
+
+
+def test_ring_v3_cluster_rule_places_most_overlapped_callouts():
+    """design §2.1: _crowded()'s callouts overlap, so ring-v2 forces every
+    middle one (no leader avoids a neighbour's grown box). Under ring-v3 the
+    neighbours are the callout's cluster, and those leaders become legal."""
+    blank = np.zeros((2000, 2000), dtype=bool)
+    counts = {}
+    for mode in ("ring-v2", "ring-v3"):
+        rows, stats = _crowded(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(blank), views=VIEWS, outlines=[SQ],
+                       placement=mode, stats=stats)
+        counts[mode] = stats["forced"]
+    assert counts["ring-v2"] == 6
+    assert counts["ring-v3"] == 0, counts           # 6 -> 0 when this was written
+
+
+def _pad():
+    from app.pipeline.balloon_style import style_for_page
+    return style_for_page(None).radius_pt * DPI / 72.0 + 3.0 * DPI / 72.0
+
+
+def _off_ink(rows, dark, skip=()):
+    """Rows (not in `skip`) whose bubble's padded circle box holds ink."""
+    ink, p = InkMap(dark), _pad()
+    return [c.id for c in rows if c.id not in skip
+            and ink.ink_in((c.balloon_xy[0] - p, c.balloon_xy[1] - p,
+                            c.balloon_xy[0] + p, c.balloon_xy[1] + p)) > 0]
+
+
+def _one_blank_200pt_away():
+    """All ink but a 200 px square whose centre is 200 pt right of the callout:
+    no blank spot within the normal 120 pt, one within the stretched 240."""
+    dark = np.ones((2000, 2000), dtype=bool)
+    cx = 600 + round(200 * DPI / 72.0)
+    dark[900:1100, cx - 100:cx + 100] = False
+    return dark, [_c(1, 600, 1000)]
+
+
+def test_ring_v3_stretches_a_leader_to_reach_whitespace():
+    """design §2.2 step 1: before giving up on whitespace, the same guarded
+    search runs with reach 240 pt (operator: a longer leader first)."""
+    dark, rows = _one_blank_200pt_away()
+    stats = {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(dark), placement="ring-v3", stats=stats)
+    assert stats["stretched"] == 1 and stats["forced"] == 0 and stats["forced_on_ink"] == 0
+    assert _off_ink(rows, dark) == []
+    # ring-v2 had no such step: the same row is hugged on ink.
+    v2, s2 = [_c(1, 600, 1000)], {}
+    place_balloons(v2, dpi=DPI, ink=InkMap(dark), placement="ring-v2", stats=s2)
+    assert s2["forced"] == 1 and _off_ink(v2, dark) == ["r1"]
+
+
+def test_ring_v3_prefers_a_blank_spot_with_an_unchecked_leader_to_a_hug():
+    """design §2.2 step 2: a callout whose every clean leader is blocked (here
+    by a tall callout between it and the only whitespace) still gets a bubble
+    on whitespace; it is counted forced, not forced_on_ink."""
+    dark = np.ones((2000, 2000), dtype=bool)
+    dark[900:1100, 800:1000] = False                 # the only blank area
+    a = _c(1, 600, 1000)
+    b = Characteristic(pos=2, id="r2", target_region=(740, 700, 760, 1300))
+    # b does not overlap a even grown, so no cluster exempts it: every leader
+    # from the blank area to a runs over b's value.
+    rows, stats = [a, b], {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(dark), placement="ring-v3", stats=stats)
+    assert "r1" in stats["forced_ids"] and "r1" not in stats["forced_on_ink_ids"]
+    assert "r1" not in _off_ink(rows, dark)
+
+
+def test_ring_v3_hugs_on_ink_only_when_no_blank_spot_exists():
+    dark = np.ones((2000, 2000), dtype=bool)
+    rows, stats = _rows(), {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                   placement="ring-v3", stats=stats)
+    assert stats["forced_on_ink"] == stats["forced"] == len(rows)
+    assert stats["forced_on_ink_ids"] == stats["forced_ids"] == [c.id for c in rows]
+    assert stats["stretched"] == 0
+
+
+def test_an_unchecked_blank_spot_prefers_a_leader_that_crosses_none():
+    """Review M3: with the leader checks dropped, a blank spot whose own
+    leader crosses no placed leader still beats a nearer one whose leader
+    does. Two blank pockets behind a tall callout (so no leader to either is
+    clean); a delivered leader cuts the way to the nearer pocket only."""
+    from app.pipeline.leaders import leader_segment, segments_cross
+    dark = np.ones((2000, 2000), dtype=bool)
+    dark[900:1100, 800:1000] = False                 # nearer pocket
+    dark[1150:1350, 800:1000] = False                # farther pocket
+    a = _c(1, 600, 1000)
+    b = Characteristic(pos=2, id="r2", target_region=(740, 700, 760, 1300))
+    prior = Characteristic(pos=9, id="p", target_region=(770, 1060, 790, 1080))
+    prior.balloon_xy = (780, 880)                    # its leader runs down x = 780
+    stats = {}
+    place_balloons([a, b], dpi=DPI, ink=InkMap(dark), placement="ring-v3",
+                   stats=stats, prior=[prior])
+    r, m = _r_m()
+    assert "r1" in stats["forced_ids"] and "r1" not in _off_ink([a], dark)
+    own = leader_segment(a.balloon_xy, a.target_region, r, m)
+    theirs = leader_segment(prior.balloon_xy, prior.target_region, r, m)
+    assert not segments_cross(*own, *theirs)
+    assert a.balloon_xy[1] > 1100                    # it took the farther pocket
+
+
+def test_a_hug_that_lands_on_whitespace_is_not_counted_on_ink():
+    """The ray search samples 18 directions at pad/2 steps, so a blank pocket
+    can hold the hug's up-left spot while no search point fits in it. That
+    hug is forced but readable: forced_on_ink must say what is on the page,
+    not which step placed the bubble."""
+    r, _ = _r_m()
+    k = (r + 14.0 * 0.5 * DPI / 72.0) * 0.7071
+    rows, stats = [_c(1, 1000, 1000)], {}
+    hx, hy = rows[0].target_region[0] - k, rows[0].target_region[1] - k
+    p = _pad() + 3                                  # a cell's worth of slack
+    dark = np.ones((2000, 2000), dtype=bool)
+    dark[int(hy - p):int(hy + p) + 1, int(hx - p):int(hx + p) + 1] = False
+    place_balloons(rows, dpi=DPI, ink=InkMap(dark), placement="ring-v3", stats=stats)
+    assert rows[0].balloon_xy == pytest.approx((hx, hy))        # the hug's own spot
+    assert stats["forced"] == 1 and _off_ink(rows, dark) == []
+    assert stats["forced_on_ink"] == 0 and stats["forced_on_ink_ids"] == []
+
+
+def test_ring_v3_on_a_blank_page_forces_and_stretches_nothing():
+    for make in (_rows, _crowded, _dense):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                       views=VIEWS, outlines=[SQ], placement="ring-v3", stats=stats)
+        assert stats["forced"] == 0 and stats["stretched"] == 0, make.__name__
+
+
+def test_ring_v3_bubbles_are_off_ink_unless_counted_forced_on_ink():
+    """The operator's rule (design §1): a bubble on a line is never silent."""
+    dark, single = _one_blank_200pt_away()
+    for make, page, kw in ((_dense, _inked_page(), dict(views=VIEWS, outlines=[SQ])),
+                           (_rows, _inked_page(), dict(views=VIEWS, outlines=[SQ])),
+                           (lambda: [_c(1, 600, 1000)], dark, {})):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(page), placement="ring-v3",
+                       stats=stats, **kw)
+        assert _off_ink(rows, page, skip=set(stats["forced_on_ink_ids"])) == []
+
+
+def test_ring_v3_non_forced_leaders_are_clean_by_the_cluster_metric():
+    """Keep-rule term 2 (design §4) measures ring-v3 with the cluster
+    exemption; the guard and the metric share one helper, so every non-forced
+    ring-v3 leader must count 0 there, crossings included."""
+    from app.eval.numbering_metrics import leaders_over_callouts, leaders_over_values
+    r, m = _r_m()
+    for make, dark in ((_crowded, np.zeros((2000, 2000), dtype=bool)),
+                       (_dense, _inked_page()), (_dense, np.zeros((2000, 2000), dtype=bool))):
+        rows, stats = make(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v3", stats=stats)
+        skip = set(stats["forced_ids"])
+        assert leaders_over_callouts(rows, r, m, skip_ids=skip, cluster=True) == 0
+        assert leaders_over_values(rows, r, m, skip_ids=skip, cluster=True) == 0
+        checked = [c for c in rows if c.id not in skip]
+        assert _crossings_and_over(checked, r, m)[0] == 0
+
+
+def test_every_mode_reports_the_ring_v3_counts():
+    for mode in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
+        stats = {}
+        place_balloons(_rows(), dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                       views=VIEWS, outlines=[SQ], placement=mode, stats=stats)
+        assert stats["stretched"] == 0 and stats["forced_on_ink"] == 0
+        assert stats["forced_on_ink_ids"] == []
+
+
 def test_ring_v2_last_resort_hugs_the_callout_and_is_counted():
     """Ink everywhere but the callouts' own neighbourhood: nothing passes, so
     every balloon hugs its callout (operator: line work allowed) and counts."""
@@ -257,14 +474,17 @@ def test_ring_v2_last_resort_hugs_the_callout_and_is_counted():
 
 def test_ring_alias_is_the_shipped_rule_and_unknown_modes_refuse():
     from app.pipeline.ring import PLACEMENT
-    assert PLACEMENT == "ring-v2"
-    ink = InkMap(np.zeros((2000, 2000), dtype=bool))
-    a, b = _rows(), _rows()
-    place_balloons(a, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring")
-    place_balloons(b, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring-v2")
-    assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
+    assert PLACEMENT == "ring-v3"
+    for make, dark in ((_rows, np.zeros((2000, 2000), dtype=bool)), (_dense, _inked_page())):
+        a, b = make(), make()
+        place_balloons(a, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring")
+        place_balloons(b, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v3")
+        assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
     with pytest.raises(ValueError):
-        place_balloons(_rows(), dpi=DPI, ink=ink, placement="sideways")
+        place_balloons(_rows(), dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                       placement="sideways")
 
 
 def _r_m():
@@ -355,6 +575,59 @@ def test_a_failing_check_pass_falls_back_to_ring_v1(monkeypatch):
     assert [c.balloon_xy for c in v2] == [c.balloon_xy for c in v1]
     assert stats["v2_failed"] == 1
     assert stats["forced"] == 0 and stats["ring_bubbles"] == 4
+
+
+def test_a_failing_ring_v3_falls_back_to_ring_v2(monkeypatch):
+    """Never fatal (F3.2 §2): a raise in ring-v3's own checks re-places the
+    drawing by ring-v2, the measured rule one step back (not ring-v1), and
+    says so in v3_failed; v2_failed keeps meaning ring-v2 itself failed."""
+    import app.pipeline.leaders as leaders
+
+    def boom(*a, **kw):
+        raise RuntimeError("cluster check breaks")
+
+    v2 = _dense()
+    want = _placed_inked(v2, "ring-v2")
+    monkeypatch.setattr(leaders, "leader_meets_obstacle", boom)
+    v3 = _dense()
+    stats = _placed_inked(v3, "ring-v3")
+    assert [c.balloon_xy for c in v3] == [c.balloon_xy for c in v2]
+    assert stats["v3_failed"] == 1 and stats["v2_failed"] == 0
+    assert stats["forced_ids"] == want["forced_ids"]
+
+
+def test_a_failing_ring_v3_and_ring_v2_end_at_ring_v1(monkeypatch):
+    from app.pipeline.leaders import LeaderGuard
+
+    def boom(self, *a, **kw):
+        raise RuntimeError("guard breaks")
+
+    v1 = _rows()
+    _placed(v1, "ring-v1")
+    monkeypatch.setattr(LeaderGuard, "ok", boom)
+    v3 = _rows()
+    stats = _placed(v3, "ring-v3")
+    assert [c.balloon_xy for c in v3] == [c.balloon_xy for c in v1]
+    assert stats["v3_failed"] == 1 and stats["v2_failed"] == 1
+
+
+def test_v3_failed_is_reported_by_every_mode():
+    for mode in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
+        assert _placed(_rows(), mode)["v3_failed"] == 0
+
+
+def _placed_inked(rows, mode):
+    stats = {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(_inked_page()), views=VIEWS, outlines=[SQ],
+                   placement=mode, stats=stats)
+    return stats
+
+
+def test_without_an_ink_map_ring_v3_is_the_fixed_offset():
+    a, b = _rows(), _rows()
+    place_balloons(a, dpi=DPI, placement="ring-v3")
+    place_balloons(b, dpi=DPI, placement="nearest")
+    assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
 
 
 def test_a_spaced_run_sits_in_one_straight_row_under_ring_v2():

@@ -60,6 +60,58 @@ def test_guard_rejects_crossings_far_leaders_and_leaders_through_bubbles():
     assert not g.ok((150, 80), (100, 100, 120, 110))                  # sits on box 2's leader
 
 
+# F3.2 (ring-v3, design §2.1): overlapping callouts are one cluster for their
+# own leader. A = (100,100,120,110); radius 5, margin 1, reach 100.
+_A = (100, 100, 120, 110)
+
+
+def test_cluster_rule_lets_a_leader_meet_an_overlapping_neighbour_inside_the_cluster():
+    """N overlaps A, so every leader from the right ends inside N's grown box:
+    ring-v2's guard refuses it at any distance; with the cluster rule the part
+    of the leader inside the cluster may meet N (it is the value printed on
+    top of A's own)."""
+    n = (115, 100, 135, 110)
+    plain = LeaderGuard([_A, n], 5, 1, 100)
+    clustered = LeaderGuard([_A, n], 5, 1, 100, cluster=True)
+    assert not plain.ok((140, 90), _A)
+    assert clustered.ok((140, 90), _A)
+
+
+def test_cluster_rule_still_rejects_a_non_overlapping_neighbour():
+    g = LeaderGuard([(100, 100, 120, 110), (140, 100, 160, 110)], 5, 1, 100, cluster=True)
+    assert not g.ok((200, 105), (100, 100, 120, 110))
+
+
+def test_cluster_rule_rejects_a_neighbour_met_before_the_leader_enters_the_cluster():
+    """N (tall, thin) touches A's grown box only at its foot. A leader from
+    the upper right runs through N's upper part, leaves it, and only then
+    reaches A: it crosses N's value away from the overlap, which nothing
+    forces, so it is an obstacle like any other box."""
+    n = (118, 40, 124, 101)
+    g = LeaderGuard([_A, n], 5, 1, 100, cluster=True)
+    assert not g.ok((150, 50), _A)
+    # The same leader without N on the page is clean: N alone rejects it.
+    assert LeaderGuard([_A], 5, 1, 100, cluster=True).ok((150, 50), _A)
+
+
+def test_cluster_rule_keeps_every_other_check():
+    """The exemption covers cluster BOXES only: crossings, reach and bubbles
+    are judged exactly as in ring-v2."""
+    n = (115, 100, 135, 110)
+    g = LeaderGuard([_A, n], 5, 1, 100, cluster=True)
+    g.leaders.append(((125, 60), (125, 120)))                      # a placed leader
+    assert not g.ok((140, 90), _A)                                 # would cross it
+    assert not LeaderGuard([_A, n], 5, 1, 5, cluster=True).ok((140, 90), _A)   # reach
+    h = LeaderGuard([_A, n], 5, 1, 100, cluster=True)
+    h.bubbles.append((128, 96))                                    # a bubble on the path
+    assert not h.ok((140, 90), _A)
+
+
+def test_cluster_copy_keeps_the_rule():
+    g = LeaderGuard([_A, (115, 100, 135, 110)], 5, 1, 100, cluster=True)
+    assert g.copy().ok((140, 90), _A)
+
+
 def test_placement_margin_is_the_renderers():
     """The guard must keep leaders off a value by the clearance the export
     actually leaves; a different margin would let a 'clean' spot render over one."""

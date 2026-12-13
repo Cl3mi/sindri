@@ -440,7 +440,7 @@ def test_refresh_result_refuses_an_unknown_placement(tmp_path):
 def test_refresh_result_accepts_every_placement_mode(tmp_path):
     import export_share
     pdf, scale, rows = _outlined_page(tmp_path)
-    for mode in ("ring", "ring-v1", "ring-v2", "nearest"):
+    for mode in ("ring", "ring-v1", "ring-v2", "ring-v3", "nearest"):
         kept, _, _ = export_share.refresh_result(rows(), pdf, scale, placement=mode)
         assert len(kept) == 2
 
@@ -498,12 +498,13 @@ def test_main_passes_placement_through_to_export_one(tmp_path, monkeypatch):
     (rd / f"abc{export_share._PRED}").write_text("x")
     for extra, want in (([], "ring"), (["--placement", "nearest"], "nearest"),
                         (["--placement", "ring-v1"], "ring-v1"),
-                        (["--placement", "ring-v2"], "ring-v2")):
+                        (["--placement", "ring-v2"], "ring-v2"),
+                        (["--placement", "ring-v3"], "ring-v3")):
         out = tmp_path / f"out-{want}"
         assert export_share.main(["--root", str(root), "--pdfs", str(pdfs),
                                   "--out", str(out), "--run", "run-a",
                                   "--ids", "abc", *extra]) == 0
-    assert seen == ["ring", "nearest", "ring-v1", "ring-v2"]
+    assert seen == ["ring", "nearest", "ring-v1", "ring-v2", "ring-v3"]
 
 
 def test_extraction_result_without_outlines_says_none():

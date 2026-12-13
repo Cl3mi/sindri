@@ -219,7 +219,7 @@ def test_measure_refreshes_by_v4(corpus, monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(export_share, "refresh_result", spy)
     assert cli.main(_args(tmp, runs, originals)) == 0
-    # Three times: nearest, ring-v1 and the measured ring-v2, all v4.
+    # Three times: nearest, ring-v2 and the measured ring-v3, all v4.
     assert seen == ["v4", "v4", "v4"]
 
 
@@ -319,11 +319,14 @@ def _doc_counts(steps, rank_sum, hard=(0, 0), closes=((1, 1), (1, 0)), bands=(2,
                     "rank": {**r, "hard_steps": hs},
                     "leaders_over_values": ov, "far_leaders": far, "ring_bubbles": rb,
                     "ring_fallback": rf, "forced": fo, "forced_overlapped": fov,
-                    "leaders_over_callouts": oc, "v2_failed": vf}
-             for side, x, ink, li, px, mm, hs, ov, far, rb, rf, fo, fov, oc, vf in (
-                 ("nearest", 3, 1, 2, 500.0, 10.0, 2, 4, 2, 0, 0, 0, 0, 3, 0),
-                 ("ring-v1", 2, 0, 4, 650.0, 12.0, 2, 3, 1, 4, 1, 0, 0, 2, 0),
-                 ("ring-v2", 1, 0, 3, 800.0, 16.0, 1, 0, 0, 3, 2, 2, 1, 0, 1))}}
+                    "leaders_over_callouts": oc, "v2_failed": vf,
+                    "stretched": st, "forced_on_ink": foi, "v3_failed": v3f,
+                    "far_leaders_240": f240}
+             for side, x, ink, li, px, mm, hs, ov, far, rb, rf, fo, fov, oc, vf,
+             st, foi, v3f, f240 in (
+                 ("nearest", 3, 1, 2, 500.0, 10.0, 2, 4, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1),
+                 ("ring-v2", 2, 0, 4, 650.0, 12.0, 2, 3, 1, 4, 1, 0, 0, 2, 0, 0, 0, 0, 0),
+                 ("ring-v3", 1, 0, 3, 800.0, 16.0, 1, 0, 0, 3, 2, 2, 1, 0, 1, 2, 1, 1, 0))}}
     c.update({o: {"jump": j, "rank": r} for o in ORDERS})
     c["v2"] = {"jump": j, "rank": {**r, "hard_steps": hard[0]}}
     c["v4"] = {"jump": j, "rank": {**r, "hard_steps": hard[1]}}
@@ -368,7 +371,7 @@ def test_bands_mean_is_none_without_an_outlined_view():
 
 # --- F3: nearest against ring placement on the same v4 numbering -------------
 
-SIDES = ("nearest", "ring-v1", "ring-v2")
+SIDES = ("nearest", "ring-v2", "ring-v3")
 
 
 def test_totals_sum_the_placement_counts_and_pool_leader_mm_and_rank():
@@ -378,12 +381,12 @@ def test_totals_sum_the_placement_counts_and_pool_leader_mm_and_rank():
     t.add(_doc_counts(6, 4), "b")
     done = t.done()
     p = done["placement"]
-    assert p["nearest"]["leader_crossings"] == 6 and p["ring-v2"]["leader_crossings"] == 2
-    assert p["ring-v1"]["leader_crossings"] == 4
-    assert p["nearest"]["bubbles_on_ink"] == 2 and p["ring-v2"]["bubbles_on_ink"] == 0
-    assert p["nearest"]["leaders_on_ink"] == 4 and p["ring-v2"]["leaders_on_ink"] == 6
-    assert p["nearest"]["leader_px_sum"] == 1000.0 and p["ring-v2"]["leader_n"] == 10
-    assert p["nearest"]["hard_steps"] == 4 and p["ring-v2"]["hard_steps"] == 2
+    assert p["nearest"]["leader_crossings"] == 6 and p["ring-v3"]["leader_crossings"] == 2
+    assert p["ring-v2"]["leader_crossings"] == 4
+    assert p["nearest"]["bubbles_on_ink"] == 2 and p["ring-v3"]["bubbles_on_ink"] == 0
+    assert p["nearest"]["leaders_on_ink"] == 4 and p["ring-v3"]["leaders_on_ink"] == 6
+    assert p["nearest"]["leader_px_sum"] == 1000.0 and p["ring-v3"]["leader_n"] == 10
+    assert p["nearest"]["hard_steps"] == 4 and p["ring-v3"]["hard_steps"] == 2
     # F3.1's counts are summed per side too.
     assert [p[s]["leaders_over_values"] for s in SIDES] == [8, 6, 0]
     assert [p[s]["far_leaders"] for s in SIDES] == [4, 2, 0]
@@ -392,16 +395,22 @@ def test_totals_sum_the_placement_counts_and_pool_leader_mm_and_rank():
     assert [p[s]["forced"] for s in SIDES] == [0, 0, 4]
     assert [p[s]["forced_overlapped"] for s in SIDES] == [0, 0, 2]
     assert [p[s]["leaders_over_callouts"] for s in SIDES] == [6, 4, 0]
-    # A ring-v2 side that fell back to ring-v1 is visible, not silent.
+    # A ring side that fell back to an older rule is visible, not silent.
     assert [p[s]["v2_failed"] for s in SIDES] == [0, 0, 2]
+    # F3.2's counts are summed per side too.
+    assert [p[s]["stretched"] for s in SIDES] == [0, 0, 4]
+    assert [p[s]["forced_on_ink"] for s in SIDES] == [0, 0, 2]
+    assert [p[s]["v3_failed"] for s in SIDES] == [0, 0, 2]
+    assert [p[s]["far_leaders_240"] for s in SIDES] == [2, 0, 0]
     # Pooled over every leader of every doc: mm sums over leader counts.
-    assert p["nearest"]["leader_mean_mm"] == 2.0 and p["ring-v2"]["leader_mean_mm"] == 3.2
-    assert p["ring-v2"]["rank_mean"] == 0.583
+    assert p["nearest"]["leader_mean_mm"] == 2.0 and p["ring-v3"]["leader_mean_mm"] == 3.2
+    assert p["ring-v3"]["rank_mean"] == 0.583
     assert t.line().endswith("crossings 6/4/2 over_values 8/6/0 over_callouts 6/4/0 "
                              "far 4/2/0 on_ink 2/0/0 "
                              "leaders_on_ink 4/8/6 leader_mm 2.0/2.4/3.2 bubble_hs 4/4/2 "
                              "ring 0/8/6 fallback 0/2/4 forced 0/0/4 forced_overlap 0/0/2 "
-                             "v2_failed 0/0/2")
+                             "v2_failed 0/0/2 stretched 0/0/4 forced_on_ink 0/0/2 "
+                             "far240 2/0/0 v3_failed 0/0/2")
 
 
 def test_leader_mean_mm_is_none_without_a_leader():
@@ -423,22 +432,30 @@ def test_measure_reports_three_placements_on_an_outlined_page(outlined):
                                 "leader_px_sum", "leader_n", "leader_mm_sum", "rank",
                                 "leaders_over_values", "far_leaders", "ring_bubbles",
                                 "ring_fallback", "forced", "forced_overlapped",
-                                "leaders_over_callouts", "v2_failed"}
+                                "leaders_over_callouts", "v2_failed", "stretched",
+                                "forced_on_ink", "v3_failed", "far_leaders_240"}
         assert 0 <= p[side]["leaders_on_ink"] <= p[side]["leader_n"]
         assert p[side]["leader_n"] == counts["n"] == 8
         assert p[side]["rank"]["steps"] == 7
         assert p[side]["leader_px_sum"] > 0
         assert all(p[side][k] >= 0 for k in ("leaders_over_values", "far_leaders", "forced",
-                                            "forced_overlapped"))
+                                            "forced_overlapped", "stretched",
+                                            "forced_on_ink", "far_leaders_240"))
+        # stretched and forced exclude each other, and on-ink hugs are forced.
+        assert p[side]["stretched"] + p[side]["forced"] <= p[side]["leader_n"]
+        assert p[side]["forced_on_ink"] <= p[side]["forced"]
     # Nearest has no ring pass and nothing forced.
     assert all(p["nearest"][k] == 0 for k in ("ring_bubbles", "ring_fallback", "forced",
-                                              "forced_overlapped", "v2_failed"))
-    assert p["ring-v2"]["v2_failed"] == 0 and p["ring-v1"]["v2_failed"] == 0
+                                              "forced_overlapped", "v2_failed", "stretched",
+                                              "forced_on_ink", "v3_failed"))
+    assert all(p[s][k] == 0 for s in SIDES for k in ("v2_failed", "v3_failed"))
+    # ring-v2 has no off-ink resort: its counts stay 0.
+    assert p["ring-v2"]["stretched"] == 0 and p["ring-v2"]["forced_on_ink"] == 0
     # The outlined part has a six-callout outer band: the rings place some.
-    for side in ("ring-v1", "ring-v2"):
+    for side in ("ring-v2", "ring-v3"):
         assert p[side]["ring_bubbles"] >= 1
     # Same numbering, different bubbles: the sides must not be one run.
-    assert p["ring-v1"]["leader_px_sum"] != p["nearest"]["leader_px_sum"]
+    assert p["ring-v2"]["leader_px_sum"] != p["nearest"]["leader_px_sum"]
     # The v4 numbering metrics are untouched by the placement addition.
     assert counts["order_changed"] is True and (counts["bands_sum"], counts["bands_views"]) == (2, 1)
     # forced_ids is only a working set for the skip: never written out.
@@ -446,18 +463,60 @@ def test_measure_reports_three_placements_on_an_outlined_page(outlined):
 
 
 def test_a_ring_v2_side_that_fell_back_to_ring_v1_says_so(outlined, monkeypatch):
-    """Without v2_failed the "ring-v2" side would silently measure ring-v1."""
+    """Without v2_failed the "ring-v2" side would silently measure ring-v1;
+    with the guard itself broken, ring-v3 falls to ring-v2 and on to ring-v1,
+    and says both."""
     from app.pipeline.leaders import LeaderGuard
 
-    def boom(self, b, own_box):
+    def boom(self, *a, **kw):
         raise RuntimeError("guard breaks")
     monkeypatch.setattr(LeaderGuard, "ok", boom)
     tmp, runs, originals = outlined
     counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
     assert reason is None, reason
     p = counts["placement"]
-    assert p["ring-v2"]["v2_failed"] == 1
-    assert p["ring-v1"]["v2_failed"] == 0 and p["nearest"]["v2_failed"] == 0
+    assert p["ring-v2"]["v2_failed"] == 1 and p["ring-v2"]["v3_failed"] == 0
+    assert p["ring-v3"]["v3_failed"] == 1 and p["ring-v3"]["v2_failed"] == 1
+    assert p["nearest"]["v2_failed"] == 0 and p["nearest"]["v3_failed"] == 0
+
+
+def test_a_ring_v3_side_that_fell_back_to_ring_v2_says_so(outlined, monkeypatch):
+    """Without v3_failed the "ring-v3" side would silently measure ring-v2."""
+    from app.pipeline.leaders import LeaderGuard
+    real = LeaderGuard.ok
+
+    def boom(self, *a, **kw):
+        # Only the clustered guard (ring-v3's) breaks; the metric shares the
+        # cluster helper, so that is patched nowhere.
+        if self.cluster:
+            raise RuntimeError("cluster guard breaks")
+        return real(self, *a, **kw)
+    monkeypatch.setattr(LeaderGuard, "ok", boom)
+    tmp, runs, originals = outlined
+    counts, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None, reason
+    p = counts["placement"]
+    assert p["ring-v3"]["v3_failed"] == 1 and p["ring-v3"]["v2_failed"] == 0
+    assert p["ring-v2"]["v3_failed"] == 0 and p["ring-v2"]["v2_failed"] == 0
+
+
+def test_only_the_ring_v3_side_is_measured_with_the_cluster_exemption(outlined, monkeypatch):
+    """F3.2 §3: ring-v3 by its own definition; nearest and ring-v2 by F3.1's,
+    so they stay comparable with that run."""
+    import app.eval.numbering_metrics as nm
+    seen = []
+    for name in ("leaders_over_values", "leaders_over_callouts"):
+        real = getattr(nm, name)
+
+        def spy(*a, _real=real, _name=name, **k):
+            seen.append((_name, k.get("cluster", False)))
+            return _real(*a, **k)
+        monkeypatch.setattr(nm, name, spy)
+    tmp, runs, originals = outlined
+    _, _, _, reason = cli._measure(runs / "r5-control" / f"{DOC}{cli._PRED}", originals)
+    assert reason is None, reason
+    # In SIDES order, two calls per side.
+    assert [c for _, c in seen] == [False, False, False, False, True, True]
 
 
 def test_a_blank_forced_id_is_dropped_before_the_skip():
@@ -469,7 +528,7 @@ def test_each_side_is_its_own_refresh_and_the_page_render_is_temporary(outlined,
     """Each placement is a separate refresh on fresh copies (placement is done
     in place), and the page kept for the ink check is a client render: it must
     live in a temporary directory, gone once the measurement ends, never in the
-    repo or the client root. The page comes from the ring-v2 refresh."""
+    repo or the client root. The page comes from the ring-v3 refresh."""
     import export_share
     tmp, runs, originals = outlined
     seen = []
@@ -486,9 +545,9 @@ def test_each_side_is_its_own_refresh_and_the_page_render_is_temporary(outlined,
     assert all(s[1] == "v4" for s in seen)
     assert len({s[3] for s in seen}) == 3
     by = {s[0]: s for s in seen}
-    assert by["ring-v1"][4] and by["ring-v2"][4]
-    page = by["ring-v2"][2]
-    assert page is not None and by["nearest"][2] is None and by["ring-v1"][2] is None
+    assert by["ring-v2"][4] and by["ring-v3"][4]
+    page = by["ring-v3"][2]
+    assert page is not None and by["nearest"][2] is None and by["ring-v2"][2] is None
     page = Path(page)
     assert not page.exists() and not page.parent.exists()
     assert ROOT not in page.parents and tmp not in page.parents
@@ -505,7 +564,8 @@ def test_the_output_carries_placement_per_doc_and_in_the_totals(outlined, capsys
     for side in SIDES:
         for k in ("leader_crossings", "leaders_on_ink", "leaders_over_values", "far_leaders",
                   "ring_bubbles", "ring_fallback", "forced", "forced_overlapped",
-                  "leaders_over_callouts", "v2_failed"):
+                  "leaders_over_callouts", "v2_failed", "stretched", "forced_on_ink",
+                  "v3_failed", "far_leaders_240"):
             assert t[side][k] == doc["placement"][side][k]
         assert t[side]["hard_steps"] == doc["placement"][side]["rank"]["hard_steps"]
     assert set(out["feedback_totals"]["placement"]) == set(t) == set(SIDES)

@@ -63,6 +63,18 @@ crowding. The forced ids themselves are never written. The totals sum all of
 these per side and pool `leader_mean_mm` and the bubble `rank_mean`. No
 identity twin is needed: `balloon_xy` never reaches scoring.
 
+F3.2 (docs/plans/2026-12-13-f3.2-off-ink-design.md §3) changes the sides to
+`nearest`, `ring-v2` (F3.1, now the control) and `ring-v3` (bubbles never on
+lines), and ring-v3 is the measured side that feeds views, `v4_pos` and the
+page. ring-v1's numbers live in F3.1's run. Per side it adds `stretched`
+(placed by the 240 pt guarded search), `forced_on_ink` (hugged on ink: no
+blank spot within 240 pt), `v3_failed` (ring-v3 raised; the side is really
+ring-v2's placement) and `far_leaders_240` (NON-forced leaders longer than
+240 pt, keep-rule term 4). On the ring-v3 side only, `leaders_over_values` and
+`leaders_over_callouts` apply ring-v3's cluster exemption, the guard's own
+helper, so a leader ring-v3 allows through an overlap is not counted; nearest
+and ring-v2 keep F3.1's definition, so they stay comparable with that run.
+
 `--write-run-prefix P` also writes, per source run R, a run dir P+R holding
 every dump unchanged except `pos` on its stored rows (the positions v4 gave
 them in the measurement; see `_renumbered` for rows the boxed drop
@@ -191,6 +203,7 @@ def _measure(dump_path: Path, originals: Path):
     # them, and nearest's stats need not carry it.
     radius = stats[PAGE_SIDE].get("radius_px", 0.0)
     margin, reach = 2.5 * scale, 120 * scale   # 2.5 pt and 120 pt at the dump's scale
+    stretch = 240 * scale                      # ring-v3's stretched reach (F3.2 §2.2)
 
     def placed(side):
         """Per-placement counts. Only bubble positions differ between the
@@ -202,6 +215,10 @@ def _measure(dump_path: Path, originals: Path):
         # Nearest has no ring pass and nothing forced: 0, not absent.
         ring = side != "nearest"
         forced_ids = _skip_ids(st.get("forced_ids", ())) if ring else []
+        # ring-v3 is measured by its own definition (F3.2 §3): a leader the
+        # cluster rule allows through an overlap is not "over a callout". The
+        # other sides keep F3.1's definition, so they stay comparable with it.
+        cluster = side == "ring-v3"
         return {"leader_crossings": leader_crossings(rs),
                 "bubbles_on_ink": bubbles_on_ink(rs, ink, radius),
                 # A diagnostic, not a keep term: ring leaders ignore ink.
@@ -210,11 +227,16 @@ def _measure(dump_path: Path, originals: Path):
                 # leaders are out of this count, and forced_overlapped says
                 # how many of them were boxed in by overlapping callouts.
                 "leaders_over_values": leaders_over_values(rs, radius, margin,
-                                                            skip_ids=forced_ids),
+                                                            skip_ids=forced_ids,
+                                                            cluster=cluster),
                 # Boxes only: keep-rule term 1 as registered (§4).
                 "leaders_over_callouts": leaders_over_callouts(rs, radius, margin,
-                                                                skip_ids=forced_ids),
+                                                                skip_ids=forced_ids,
+                                                                cluster=cluster),
                 "far_leaders": far_leaders(rs, radius, margin, reach),
+                # Keep-rule term 4 (F3.2 §4): non-forced leaders past 240 pt.
+                "far_leaders_240": far_leaders(rs, radius, margin, stretch,
+                                               skip_ids=forced_ids),
                 "leader_px_sum": round(px, 3), "leader_n": n,
                 # Per doc, with its own scale, so the totals can pool mm
                 # across drawings rendered at different (clamped) scales.
@@ -227,6 +249,12 @@ def _measure(dump_path: Path, originals: Path):
                 # 1 = ring-v2 raised and this side is really ring-v1's
                 # placement; without it the side would silently measure v1.
                 "v2_failed": st.get("v2_failed", 0) if ring else 0,
+                # ring-v3 (F3.2): placed by the 240 pt guarded search; forced
+                # hugs on ink (no blank spot within 240 pt); 1 = ring-v3 raised
+                # and this side is really ring-v2's placement. 0 elsewhere.
+                "stretched": st.get("stretched", 0) if ring else 0,
+                "forced_on_ink": st.get("forced_on_ink", 0) if ring else 0,
+                "v3_failed": st.get("v3_failed", 0) if ring else 0,
                 "forced_overlapped": forced_overlapped(rs, margin, forced_ids)}
     placement = {side: placed(side) for side in SIDES}
     # v4's position for each stored confirmed row, aligned by index (ids may
@@ -329,16 +357,18 @@ def _reversed(dump):
 ORDERS = ("banded", "v2", "v4")
 CLOSES = ("v2", "v4")
 COUNTERS = ("views_with_outline", "outline_none", "bands_sum", "bands_views")
-# F3/F3.1: the three placements (nearest, ring-v1, ring-v2) of the same v4
+# F3/F3.1/F3.2: the three placements (nearest, ring-v2, ring-v3) of the same v4
 # numbering, and what the totals sum per side (the bubble rank's raw sums and
-# hard_steps come from each doc's "rank").
-SIDES = ("nearest", "ring-v1", "ring-v2")
-PAGE_SIDE = "ring-v2"     # the measured side: it feeds views, v4_pos and the page
+# hard_steps come from each doc's "rank"). ring-v1 left the sides with F3.2:
+# F3.1's run holds its numbers.
+SIDES = ("nearest", "ring-v2", "ring-v3")
+PAGE_SIDE = "ring-v3"     # the measured side: it feeds views, v4_pos and the page
 RANK_SUMS = ("hard_steps", "rank_sum", "steps")
 PLACE_SUMS = ("leader_crossings", "bubbles_on_ink", "leaders_on_ink", "leaders_over_values",
               "far_leaders", "leader_px_sum", "leader_n", "leader_mm_sum", "ring_bubbles",
               "ring_fallback", "forced", "forced_overlapped", "leaders_over_callouts",
-              "v2_failed") + RANK_SUMS
+              "v2_failed", "stretched", "forced_on_ink", "v3_failed",
+              "far_leaders_240") + RANK_SUMS
 
 
 def _skip_ids(ids) -> list:
@@ -439,7 +469,7 @@ class _Totals(dict):
 
 
 def _placement_line(p, hard, leader_mm) -> str:
-    """F3/F3.1's nearest/ring-v1/ring-v2 counts as one line, per doc or per
+    """F3.2's nearest/ring-v2/ring-v3 counts as one line, per doc or per
     total; `hard(side)` and `leader_mm(side)` read each from wherever it is kept."""
     def triple(f):
         return "/".join(str(f(s)) for s in SIDES)
@@ -452,7 +482,9 @@ def _placement_line(p, hard, leader_mm) -> str:
             f"leaders_on_ink {key('leaders_on_ink')} leader_mm {triple(leader_mm)} "
             f"bubble_hs {triple(hard)} ring {key('ring_bubbles')} "
             f"fallback {key('ring_fallback')} forced {key('forced')} "
-            f"forced_overlap {key('forced_overlapped')} v2_failed {key('v2_failed')}")
+            f"forced_overlap {key('forced_overlapped')} v2_failed {key('v2_failed')} "
+            f"stretched {key('stretched')} forced_on_ink {key('forced_on_ink')} "
+            f"far240 {key('far_leaders_240')} v3_failed {key('v3_failed')}")
 
 
 def _counters_line(closes, c) -> str:

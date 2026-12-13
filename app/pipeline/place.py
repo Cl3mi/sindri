@@ -8,14 +8,25 @@ import math
 from typing import Optional
 
 from app.pipeline.balloon_style import style_for_page
-from app.pipeline.leaders import LeaderGuard, segment_hits_circle
-from app.pipeline.ring import RING_GAP_PT
+from app.pipeline.leaders import (LeaderGuard, leader_segment, segment_hits_circle,
+                                  segments_cross)
+from app.pipeline.ring import PLACEMENT, RING_GAP_PT
 
 # Clear space the export leaves between a leader's end and its callout (pt).
 # MUST equal ballooned_pdf._MARGIN (tests/test_leaders.py pins it): the guard
 # checks the leader the export draws, and a different margin would check a
 # different line. Not imported, so placement stays free of PyMuPDF.
 _LEADER_MARGIN_PT = 2.5
+
+# The modes whose spots pass a leaders.LeaderGuard: ring-v2 (F3.1) and ring-v3
+# (F3.2, docs/plans/2026-12-13-f3.2-off-ink-design.md), whose guard treats
+# overlapping callouts as one cluster for their own leader.
+_GUARDED = ("ring-v2", "ring-v3")
+
+# ring-v3's stretched reach (F3.2 design §2.2): where no clean leader within
+# reach_pt (120) finds whitespace, the leader may grow to this before the
+# bubble gives up its leader checks, and only past it to ink.
+_STRETCH_REACH_PT = 240.0
 
 # Where to try putting a marker, in units of `gap`, best first. Up-and-left is
 # the historical position and stays first, so an uncrowded drawing is placed
@@ -237,24 +248,55 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     balloons, when the tray is placed after them) seed the guard and the placed
     bubbles AND callouts, so a tray leader never crosses or covers a delivered
     one and a tray bubble never sits on a delivered value. Every mode reports
-    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2. A hug also avoids
+    `forced` / `forced_ids`; they stay 0 / [] outside ring-v2 and ring-v3. A hug also avoids
     sitting on a placed leader where any spot allows it. They OVERLAP
     `ring_fallback`: a ring row that falls back and is then hugged counts in
     both, so never add the two together.
 
     Never fatal (F3.1 design §2.6): if anything in the ring-v2 checks raises,
     every row is placed again from scratch by ring-v1, and `stats["v2_failed"]`
-    is 1 (0 otherwise)."""
-    mode = "ring-v2" if placement == "ring" else placement
-    if mode not in ("nearest", "ring-v1", "ring-v2"):
+    is 1 (0 otherwise).
+
+    ring-v3 (F3.2, docs/plans/2026-12-13-f3.2-off-ink-design.md §2; what
+    `placement="ring"` means since then): ring-v2 with two changes. Its guard
+    treats callouts overlapping the row's own as one cluster for its leader
+    (`leaders.leader_meets_obstacle`), and where no clean spot exists within
+    `reach_pt` the bubble still goes on whitespace (`_off_ink_resort`):
+    a guarded search to 240 pt (`stretched`), else the nearest blank spot with
+    the leader checks dropped (`forced`), else, with no blank spot within
+    240 pt, ring-v2's hug (`forced`, and `forced_on_ink` with ids in
+    `forced_on_ink_ids` when the hugged bubble's padded circle holds ink). `stretched` and `forced` exclude each other. If
+    ring-v3 raises, the drawing is placed again by ring-v2 (and, should that
+    raise too, by ring-v1 as above) and `stats["v3_failed"]` is 1. Every mode
+    reports these keys, 0 / [] where they do not apply."""
+    mode = PLACEMENT if placement == "ring" else placement
+    if mode not in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
         raise ValueError(f"unknown placement {placement!r}")
     kw = dict(dpi=dpi, gap_pt=gap_pt, margin=margin, offset=offset, ink=ink,
               reach_pt=reach_pt, clearance_pt=clearance_pt, short_side_pt=short_side_pt,
               views=views, title_box=title_box, outlines=outlines, stats=stats)
-    if mode != "ring-v2":
+    if mode not in _GUARDED:
         return _place(chars, mode, prior=None, **kw)
+    if mode == "ring-v3":
+        try:
+            return _place(chars, mode, prior=prior, **kw)
+        except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+            # One step back, to the rule F3.1 measured: ring-v1 would bring
+            # back the crossings and leaders over values ring-v2 removed.
+            for c in chars:
+                c.balloon_xy = None
+            _place_v2(chars, prior, kw)
+            if stats is not None:
+                stats["v3_failed"] = 1
+            return chars
+    return _place_v2(chars, prior, kw)
+
+
+def _place_v2(chars, prior, kw):
+    """ring-v2, never fatal: F3.1 design §2.6, unchanged."""
+    stats = kw["stats"]
     try:
-        return _place(chars, mode, prior=prior, **kw)
+        return _place(chars, "ring-v2", prior=prior, **kw)
     except Exception:  # noqa: BLE001 -- placement must never fail a drawing
         # Half a ring-v2 pass is neither rule; start over by the measured one.
         for c in chars:
@@ -267,7 +309,7 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
 
 def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt,
            short_side_pt, views, title_box, outlines, stats, prior):
-    """place_balloons' body for one validated `mode`; may raise in ring-v2."""
+    """place_balloons' body for one validated `mode`; may raise in ring-v2/ring-v3."""
     gap = offset if offset is not None else int(round(gap_pt * dpi / 72.0))
     # The marker is drawn with balloon_style's radius for this page, so its
     # footprint in image space scales with the render dpi exactly as the gap
@@ -278,7 +320,7 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
     pad = r + clearance_pt * dpi / 72.0
     ring_spots = {}
     guard = None
-    if mode == "ring-v2" and ink is not None:
+    if mode in _GUARDED and ink is not None:
         # Every spot from here on must pass the guard (F3.1 §2.2). Earlier
         # rows (the confirmed ones, for the tray pass) seed it, so tray
         # leaders never cross or cover a delivered one. Without an ink map
@@ -290,14 +332,16 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
         # prior box is never mistaken for the row's own).
         prior = [p for p in (prior or []) if p.balloon_xy is not None and p.target_region]
         boxes = boxes + [p.target_region for p in prior]
-        guard = LeaderGuard(boxes, r, _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0)
+        guard = LeaderGuard(boxes, r, _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0,
+                            cluster=(mode == "ring-v3"))
         for p in prior:
             guard.add(p.balloon_xy, p.target_region)
             placed.append(tuple(p.balloon_xy))
     if stats is not None:
         stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[],
-                     v2_failed=0)
-    if mode in ("ring-v1", "ring-v2") and ink is not None and views and outlines:
+                     v2_failed=0, v3_failed=0, stretched=0, forced_on_ink=0,
+                     forced_on_ink_ids=[])
+    if mode in ("ring-v1",) + _GUARDED and ink is not None and views and outlines:
         try:
             ring_spots, ring_guard = _ring_pass(
                 chars, views, title_box, outlines, ink, pad,
@@ -334,6 +378,26 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
                 if guard is not None:
                     guard.add(spot, c.target_region)
                 continue
+        if guard is not None and mode == "ring-v3":
+            spot, kind = _off_ink_resort(c.target_region, ink, r, pad, boxes, placed, margin,
+                                         lead_px=gap_pt * 0.5 * dpi / 72.0,
+                                         far=_STRETCH_REACH_PT * dpi / 72.0, guard=guard)
+            c.balloon_xy = spot
+            placed.append(spot)
+            guard.add(spot, c.target_region)
+            if stats is not None:
+                if kind == "stretched":
+                    stats["stretched"] += 1
+                else:
+                    stats["forced"] += 1
+                    stats["forced_ids"].append(c.id)
+                    # A hug can land on whitespace the ray search's coarse
+                    # sampling missed; the count says what is on the page.
+                    if kind == "hug" and ink.ink_in((spot[0] - pad, spot[1] - pad,
+                                                     spot[0] + pad, spot[1] + pad)) > 0:
+                        stats["forced_on_ink"] += 1
+                        stats["forced_on_ink_ids"].append(c.id)
+            continue
         if guard is not None:
             # Last resort (operator, 2026-12-12): right beside its own callout,
             # line work allowed; counted, and its tiny leader exempt from the
@@ -360,6 +424,49 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
         c.balloon_xy = (bx, by)
         placed.append((bx, by))
     return chars
+
+
+def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard):
+    """(spot, kind): ring-v3's last resort once the normal guarded search has
+    found nothing (F3.2 design §2.2). The operator reversed ring-v2's hug on
+    line work ("the balloons must be placed over whitespace so that the
+    numbers are readable"), so the bubble's readability now outranks its
+    leader's cleanliness, in this order:
+
+      "stretched": the same guarded search out to `far` (240 pt): a longer
+                   leader is the first thing to give; crossings and leaders
+                   over values stay forbidden.
+      "blank":     the nearest blank spot within `far` with the leader
+                   checks dropped (counted forced: the number is readable,
+                   its leader may cross or cover). Preferred, in order: a
+                   spot no placed leader runs through AND whose own leader
+                   crosses none; one no placed leader runs through (as
+                   `_hug` prefers, so an earlier clean leader does not end
+                   up over this bubble); any blank spot.
+      "hug":       only when the search finds no blank spot within `far`:
+                   ring-v2's `_hug` (counted forced, and forced_on_ink when
+                   its padded circle actually holds ink)."""
+    spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
+                            max_reach=far, accept=lambda xy: guard.ok(xy, box, reach=far))
+    if spot is not None:
+        return spot, "stretched"
+    def no_leader_through(xy):
+        return not any(segment_hits_circle(p, q, xy, r) for p, q in guard.leaders)
+
+    def crosses_none(xy):
+        # Review M3: an unchecked leader that crosses a placed one sends the
+        # eye down the wrong line; a blank spot without that wins first.
+        seg = leader_segment(xy, box, guard.r, guard.m)
+        return seg is None or not any(segments_cross(seg[0], seg[1], p, q)
+                                      for p, q in guard.leaders)
+
+    for accept in (lambda xy: no_leader_through(xy) and crosses_none(xy),
+                   no_leader_through, None):
+        spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
+                                max_reach=far, accept=accept)
+        if spot is not None:
+            return spot, "blank"
+    return _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard), "hug"
 
 
 def _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard=None):

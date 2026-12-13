@@ -49,22 +49,93 @@ def segments_cross(p, q, r, s) -> bool:
             and _orient(r, s, p) * _orient(r, s, q) < 0)
 
 
-def segment_hits_box(p, q, box) -> bool:
-    """Does segment p-q meet the closed box? (Liang-Barsky clip.)"""
+def segment_interval(p, q, box):
+    """(t0, t1), the part of segment p-q (t in [0, 1]) inside the closed box,
+    or None when they do not meet. (Liang-Barsky clip.)"""
     t0, t1 = 0.0, 1.0
     for d, lo, hi, o in ((q[0] - p[0], box[0], box[2], p[0]),
                          (q[1] - p[1], box[1], box[3], p[1])):
         if d == 0:
             if o < lo or o > hi:
-                return False
+                return None
             continue
         ta, tb = (lo - o) / d, (hi - o) / d
         if ta > tb:
             ta, tb = tb, ta
         t0, t1 = max(t0, ta), min(t1, tb)
         if t0 > t1:
-            return False
-    return True
+            return None
+    return t0, t1
+
+
+def segment_hits_box(p, q, box) -> bool:
+    """Does segment p-q meet the closed box? (Liang-Barsky clip.)"""
+    return segment_interval(p, q, box) is not None
+
+
+def grow(box, m):
+    return (box[0] - m, box[1] - m, box[2] + m, box[3] + m)
+
+
+def _overlap(a, b) -> bool:
+    # Strict, as numbering_metrics.forced_overlapped counts an overlap: boxes
+    # that merely touch leave a leader room to pass between them.
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+# Slack on the segment parameter when chaining intervals: the leader's end is
+# computed on A's grown box by leader_segment, so a neighbour reaching that
+# end can miss it by a few ulps.
+_T_EPS = 1e-9
+
+
+def leader_meets_obstacle(p, q, own_box, boxes, margin, cluster=False) -> bool:
+    """Does the leader p-q to `own_box` meet ANOTHER callout of `boxes`, each
+    grown by `margin`? A box equal to `own_box` is the same value, never an
+    obstacle (LeaderGuard.ok's long-standing rule).
+
+    `cluster` (ring-v3, docs/plans/2026-12-13-f3.2-off-ink-design.md §2.1):
+    boxes whose grown box overlaps own's grown box are its cluster. Inside the
+    overlap a leader cannot avoid the neighbour -- ring-v2 forced 29 of test's
+    42 hugs for exactly that -- and the value it "crosses" there is the one
+    printed on top of its own. So a cluster box may be met, but only on the
+    final stretch of the leader that runs inside the union of the cluster's
+    grown boxes (own's included) up to the leader's end; met earlier, it is an
+    obstacle like any other box.
+
+    That stretch starts at the Liang-Barsky entry minimised over the cluster
+    boxes WHEN the leader's intersection with the union is one piece, which is
+    how the design states it. When it is not (the leader runs through a
+    neighbour, leaves the cluster, and only then reaches its own callout),
+    the minimum would exempt a crossing away from the overlap, which nothing
+    forces; so the stretch is the run of chained intervals ending at t = 1.
+    Used by both the guard and numbering_metrics, so a guard-legal leader is
+    never counted as one over a callout."""
+    own = tuple(own_box)
+    go = grow(own, margin)
+    plain, near = [], []
+    for box in boxes:
+        box = tuple(box)
+        if box == own:
+            continue
+        g = grow(box, margin)
+        (near if cluster and _overlap(g, go) else plain).append(g)
+    if any(segment_hits_box(p, q, g) for g in plain):
+        return True
+    if not near:
+        return False
+    hits = [iv for iv in (segment_interval(p, q, g) for g in near) if iv is not None]
+    if not hits:
+        return False
+    # Grow the final run backward from the leader's end (own's grown box is
+    # met at t = 1) by every interval that reaches into it.
+    start, grew = 1.0, True
+    while grew:
+        grew = False
+        for a, b in hits:
+            if a < start and b >= start - _T_EPS:
+                start, grew = a, True
+    return any(a < start - _T_EPS for a, _ in hits)
 
 
 def segment_hits_circle(p, q, c, r) -> bool:
@@ -77,31 +148,44 @@ def segment_hits_circle(p, q, c, r) -> bool:
 
 
 class LeaderGuard:
-    """The leaders and bubbles accepted so far, and the check every ring-v2
-    spot must pass (design §2.2). A new bubble at `b` for callout `own_box` is
+    """The leaders and bubbles accepted so far, and the check every ring-v2 or
+    ring-v3 spot must pass (F3.1 design §2.2). A new bubble at `b` for callout `own_box` is
     acceptable only if its leader:
       * passes over no OTHER callout (grown by `margin`) and no placed bubble;
       * properly crosses no placed leader;
       * is at most `reach` long (measured from the callout, never the ring);
-    and no placed leader runs through its circle. `boxes` = every callout."""
+    and no placed leader runs through its circle. `boxes` = every callout.
 
-    def __init__(self, boxes, radius, margin, reach):
+    `cluster=True` is ring-v3's guard (F3.2 §2.1): overlapping callouts are
+    one cluster for their own leader (`leader_meets_obstacle`). False keeps
+    ring-v2's check exactly as F3.1 measured it."""
+
+    def __init__(self, boxes, radius, margin, reach, cluster=False):
         self.boxes = [tuple(b) for b in boxes if b]
         self.r, self.m, self.reach = radius, margin, reach
+        self.cluster = cluster
         self.leaders, self.bubbles = [], []
 
     def copy(self) -> "LeaderGuard":
-        g = LeaderGuard([], self.r, self.m, self.reach)
+        g = LeaderGuard([], self.r, self.m, self.reach, cluster=self.cluster)
         g.boxes, g.leaders, g.bubbles = self.boxes, list(self.leaders), list(self.bubbles)
         return g
 
-    def ok(self, b, own_box) -> bool:
+    def ok(self, b, own_box, reach=None) -> bool:
+        """`reach` overrides the guard's own for this check (ring-v3's
+        stretched search, F3.2 §2.2), leaving every other check as it is."""
         own = tuple(own_box)
         seg = leader_segment(b, own, self.r, self.m)
         if seg is not None:
-            if math.dist(seg[0], seg[1]) > self.reach:
+            if math.dist(seg[0], seg[1]) > (self.reach if reach is None else reach):
                 return False
-            for box in self.boxes:
+            if self.cluster:
+                if leader_meets_obstacle(seg[0], seg[1], own, self.boxes, self.m, cluster=True):
+                    return False
+                boxes = ()
+            else:
+                boxes = self.boxes
+            for box in boxes:
                 # By EQUALITY, unlike place._is_clear's identity: two rows with
                 # the very same box exempt each other here. Rare once
                 # contained_duplicate has run, and the boxes are tuples copied

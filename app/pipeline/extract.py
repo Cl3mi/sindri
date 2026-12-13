@@ -568,7 +568,8 @@ def extract(pdf_path, work_dir, dpi: int = 300, backend=None,
                      render.page_rect[3] - render.page_rect[1])
     # F3: the outer band goes on a ring around its part, in number order. With
     # no outlines (cluster fallback) place_balloons ignores the ring arguments,
-    # but the ring-v2 leader guard still applies to every spot, and the tray
+    # but the shipped rule's leader guard (ring-v3, ring.PLACEMENT) still
+    # applies to every spot, its bubbles stay on whitespace, and the tray
     # pass below is guarded against `prior=results`.
     place_balloons(results, dpi=render.dpi, ink=ink, short_side_pt=short_side,
                    views=views, title_box=title_box, outlines=outlines)
