@@ -70,6 +70,55 @@ class ScaleMismatch(RuntimeError):
     render are in different frames."""
 
 
+def render_at_dump_scale(pdf_path, scale: float, out_dir):
+    """The page rendered at the dump's own scale, so the stored pixel boxes
+    land on it. Raises ScaleMismatch when the pixel budget clamps the render
+    to another scale: comparing boxes across two frames would mislead."""
+    # The float dpi, not a rounded one: a clamped dump's scale is not an
+    # integer dpi, and rounding would render a slightly different page.
+    render = render_page(pdf_path, dpi=scale * 72.0, out_dir=out_dir)
+    if abs(render.scale - scale) > _SCALE_TOL * scale:
+        raise ScaleMismatch(
+            f"render scale {render.scale:.4f} != dump scale {scale:.4f}")
+    return render
+
+
+def resolve_runs(root, run_args, ids=(), hashes=()):
+    """[(run_dir, ids, hashes)]: one job per id or hash, in the first run that
+    holds its dump (a doc lives in one split); runs[0] when none does, so the
+    job reports the doc as missing rather than vanishing."""
+    root = Path(root)
+    runs = [Path(r) if Path(r).is_dir() else root / "runs" / r for r in run_args]
+    jobs = []
+    for doc_id in ids:
+        run = next((r for r in runs if (r / f"{doc_id}{_PRED}").is_file()), runs[0])
+        jobs.append((run, [doc_id], []))
+    anon = Anonymizer()
+    for h in hashes:
+        run = next((r for r in runs if any(anon(p.name[:-len(_PRED)]) == h
+                                           for p in r.glob(f"*{_PRED}"))), runs[0])
+        jobs.append((run, [], [h]))
+    return jobs
+
+
+def ids_for_hashes(run_dir, hashes, anon=None):
+    """(doc ids, n unresolved): salted hashes resolved against `run_dir`'s
+    dumps, so no real part number is ever typed. An unresolved hash is
+    printed as itself only."""
+    anon = anon or Anonymizer()
+    by_hash = {anon(p.name[:-len(_PRED)]): p.name[:-len(_PRED)]
+               for p in Path(run_dir).glob(f"*{_PRED}")}
+    ids, failed = [], 0
+    for h in hashes:
+        if h in by_hash:
+            ids.append(by_hash[h])
+        else:
+            print(f"SKIP {h}: no dump in {Path(run_dir).name} hashes to this id",
+                  file=sys.stderr)
+            failed += 1
+    return ids, failed
+
+
 def check_out_dir(out, root) -> None:
     """Refuse an output folder inside the protected root or inside any git
     tree (raises ValueError). Both tools write client drawings and values, and
@@ -165,14 +214,12 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
         drop_tables = bool(_tables.ACTIVE_TABLE_DROP)
     rows, suggestions = list(rows), list(suggestions)
     with tempfile.TemporaryDirectory() as tmp:
-        # The float dpi, not a rounded one: a clamped dump's scale is not an
-        # integer dpi, and rounding would render a slightly different page.
-        render = render_page(pdf_path, dpi=scale * 72.0, out_dir=tmp)
-        if abs(render.scale - scale) > _SCALE_TOL * scale:
-            msg = f"render scale {render.scale:.4f} != dump scale {scale:.4f}"
+        try:
+            render = render_at_dump_scale(pdf_path, scale, tmp)
+        except ScaleMismatch as e:
             if strict:
-                raise ScaleMismatch(msg)
-            print(f"WARN {msg}: rows left as stored", file=sys.stderr)
+                raise
+            print(f"WARN {e}: rows left as stored", file=sys.stderr)
             return rows, suggestions, 0
         if page_out is not None:
             shutil.copyfile(render.png_path, page_out)
@@ -291,18 +338,8 @@ def export_run(run_dir: Path, pdfs: Path, out_dir: Path, ids=(), hashes=(),
     used = set() if used is None else used
     anon = Anonymizer()
     run_dir = Path(run_dir)
-    ids = list(ids)
-    failed = 0
-    if hashes:
-        by_hash = {anon(p.name[:-len(_PRED)]): p.name[:-len(_PRED)]
-                   for p in run_dir.glob(f"*{_PRED}")}
-        for h in hashes:
-            if h in by_hash:
-                ids.append(by_hash[h])
-            else:
-                print(f"SKIP {h}: no dump in {run_dir.name} hashes to this id",
-                      file=sys.stderr)
-                failed += 1
+    found, failed = ids_for_hashes(run_dir, hashes, anon) if hashes else ([], 0)
+    ids = [*ids, *found]
     for doc_id in ids:
         dump_path = run_dir / f"{doc_id}{_PRED}"
         pdf_path = pdfs / f"{doc_id}.pdf"
@@ -360,17 +397,7 @@ def main(argv=None) -> int:
         for entry in json.loads(Path(args.manifest).read_text(encoding="utf-8"))["runs"]:
             jobs.append((root / "runs" / entry["run"], [], entry["hashes"]))
     if args.ids or args.hashes:
-        runs = [Path(r) if Path(r).is_dir() else root / "runs" / r
-                for r in (args.run or DEFAULT_RUNS)]
-        # The first run holding a dump for the doc wins; a doc lives in one split.
-        for doc_id in args.ids:
-            run = next((r for r in runs if (r / f"{doc_id}{_PRED}").is_file()), runs[0])
-            jobs.append((run, [doc_id], []))
-        anon = Anonymizer()
-        for h in args.hashes:
-            run = next((r for r in runs if any(anon(p.name[:-len(_PRED)]) == h
-                                               for p in r.glob(f"*{_PRED}"))), runs[0])
-            jobs.append((run, [], [h]))
+        jobs += resolve_runs(root, args.run or DEFAULT_RUNS, args.ids, args.hashes)
     if not jobs or not any(i or h for _, i, h in jobs):
         print("nothing to export: give --manifest, or --ids/--hashes (optionally "
               "with --run)", file=sys.stderr)
