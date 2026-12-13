@@ -98,7 +98,22 @@ The export folder and the manifest stay out of git and out of the repo.
 
 ## 2. Where things stand
 
-**NEWEST (2026-12-07): READ `docs/plans/2026-12-07-round2-close-handoff.md` FIRST.**
+**NEWEST (2026-12-13): round 3 is BUILT, every arm awaits the operator's measurement.**
+All on main, registered before code (`docs/plans/2026-12-13-*`):
+* B3b table drop SHIPPED (stage 4, regions stored; share packs apply it on their own render).
+* `ring-v3` is PLACEMENT (F3.2: bubbles never on ink, cluster rule, 240 pt stretch;
+  `feedback/f17/measure.sh`, judge with `feedback/f17/diag.py` by design §4; unmeasured, revert
+  = `ring.PLACEMENT`).
+* `tiny_text_{045,055,065}` candidates, NOT active (`feedback/round3/tiny_text.sh`; select the
+  largest passing k on train).
+* `fate_overlay.py` (missed-value diagnosis step A, `feedback/round3/fate.sh`).
+* `SINDRI_CROP_CLEAN=lines` read-crop knob, off (GPU stages `r7control cropclean`, judged
+  r7-cropclean vs r7-control; needs operator approval; r7-control also measures B3b natively).
+
+Operator notes behind all of it: git-ignored `feedback/round2/operator-notes-2026-12-13.md`.
+Suite 4173 passed.
+
+**(2026-12-07): READ `docs/plans/2026-12-07-round2-close-handoff.md` FIRST.**
 Round 2's numbering and placement work is done:
 * F1.3a was not kept;
 * F1.3b (`views-spiral-v4`) and F3 (`ring-v1`) shipped by operator override (ADR 0013, 0014);
@@ -1515,14 +1530,14 @@ GPU days.
 ## 6. Verify before claiming anything works
 
 ```bash
-python -m pytest -q                          # 4056 passed, 2 skipped (2026-12-12; flags below)
+python -m pytest -q                          # 4173 passed, 2 skipped (2026-12-13; flags below)
 bash ~/.claude/hooks/test-sindri-guard.sh    # guard: 51 passed, 0 failed
 python3 -m app.eval.experiment               # arm decision table
 ```
 
 Behind an HTTP proxy, set `NO_PROXY=127.0.0.1,localhost` AND `no_proxy=127.0.0.1,localhost`
 (the shell sets the lowercase one EMPTY and Python prefers it), or the 36 local-server tests
-(`review-serve`, `campaign-deck`) fail as 502. The run used for the 4056:
+(`review-serve`, `campaign-deck`) fail as 502. The run used for the 4173:
 `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost .venv/bin/python -m pytest -q
 -p no:cacheprovider --ignore=tests/browser --ignore=tests/test_vlm_verify_region.py --deselect
 tests/test_campaign_ops_smoke.py::test_local_up_serves_the_campaign_and_local_pull_packs_the_review`. `tests/test_campaign_ops_smoke.py` runs
