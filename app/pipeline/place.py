@@ -9,7 +9,7 @@ from typing import Optional
 
 from app.pipeline.balloon_style import style_for_page
 from app.pipeline.leaders import LeaderGuard, segment_hits_circle
-from app.pipeline.ring import RING_GAP_PT
+from app.pipeline.ring import PLACEMENT, RING_GAP_PT
 
 # Clear space the export leaves between a leader's end and its callout (pt).
 # MUST equal ballooned_pdf._MARGIN (tests/test_leaders.py pins it): the guard
@@ -254,8 +254,21 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
 
     Never fatal (F3.1 design §2.6): if anything in the ring-v2 checks raises,
     every row is placed again from scratch by ring-v1, and `stats["v2_failed"]`
-    is 1 (0 otherwise)."""
-    mode = "ring-v2" if placement == "ring" else placement
+    is 1 (0 otherwise).
+
+    ring-v3 (F3.2, docs/plans/2026-12-13-f3.2-off-ink-design.md §2; what
+    `placement="ring"` means since then): ring-v2 with two changes. Its guard
+    treats callouts overlapping the row's own as one cluster for its leader
+    (`leaders.leader_meets_obstacle`), and where no clean spot exists within
+    `reach_pt` the bubble still goes on whitespace (`_off_ink_resort`):
+    a guarded search to 240 pt (`stretched`), else the nearest blank spot with
+    the leader checks dropped (`forced`), else, with no blank spot within
+    240 pt, ring-v2's hug (`forced` AND `forced_on_ink`, ids in
+    `forced_on_ink_ids`). `stretched` and `forced` exclude each other. If
+    ring-v3 raises, the drawing is placed again by ring-v2 (and, should that
+    raise too, by ring-v1 as above) and `stats["v3_failed"]` is 1. Every mode
+    reports these keys, 0 / [] where they do not apply."""
+    mode = PLACEMENT if placement == "ring" else placement
     if mode not in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
         raise ValueError(f"unknown placement {placement!r}")
     kw = dict(dpi=dpi, gap_pt=gap_pt, margin=margin, offset=offset, ink=ink,
@@ -263,8 +276,26 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
               views=views, title_box=title_box, outlines=outlines, stats=stats)
     if mode not in _GUARDED:
         return _place(chars, mode, prior=None, **kw)
+    if mode == "ring-v3":
+        try:
+            return _place(chars, mode, prior=prior, **kw)
+        except Exception:  # noqa: BLE001 -- placement must never fail a drawing
+            # One step back, to the rule F3.1 measured: ring-v1 would bring
+            # back the crossings and leaders over values ring-v2 removed.
+            for c in chars:
+                c.balloon_xy = None
+            _place_v2(chars, prior, kw)
+            if stats is not None:
+                stats["v3_failed"] = 1
+            return chars
+    return _place_v2(chars, prior, kw)
+
+
+def _place_v2(chars, prior, kw):
+    """ring-v2, never fatal: F3.1 design §2.6, unchanged."""
+    stats = kw["stats"]
     try:
-        return _place(chars, mode, prior=prior, **kw)
+        return _place(chars, "ring-v2", prior=prior, **kw)
     except Exception:  # noqa: BLE001 -- placement must never fail a drawing
         # Half a ring-v2 pass is neither rule; start over by the measured one.
         for c in chars:
@@ -307,7 +338,8 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
             placed.append(tuple(p.balloon_xy))
     if stats is not None:
         stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[],
-                     v2_failed=0, stretched=0, forced_on_ink=0, forced_on_ink_ids=[])
+                     v2_failed=0, v3_failed=0, stretched=0, forced_on_ink=0,
+                     forced_on_ink_ids=[])
     if mode in ("ring-v1",) + _GUARDED and ink is not None and views and outlines:
         try:
             ring_spots, ring_guard = _ring_pass(

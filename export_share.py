@@ -127,17 +127,20 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     (`drop_plain_rectangles_enabled`, OFF by default since r6): an export that
     dropped what the run kept would hand the client fewer balloons than the run.
 
-    `placement` "ring" (the default) is the shipped rule, F3.1's `ring-v2`: the
+    `placement` "ring" (the default) is the shipped rule, F3.2's `ring-v3`: the
     outer band's bubbles sit on a ring just outside each view's outline, in
-    number order, and no leader crosses another or runs over a value. "ring-v1"
-    is F3 as measured and "ring-v2" names the shipped rule explicitly; the ring
-    needs v4's outlines, so under any other rule there is no ring, but
-    ring-v2 still guards the nearest search and hugs.
+    number order, no leader crosses another or runs over a value (overlapping
+    callouts excepted, as one cluster), and a bubble sits on whitespace unless
+    the page has none within 240 pt. "ring-v3" names it explicitly, "ring-v2"
+    is F3.1 and "ring-v1" F3 as measured; the ring needs v4's outlines, so
+    under any other rule there is no ring, but ring-v2/v3 still guard the
+    nearest search and the last resort.
     "nearest" is the pre-F3 placement, kept for the visual comparison. The
     suggestions' pass gets the confirmed rows as `prior`, so a tray leader
     cannot cross or cover a delivered one. `place_stats_out`, a dict, gets the
     ring pass's `ring_bubbles`, `ring_fallback`, `radius_px`, `forced`,
-    `forced_ids` and `v2_failed` (of the confirmed rows' pass).
+    `forced_ids`, `v2_failed`, and ring-v3's `stretched`, `forced_on_ink`,
+    `forced_on_ink_ids` and `v3_failed` (of the confirmed rows' pass).
 
     `drop_tables` None (the default) follows the pipeline's switch
     (`tables.ACTIVE_TABLE_DROP`, on since B3b shipped), as `drop_boxed`
@@ -152,7 +155,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     numbers, numbering_check's recorded measurements)."""
     if rule not in ("banded", "v2", "v3", "v4"):
         raise ValueError(f"unknown numbering rule {rule!r}")
-    if placement not in ("ring", "ring-v1", "ring-v2", "nearest"):
+    if placement not in ("ring", "ring-v1", "ring-v2", "ring-v3", "nearest"):
         raise ValueError(f"unknown placement {placement!r}")
     if drop_boxed is None:
         from app.pipeline.extract import drop_plain_rectangles_enabled
@@ -341,10 +344,11 @@ def main(argv=None) -> int:
                     help="v4 ships; v2 is the measured control; v3 (F1.3a ink parts) "
                          "was measured and not kept, so it is for the visual "
                          "comparison only, never the client")
-    ap.add_argument("--placement", choices=("ring", "ring-v2", "ring-v1", "nearest"),
+    ap.add_argument("--placement",
+                    choices=("ring", "ring-v3", "ring-v2", "ring-v1", "nearest"),
                     default="ring",
-                    help="ring = the shipped rule (ring-v2); ring-v1 = F3 as measured; "
-                         "nearest = pre-F3")
+                    help="ring = the shipped rule (ring-v3); ring-v2 = F3.1; "
+                         "ring-v1 = F3; nearest = pre-F3")
     ap.add_argument("--ids", nargs="+", default=[], help="real doc ids")
     ap.add_argument("--hashes", nargs="+", default=[], help="salted ids")
     args = ap.parse_args(argv)

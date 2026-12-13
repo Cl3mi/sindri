@@ -13,8 +13,12 @@ import math
 # campaign bundle. ring-v1 was F3 (docs/plans/2026-12-07-f3-ring-placement-result.md):
 # its leaders crossed and ran over values. ring-v2 is F3.1
 # (docs/plans/2026-12-12-f3.1-clean-leaders-design.md): the same ring, with
-# every spot checked by leaders.LeaderGuard. place_balloons keeps ring-v1 by name.
-PLACEMENT = "ring-v2"
+# every spot checked by leaders.LeaderGuard. ring-v3 is F3.2
+# (docs/plans/2026-12-13-f3.2-off-ink-design.md): overlapping callouts are one
+# cluster for their own leader, and a bubble never sits on line work unless the
+# page has no blank spot within 240 pt. place_balloons keeps ring-v1 and
+# ring-v2 by name; placement="ring" means this.
+PLACEMENT = "ring-v3"
 RING_GAP_PT = 7.0       # bubble rim to outline: today's lead (half of gap_pt 14)
 
 

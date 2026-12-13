@@ -414,14 +414,17 @@ def test_ring_v2_last_resort_hugs_the_callout_and_is_counted():
 
 def test_ring_alias_is_the_shipped_rule_and_unknown_modes_refuse():
     from app.pipeline.ring import PLACEMENT
-    assert PLACEMENT == "ring-v2"
-    ink = InkMap(np.zeros((2000, 2000), dtype=bool))
-    a, b = _rows(), _rows()
-    place_balloons(a, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring")
-    place_balloons(b, dpi=DPI, ink=ink, views=VIEWS, outlines=[SQ], placement="ring-v2")
-    assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
+    assert PLACEMENT == "ring-v3"
+    for make, dark in ((_rows, np.zeros((2000, 2000), dtype=bool)), (_dense, _inked_page())):
+        a, b = make(), make()
+        place_balloons(a, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring")
+        place_balloons(b, dpi=DPI, ink=InkMap(dark), views=VIEWS, outlines=[SQ],
+                       placement="ring-v3")
+        assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
     with pytest.raises(ValueError):
-        place_balloons(_rows(), dpi=DPI, ink=ink, placement="sideways")
+        place_balloons(_rows(), dpi=DPI, ink=InkMap(np.zeros((2000, 2000), dtype=bool)),
+                       placement="sideways")
 
 
 def _r_m():
@@ -512,6 +515,59 @@ def test_a_failing_check_pass_falls_back_to_ring_v1(monkeypatch):
     assert [c.balloon_xy for c in v2] == [c.balloon_xy for c in v1]
     assert stats["v2_failed"] == 1
     assert stats["forced"] == 0 and stats["ring_bubbles"] == 4
+
+
+def test_a_failing_ring_v3_falls_back_to_ring_v2(monkeypatch):
+    """Never fatal (F3.2 §2): a raise in ring-v3's own checks re-places the
+    drawing by ring-v2, the measured rule one step back (not ring-v1), and
+    says so in v3_failed; v2_failed keeps meaning ring-v2 itself failed."""
+    import app.pipeline.leaders as leaders
+
+    def boom(*a, **kw):
+        raise RuntimeError("cluster check breaks")
+
+    v2 = _dense()
+    want = _placed_inked(v2, "ring-v2")
+    monkeypatch.setattr(leaders, "leader_meets_obstacle", boom)
+    v3 = _dense()
+    stats = _placed_inked(v3, "ring-v3")
+    assert [c.balloon_xy for c in v3] == [c.balloon_xy for c in v2]
+    assert stats["v3_failed"] == 1 and stats["v2_failed"] == 0
+    assert stats["forced_ids"] == want["forced_ids"]
+
+
+def test_a_failing_ring_v3_and_ring_v2_end_at_ring_v1(monkeypatch):
+    from app.pipeline.leaders import LeaderGuard
+
+    def boom(self, *a, **kw):
+        raise RuntimeError("guard breaks")
+
+    v1 = _rows()
+    _placed(v1, "ring-v1")
+    monkeypatch.setattr(LeaderGuard, "ok", boom)
+    v3 = _rows()
+    stats = _placed(v3, "ring-v3")
+    assert [c.balloon_xy for c in v3] == [c.balloon_xy for c in v1]
+    assert stats["v3_failed"] == 1 and stats["v2_failed"] == 1
+
+
+def test_v3_failed_is_reported_by_every_mode():
+    for mode in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
+        assert _placed(_rows(), mode)["v3_failed"] == 0
+
+
+def _placed_inked(rows, mode):
+    stats = {}
+    place_balloons(rows, dpi=DPI, ink=InkMap(_inked_page()), views=VIEWS, outlines=[SQ],
+                   placement=mode, stats=stats)
+    return stats
+
+
+def test_without_an_ink_map_ring_v3_is_the_fixed_offset():
+    a, b = _rows(), _rows()
+    place_balloons(a, dpi=DPI, placement="ring-v3")
+    place_balloons(b, dpi=DPI, placement="nearest")
+    assert [r.balloon_xy for r in a] == [r.balloon_xy for r in b]
 
 
 def test_a_spaced_run_sits_in_one_straight_row_under_ring_v2():

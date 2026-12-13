@@ -68,4 +68,4 @@ def test_header_records_the_numbering_order(sample_pdf):
 def test_header_records_the_placement_rule(sample_pdf):
     from app.pipeline.ring import PLACEMENT
     got = build_header(sample_pdf, consent=False)["pipeline"]["placement"]
-    assert got == PLACEMENT == "ring-v2"
+    assert got == PLACEMENT == "ring-v3"
