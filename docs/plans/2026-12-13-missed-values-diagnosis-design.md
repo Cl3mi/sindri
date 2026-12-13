@@ -29,6 +29,15 @@ violet → the tray (which rule, a policy question); grey → a mask. Output: im
 operator only (client pixels), plus a counts-only line per drawing for the agent (rows,
 suggestions by reason, masked area fraction, capped tiles).
 
+**Built (2026-12-13): `fate_overlay.py`** at the repo root, operator-only (it opens the drawings
+and refuses an agent session). Run from your own terminal, e.g.
+`python fate_overlay.py --ids <doc ids> --run r6-d1 --run r6-controltest --out ~/fate-overlay`
+(`--hashes` takes salted ids instead; `--root` / `--pdfs` as in `export_share.py`). It writes
+one PNG per drawing and prints one `fate <hash>: ...` counts line each, to paste to the agent.
+Dumps store no detect-tile geometry, so the tile grid is never drawn: the line carries the tile
+counts (`tiles_capped`, `tiles_salvaged`) instead and lists every layer a dump could not show
+under `missing=`.
+
 ## 3. Step B (GPU, only if step A shows "no box"): detect-only on the 4 drawings
 
 `predict --detect-only` (kept as a diagnostic) on the 4 feedback drawings, with the raw
