@@ -22,6 +22,11 @@ _LEADER_MARGIN_PT = 2.5
 # overlapping callouts as one cluster for their own leader.
 _GUARDED = ("ring-v2", "ring-v3")
 
+# ring-v3's stretched reach (F3.2 design §2.2): where no clean leader within
+# reach_pt (120) finds whitespace, the leader may grow to this before the
+# bubble gives up its leader checks, and only past it to ink.
+_STRETCH_REACH_PT = 240.0
+
 # Where to try putting a marker, in units of `gap`, best first. Up-and-left is
 # the historical position and stays first, so an uncrowded drawing is placed
 # exactly as before; the rest walk the other three diagonals and then further
@@ -302,7 +307,7 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
             placed.append(tuple(p.balloon_xy))
     if stats is not None:
         stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[],
-                     v2_failed=0)
+                     v2_failed=0, stretched=0, forced_on_ink=0, forced_on_ink_ids=[])
     if mode in ("ring-v1",) + _GUARDED and ink is not None and views and outlines:
         try:
             ring_spots, ring_guard = _ring_pass(
@@ -340,6 +345,23 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
                 if guard is not None:
                     guard.add(spot, c.target_region)
                 continue
+        if guard is not None and mode == "ring-v3":
+            spot, kind = _off_ink_resort(c.target_region, ink, r, pad, boxes, placed, margin,
+                                         lead_px=gap_pt * 0.5 * dpi / 72.0,
+                                         far=_STRETCH_REACH_PT * dpi / 72.0, guard=guard)
+            c.balloon_xy = spot
+            placed.append(spot)
+            guard.add(spot, c.target_region)
+            if stats is not None:
+                if kind == "stretched":
+                    stats["stretched"] += 1
+                else:
+                    stats["forced"] += 1
+                    stats["forced_ids"].append(c.id)
+                    if kind == "on_ink":
+                        stats["forced_on_ink"] += 1
+                        stats["forced_on_ink_ids"].append(c.id)
+            continue
         if guard is not None:
             # Last resort (operator, 2026-12-12): right beside its own callout,
             # line work allowed; counted, and its tiny leader exempt from the
@@ -366,6 +388,37 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
         c.balloon_xy = (bx, by)
         placed.append((bx, by))
     return chars
+
+
+def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard):
+    """(spot, kind): ring-v3's last resort once the normal guarded search has
+    found nothing (F3.2 design §2.2). The operator reversed ring-v2's hug on
+    line work ("the balloons must be placed over whitespace so that the
+    numbers are readable"), so the bubble's readability now outranks its
+    leader's cleanliness, in this order:
+
+      "stretched": the same guarded search out to `far` (240 pt): a longer
+                   leader is the first thing to give; crossings and leaders
+                   over values stay forbidden.
+      "blank":     the nearest blank spot within `far` with the leader
+                   checks dropped (counted forced: the number is readable,
+                   its leader may cross or cover). A spot no placed leader
+                   runs through is preferred, as `_hug` prefers one, so an
+                   earlier clean leader does not end up over this bubble.
+      "on_ink":    only when the page has no blank spot within `far`: ring-v2's
+                   `_hug` (counted forced AND forced_on_ink)."""
+    spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
+                            max_reach=far, accept=lambda xy: guard.ok(xy, box, reach=far))
+    if spot is not None:
+        return spot, "stretched"
+    for accept in (lambda xy: not any(segment_hits_circle(p, q, xy, r)
+                                      for p, q in guard.leaders),
+                   None):
+        spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
+                                max_reach=far, accept=accept)
+        if spot is not None:
+            return spot, "blank"
+    return _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard), "on_ink"
 
 
 def _hug(box, r, pad, lead_px, boxes, placed, ink, margin, guard=None):

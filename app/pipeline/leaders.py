@@ -171,11 +171,13 @@ class LeaderGuard:
         g.boxes, g.leaders, g.bubbles = self.boxes, list(self.leaders), list(self.bubbles)
         return g
 
-    def ok(self, b, own_box) -> bool:
+    def ok(self, b, own_box, reach=None) -> bool:
+        """`reach` overrides the guard's own for this check (ring-v3's
+        stretched search, F3.2 §2.2), leaving every other check as it is."""
         own = tuple(own_box)
         seg = leader_segment(b, own, self.r, self.m)
         if seg is not None:
-            if math.dist(seg[0], seg[1]) > self.reach:
+            if math.dist(seg[0], seg[1]) > (self.reach if reach is None else reach):
                 return False
             if self.cluster:
                 if leader_meets_obstacle(seg[0], seg[1], own, self.boxes, self.m, cluster=True):
