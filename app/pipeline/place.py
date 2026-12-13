@@ -8,7 +8,8 @@ import math
 from typing import Optional
 
 from app.pipeline.balloon_style import style_for_page
-from app.pipeline.leaders import LeaderGuard, segment_hits_circle
+from app.pipeline.leaders import (LeaderGuard, leader_segment, segment_hits_circle,
+                                  segments_cross)
 from app.pipeline.ring import PLACEMENT, RING_GAP_PT
 
 # Clear space the export leaves between a leader's end and its callout (pt).
@@ -437,9 +438,11 @@ def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard
                    over values stay forbidden.
       "blank":     the nearest blank spot within `far` with the leader
                    checks dropped (counted forced: the number is readable,
-                   its leader may cross or cover). A spot no placed leader
-                   runs through is preferred, as `_hug` prefers one, so an
-                   earlier clean leader does not end up over this bubble.
+                   its leader may cross or cover). Preferred, in order: a
+                   spot no placed leader runs through AND whose own leader
+                   crosses none; one no placed leader runs through (as
+                   `_hug` prefers, so an earlier clean leader does not end
+                   up over this bubble); any blank spot.
       "hug":       only when the search finds no blank spot within `far`:
                    ring-v2's `_hug` (counted forced, and forced_on_ink when
                    its padded circle actually holds ink)."""
@@ -447,9 +450,18 @@ def _off_ink_resort(box, ink, r, pad, boxes, placed, margin, lead_px, far, guard
                             max_reach=far, accept=lambda xy: guard.ok(xy, box, reach=far))
     if spot is not None:
         return spot, "stretched"
-    for accept in (lambda xy: not any(segment_hits_circle(p, q, xy, r)
-                                      for p, q in guard.leaders),
-                   None):
+    def no_leader_through(xy):
+        return not any(segment_hits_circle(p, q, xy, r) for p, q in guard.leaders)
+
+    def crosses_none(xy):
+        # Review M3: an unchecked leader that crosses a placed one sends the
+        # eye down the wrong line; a blank spot without that wins first.
+        seg = leader_segment(xy, box, guard.r, guard.m)
+        return seg is None or not any(segments_cross(seg[0], seg[1], p, q)
+                                      for p, q in guard.leaders)
+
+    for accept in (lambda xy: no_leader_through(xy) and crosses_none(xy),
+                   no_leader_through, None):
         spot = _find_whitespace(box, ink, pad, boxes, placed, box, margin, lead_px=lead_px,
                                 max_reach=far, accept=accept)
         if spot is not None:

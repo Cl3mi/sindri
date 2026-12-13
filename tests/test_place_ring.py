@@ -368,6 +368,30 @@ def test_ring_v3_hugs_on_ink_only_when_no_blank_spot_exists():
     assert stats["stretched"] == 0
 
 
+def test_an_unchecked_blank_spot_prefers_a_leader_that_crosses_none():
+    """Review M3: with the leader checks dropped, a blank spot whose own
+    leader crosses no placed leader still beats a nearer one whose leader
+    does. Two blank pockets behind a tall callout (so no leader to either is
+    clean); a delivered leader cuts the way to the nearer pocket only."""
+    from app.pipeline.leaders import leader_segment, segments_cross
+    dark = np.ones((2000, 2000), dtype=bool)
+    dark[900:1100, 800:1000] = False                 # nearer pocket
+    dark[1150:1350, 800:1000] = False                # farther pocket
+    a = _c(1, 600, 1000)
+    b = Characteristic(pos=2, id="r2", target_region=(740, 700, 760, 1300))
+    prior = Characteristic(pos=9, id="p", target_region=(770, 1060, 790, 1080))
+    prior.balloon_xy = (780, 880)                    # its leader runs down x = 780
+    stats = {}
+    place_balloons([a, b], dpi=DPI, ink=InkMap(dark), placement="ring-v3",
+                   stats=stats, prior=[prior])
+    r, m = _r_m()
+    assert "r1" in stats["forced_ids"] and "r1" not in _off_ink([a], dark)
+    own = leader_segment(a.balloon_xy, a.target_region, r, m)
+    theirs = leader_segment(prior.balloon_xy, prior.target_region, r, m)
+    assert not segments_cross(*own, *theirs)
+    assert a.balloon_xy[1] > 1100                    # it took the farther pocket
+
+
 def test_a_hug_that_lands_on_whitespace_is_not_counted_on_ink():
     """The ray search samples 18 directions at pad/2 steps, so a blank pocket
     can hold the hug's up-left spot while no search point fits in it. That
