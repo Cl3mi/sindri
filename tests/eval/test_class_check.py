@@ -272,3 +272,82 @@ def test_a_twin_box_is_dropped_and_the_survivor_keeps_the_match():
     assert a_counts.get("false_detection", 0) == c_counts.get("false_detection", 0) - 1
     assert a_counts.get("missed", 0) == c_counts.get("missed", 0)
     assert e["passes"] is True
+
+
+# ---- tiny_text (docs/plans/2026-12-13-tiny-text-registration.md) ------------
+
+def _tiny_setup(low_conf=2):
+    """Five single-line dimension callouts and one tiny surface index. The
+    first `low_conf` callouts read at 0.90 and ship unflagged, so the pinned
+    stage 2 (conf_below_099) moves them to the tray BEFORE the candidate runs:
+    the survivors alone are too few for a median, the rows before any stage
+    are not."""
+    gold = GoldDoc(doc_id="D", pdf="d", excel="d", page_rect=RECT,
+                   characteristics=[GoldCharacteristic(
+                       # On a confident callout, so the control delivers a
+                       # value and its precision is measured.
+                       balloon=1, position_pt=(300, 100), char_type="Distance",
+                       nominal="20", upper_tol="0,1", lower_tol="-0,1")])
+    # 100 pt apart: well beyond tight_cluster's 50 px, so stage 2 leaves the
+    # confident ones alone.
+    chars = [Characteristic(pos=k + 1, kind="dimension", raw_text="20 ±0,1",
+                            confidence=0.90 if k < low_conf else 0.995,
+                            target_region=_box(100 + 100 * k, 100))
+             for k in range(5)]
+    chars.append(Characteristic(pos=6, kind="surface", raw_text="3",
+                                confidence=0.995,
+                                target_region=_box(800, 600, w=2, h=1)))
+    dump = PredictionDump(doc_id="D", config=RunConfig(model_id="s", dpi=300),
+                          scale=SCALE, page_rect=RECT,
+                          result=ExtractionResult(characteristics=chars))
+    return {"D": dump}, {"D": gold}
+
+
+def test_tiny_text_is_priced_on_the_pinned_b3_base():
+    dumps, golds = _tiny_setup()
+    for name in ("tiny_text_045", "tiny_text_055", "tiny_text_065"):
+        r = cc.class_report(dumps, golds, ["D"], ReviewCostWeights(),
+                            MatchParams(), rules=[name])
+        assert r["base_stages"] == [list(s) for s in cc.B3_BASE_STAGES]
+        assert "material_core" in r["base_flags"]
+        assert list(r["rules"]) == [name]
+
+
+def test_tiny_text_and_b1_candidates_are_never_priced_in_one_run():
+    with pytest.raises(ValueError, match="different bases"):
+        _report(rules=["tiny_text_055", "count_multiplier"])
+
+
+def test_tiny_text_median_is_taken_before_any_stage_drops_rows():
+    """Registration §1: the median is over the drawing's rows BEFORE any stage
+    drops them. Stage 2 trays two of the five callouts; judged on the three
+    survivors alone the rule could never fire (no median), so a firing here
+    means the reference was the pre-stage rows."""
+    dumps, golds = _tiny_setup()
+    r = cc.class_report(dumps, golds, ["D"], ReviewCostWeights(), MatchParams(),
+                        rules=["tiny_text_055"])
+    e = r["rules"]["tiny_text_055"]
+    assert e["dropped"]["fired"] == 1
+    # The surface index is flagged (nondim_kind) and matches no gold row.
+    assert e["dropped"]["false_flagged"] == 1
+    c_counts, a_counts = r["control"]["counts"], e["after"]["counts"]
+    assert a_counts["false_detection"] == c_counts["false_detection"] - 1
+    assert e["passes"] is True
+
+
+def test_tiny_text_variants_are_not_priced_jointly():
+    """The three variants are one rule at three thresholds (a larger k fires on
+    a superset); a "joint" arm of them would only repeat the largest k."""
+    dumps, golds = _tiny_setup()
+    r = cc.class_report(dumps, golds, ["D"], ReviewCostWeights(), MatchParams(),
+                        rules=list(cc.TINY_TEXT_DROPS))
+    assert set(r["rules"]) == set(cc.TINY_TEXT_DROPS)
+    assert "joint" not in r
+
+
+def test_a_drawing_with_no_tiny_text_leaves_the_split_not_exercised():
+    dumps, golds = _tiny_setup()
+    dumps["D"].result.characteristics.pop()          # the tiny index
+    r = cc.class_report(dumps, golds, ["D"], ReviewCostWeights(), MatchParams(),
+                        rules=["tiny_text_065"])
+    assert r["rules"]["tiny_text_065"]["passes"] == "not_exercised"

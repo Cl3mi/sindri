@@ -26,7 +26,8 @@ from app.eval.policy_check import _score_all
 from app.eval.reapply import reapply_current_code
 from app.pipeline import policy_classes as cls
 from app.pipeline.policy_rules import (B3_DROPS, DROP_RULES, FLAG_RULES,
-                                       POLICY_CLASS_DROPS, apply_drop_rules)
+                                       POLICY_CLASS_DROPS, TINY_TEXT_DROPS,
+                                       apply_drop_rules)
 
 # Shipped when the candidates were registered (2026-11-28). Pinned, never read
 # from ACTIVE_*: see the module docstring.
@@ -40,6 +41,12 @@ CANDIDATE_FLAGS = ("material_core",)
 B3_BASE_FLAGS = BASE_FLAGS + ("material_core",)
 B3_BASE_STAGES = BASE_STAGES + (("count_multiplier", "theoretical_no_nominal",
                                  "note_number_list"),)
+# Candidates priced on the B3 base: B3a, and round 3's tiny_text variants
+# (docs/plans/2026-12-13-tiny-text-registration.md §2). The base stays pinned
+# as above, so it holds no table stage (B3b shipped after it was pinned).
+B3_FAMILY = (*B3_DROPS, *TINY_TEXT_DROPS)
+# Rules judged against the rows BEFORE any stage, not the stage's survivors.
+REFERENCE_DROPS = frozenset(TINY_TEXT_DROPS)
 # Gold's own label for a rule's class, canonicalised (normalize.canon_char_type).
 # The other classes have no gold label, so every matched drop is collateral.
 POLICY_CLASS_GOLD = {"reference_dim": frozenset({"Reference"})}
@@ -145,14 +152,32 @@ def _control(dumps, doc_ids, flags=BASE_FLAGS, renumber=False,
     return out
 
 
-def _drop_arm(control, rules):
+def _pre_stage_rows(dump):
+    """The rows reapply_current_code starts from, before any drop stage:
+    stored characteristics + suggestions. A dump predicted with stage 1 active
+    never stored that stage's duplicates, so they are absent here as they are
+    from every re-application."""
+    return [*dump.result.characteristics, *dump.result.suggestions]
+
+
+def _drop_arm(control, rules, reference=None):
     """(arm dumps, {doc: rows dropped}). Rows are identified by object, not
-    pos: tray rows all carry pos 0."""
+    pos: tray rows all carry pos 0.
+
+    `reference` ({doc: rows}) is passed to the REFERENCE_DROPS rules, which
+    the registration judges against the rows before any stage dropped them;
+    every other rule sees the stage's own rows, as it always has."""
     arm, dropped = {}, {}
     for i, d in control.items():
         a = d.model_copy(deep=True)
         rows = a.result.characteristics
-        kept = apply_drop_rules(rows, rules)
+        if reference is not None and any(r in REFERENCE_DROPS for r in rules):
+            ref = reference[i]
+            kept = [c for c in rows if not any(
+                DROP_RULES[r](c, rows, reference=ref) if r in REFERENCE_DROPS
+                else DROP_RULES[r](c, rows) for r in rules)]
+        else:
+            kept = apply_drop_rules(rows, rules)
         keep = {id(c) for c in kept}
         dropped[i] = [c for c in rows if id(c) not in keep]
         a.result.characteristics = kept
@@ -272,7 +297,7 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
                  params: MatchParams, rules: Optional[Sequence[str]] = None,
                  diagnostic_only: bool = False) -> Dict:
     b1 = (*POLICY_CLASS_DROPS, *CANDIDATE_FLAGS)
-    known = (*b1, *B3_DROPS)
+    known = (*b1, *B3_FAMILY)
     # The default prices B1's family, as it always has; B3 is asked for by name.
     names = list(rules) if rules is not None else list(b1)
     unknown = [n for n in names if n not in known]
@@ -280,8 +305,8 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
         raise ValueError(f"unknown class rule(s): {unknown}; known: {list(known)}")
     if not doc_ids:
         raise ValueError("class_report: doc_ids is empty -- nothing to price")
-    assert all(n in DROP_RULES for n in (*POLICY_CLASS_DROPS, *B3_DROPS))
-    b3 = [nm in B3_DROPS for nm in names]
+    assert all(n in DROP_RULES for n in (*POLICY_CLASS_DROPS, *B3_FAMILY))
+    b3 = [nm in B3_FAMILY for nm in names]
     if any(b3) and not all(b3):
         raise ValueError("B1 and B3 candidates are priced on different bases; "
                          "price them in separate runs")
@@ -304,8 +329,10 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
     if not diagnostic_only:
         out["control"] = c_stats
 
+    reference = {i: _pre_stage_rows(dumps[i]) for i in doc_ids}
+
     def drop_entry(rs):
-        arm, dropped = _drop_arm(control, rs)
+        arm, dropped = _drop_arm(control, rs, reference=reference)
         entry = {"dropped": _classify(rs, dropped, c_scores, golds, doc_ids)}
         if not diagnostic_only:
             a_stats = _stats(_score_all(arm, golds, doc_ids, weights, params), n)
@@ -320,6 +347,9 @@ def class_report(dumps: Dict[str, PredictionDump], golds: Dict[str, GoldDoc],
             _flag_entry(dumps, control, doc_ids, golds, weights, params,
                         c_stats, name, diagnostic_only)
             if name in CANDIDATE_FLAGS else drop_entry((name,)))
+    # tiny_text's variants are one rule at three thresholds (a larger k fires
+    # on a superset), so they never enter a joint arm: it would only repeat
+    # the largest k, or blur which k was selected.
     drops = tuple(nm for nm in names if nm in POLICY_CLASS_DROPS or nm in B3_DROPS)
     if not diagnostic_only and len(drops) > 1:
         out["joint"] = {"rules": list(drops), **drop_entry(drops)}

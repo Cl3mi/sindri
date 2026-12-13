@@ -29,6 +29,15 @@ on class_check's pinned B3 base, on train, dev and test, under B3's keep rule
 false detections down where it fires, `missed` ≤ +1 after re-scoring. A split with zero firings
 is "not exercised".
 
+*Clarification before pricing (2026-12-13, as built):* class_check's pinned B3 base holds
+stages 1-3 only (it was pinned before B3b shipped), so the candidate runs as the stage after
+stage 3 there; the table stage is not in the priced base. The median's "before any stage"
+reference is the dump's stored characteristics + suggestions, which is what
+`reapply_current_code` starts from; a dump predicted with stage 1 active never stored that
+stage's duplicates, so they are absent from the reference as from every re-application. A plain
+stage application (`apply_drop_stages`) passes no reference and takes the median over the rows
+the stage is given; shipping (§4) must pass the pre-stage rows explicitly.
+
 **Selection on train:** the largest `k` that passes on train. Dev and test are then priced at
 that `k` only; dev and test results at other `k` are not eligible.
 
