@@ -17,6 +17,11 @@ from app.pipeline.ring import RING_GAP_PT
 # different line. Not imported, so placement stays free of PyMuPDF.
 _LEADER_MARGIN_PT = 2.5
 
+# The modes whose spots pass a leaders.LeaderGuard: ring-v2 (F3.1) and ring-v3
+# (F3.2, docs/plans/2026-12-13-f3.2-off-ink-design.md), whose guard treats
+# overlapping callouts as one cluster for their own leader.
+_GUARDED = ("ring-v2", "ring-v3")
+
 # Where to try putting a marker, in units of `gap`, best first. Up-and-left is
 # the historical position and stays first, so an uncrowded drawing is placed
 # exactly as before; the rest walk the other three diagonals and then further
@@ -246,12 +251,12 @@ def place_balloons(chars, dpi: int = 300, gap_pt: float = 14.0,
     every row is placed again from scratch by ring-v1, and `stats["v2_failed"]`
     is 1 (0 otherwise)."""
     mode = "ring-v2" if placement == "ring" else placement
-    if mode not in ("nearest", "ring-v1", "ring-v2"):
+    if mode not in ("nearest", "ring-v1", "ring-v2", "ring-v3"):
         raise ValueError(f"unknown placement {placement!r}")
     kw = dict(dpi=dpi, gap_pt=gap_pt, margin=margin, offset=offset, ink=ink,
               reach_pt=reach_pt, clearance_pt=clearance_pt, short_side_pt=short_side_pt,
               views=views, title_box=title_box, outlines=outlines, stats=stats)
-    if mode != "ring-v2":
+    if mode not in _GUARDED:
         return _place(chars, mode, prior=None, **kw)
     try:
         return _place(chars, mode, prior=prior, **kw)
@@ -278,7 +283,7 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
     pad = r + clearance_pt * dpi / 72.0
     ring_spots = {}
     guard = None
-    if mode == "ring-v2" and ink is not None:
+    if mode in _GUARDED and ink is not None:
         # Every spot from here on must pass the guard (F3.1 §2.2). Earlier
         # rows (the confirmed ones, for the tray pass) seed it, so tray
         # leaders never cross or cover a delivered one. Without an ink map
@@ -290,14 +295,15 @@ def _place(chars, mode, dpi, gap_pt, margin, offset, ink, reach_pt, clearance_pt
         # prior box is never mistaken for the row's own).
         prior = [p for p in (prior or []) if p.balloon_xy is not None and p.target_region]
         boxes = boxes + [p.target_region for p in prior]
-        guard = LeaderGuard(boxes, r, _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0)
+        guard = LeaderGuard(boxes, r, _LEADER_MARGIN_PT * dpi / 72.0, reach_pt * dpi / 72.0,
+                            cluster=(mode == "ring-v3"))
         for p in prior:
             guard.add(p.balloon_xy, p.target_region)
             placed.append(tuple(p.balloon_xy))
     if stats is not None:
         stats.update(ring_bubbles=0, ring_fallback=0, radius_px=r, forced=0, forced_ids=[],
                      v2_failed=0)
-    if mode in ("ring-v1", "ring-v2") and ink is not None and views and outlines:
+    if mode in ("ring-v1",) + _GUARDED and ink is not None and views and outlines:
         try:
             ring_spots, ring_guard = _ring_pass(
                 chars, views, title_box, outlines, ink, pad,

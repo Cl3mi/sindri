@@ -288,6 +288,24 @@ def test_ring_v2_reproduces_f31_exactly():
                                        ["r2", "r3", "r4", "r5", "r6", "r7"])
 
 
+# --- F3.2: ring-v3, bubbles never on lines ----------------------------------
+
+
+def test_ring_v3_cluster_rule_places_most_overlapped_callouts():
+    """design §2.1: _crowded()'s callouts overlap, so ring-v2 forces every
+    middle one (no leader avoids a neighbour's grown box). Under ring-v3 the
+    neighbours are the callout's cluster, and those leaders become legal."""
+    blank = np.zeros((2000, 2000), dtype=bool)
+    counts = {}
+    for mode in ("ring-v2", "ring-v3"):
+        rows, stats = _crowded(), {}
+        place_balloons(rows, dpi=DPI, ink=InkMap(blank), views=VIEWS, outlines=[SQ],
+                       placement=mode, stats=stats)
+        counts[mode] = stats["forced"]
+    assert counts["ring-v2"] == 6
+    assert counts["ring-v3"] == 0, counts           # 6 -> 0 when this was written
+
+
 def test_ring_v2_last_resort_hugs_the_callout_and_is_counted():
     """Ink everywhere but the callouts' own neighbourhood: nothing passes, so
     every balloon hugs its callout (operator: line work allowed) and counts."""
