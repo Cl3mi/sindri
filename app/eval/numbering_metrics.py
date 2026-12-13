@@ -210,11 +210,12 @@ def _over(rows, r, margin, skip_ids, bubbles, cluster=False) -> int:
         if cluster:
             # The guard's own check, so measurement and placement cannot drift.
             others = [o for o in rows if o is not row]
-            if leader_meets_obstacle(p, q, own, [o.target_region for o in others
-                                                 if o.target_region], margin, cluster=True)                     or (bubbles and any(
+            boxes = [o.target_region for o in others if o.target_region]
+            if (leader_meets_obstacle(p, q, own, boxes, margin, cluster=True)
+                    or (bubbles and any(
                         segment_hits_circle(p, q, (float(o.balloon_xy[0]),
                                                    float(o.balloon_xy[1])), r)
-                        for o in others if o.balloon_xy is not None)):
+                        for o in others if o.balloon_xy is not None))):
                 n += 1
             continue
         for other in rows:

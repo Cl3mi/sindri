@@ -148,8 +148,8 @@ def segment_hits_circle(p, q, c, r) -> bool:
 
 
 class LeaderGuard:
-    """The leaders and bubbles accepted so far, and the check every ring-v2
-    spot must pass (design §2.2). A new bubble at `b` for callout `own_box` is
+    """The leaders and bubbles accepted so far, and the check every ring-v2 or
+    ring-v3 spot must pass (F3.1 design §2.2). A new bubble at `b` for callout `own_box` is
     acceptable only if its leader:
       * passes over no OTHER callout (grown by `margin`) and no placed bubble;
       * properly crosses no placed leader;

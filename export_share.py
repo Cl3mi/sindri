@@ -238,7 +238,7 @@ def refresh_result(rows, pdf_path, scale: float, drop_boxed: bool = None,
     kept = number_characteristics(kept, views=views, title_box=title_box,
                                   outlines=outlines)
     # Outlines only exist under v4, so v2/v3/banded get no ring whatever
-    # `placement` says (ring-v2 still guards the nearest search for them).
+    # `placement` says (ring-v2/ring-v3 still guard the nearest search for them).
     # Suggestions never take the ring (tray rows).
     place_balloons(kept, dpi=scale * 72.0, ink=ink, short_side_pt=short_side,
                    views=views, title_box=title_box, outlines=outlines,
