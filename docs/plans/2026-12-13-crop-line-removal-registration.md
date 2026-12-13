@@ -40,3 +40,29 @@ Keep iff, on dev, then confirmed on test by a second run against `r6-controltest
 crossed by extension lines) and `wrong:nominal`; GD&T frames lose cell borders, so their
 `char_type` could get worse (watch `read_accuracy_by_kind.gdt`). Coloured pixels appear in
 < 5% of crops.
+
+## 4. As built (2026-12-13, branch `feature/crop-clean-lines`; no GPU run yet)
+
+Knob `SINDRI_CROP_CLEAN`: absent or empty = off, `lines` = on, anything else is refused with a
+ValueError (`extract.resolve_crop_clean`). `app/pipeline/crop_clean.remove_lines` paints white
+every pixel on a horizontal or vertical Otsu-dark run of at least `L = max(ceil(2.5 × box h),
+60)` px (erode/dilate with explicit anchors, border counted as empty) and every pixel with
+chroma > 40; a crop with nothing to remove comes back byte-identical. It is applied in
+`extract._prep_crop` after the pad and before the upscale, so `L` is in render px of the read
+box. Every `_prep_crop` caller cuts a read crop (the read loop, `app/train/dataset.py`,
+`second_read`); detection never calls it, and a test pins that the detector's images are
+byte-identical with the knob on. Training crops follow the knob (resolved at call time);
+`second_read` uses the stored dump's setting. Recorded in `active_crop_knobs`, hence
+`RunConfig.extra` and the review header, as `crop_clean: "lines"` only when on (off is the
+frozen baseline). **Not built:** the digest count of crops with coloured pixels removed: the
+read loop has no per-row stats hook, so §3's "< 5% of crops" stays unmeasured by this run.
+
+GPU stage (operator, on the GPU host; not run): `cropclean` → run `r7-cropclean`, dev, r6d1's env
+plus `SINDRI_CROP_CLEAN=lines`:
+
+    tmux new -d -s cropclean '~/sindri/run_gpu_queue.sh <free gpu index> cropclean'
+
+Score it against `r6-d1` under the scope policy. Caveat: post-read code (numbering v4, ring
+placement) has changed since r6-d1 was predicted, so `RunConfig.extra` differs in more than
+`crop_clean`; those keys do not reach matching or review cost, but if `compare_runs` warns on
+them, re-score `r6-d1` with `--reapply-policy` and compare like for like.

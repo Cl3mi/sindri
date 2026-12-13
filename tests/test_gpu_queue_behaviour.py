@@ -692,6 +692,30 @@ def test_the_r6_control_stages_switch_the_plain_rect_filter_on_explicitly(tmp_pa
         assert "SINDRI_DROP_PLAIN_RECTS=1" in _podman_line(calls, run)
 
 
+def test_cropclean_is_r6d1_plus_the_line_removal_knob_on_dev(tmp_path):
+    """The crop-line-removal arm (docs/plans/2026-12-13-crop-line-removal-
+    registration.md) is judged against r6-d1, so it must be r6d1's stage with
+    ONE added variable: same model, same split, the plain-rect filter
+    explicitly off, and SINDRI_CROP_CLEAN=lines under a fresh run name, so a
+    resume can never reuse r6-d1's dumps."""
+    env, calls = _stub_env(tmp_path)
+    assert _run(tmp_path, env, "r6d1", "cropclean").returncode == 0
+    arm = _podman_line(calls, "r7-cropclean")
+    ctl = _podman_line(calls, "r6-d1")
+    assert "SINDRI_CROP_CLEAN=lines" in arm, arm
+    assert arm.replace(" -e SINDRI_CROP_CLEAN=lines", "").replace(
+        "r7-cropclean", "r6-d1") == ctl, (arm, ctl)
+    assert "--split dev" in arm and "--split test" not in arm, arm
+    assert arm.count("--device") == 1, arm
+
+
+def test_no_other_stage_cleans_the_crop(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    _run(tmp_path, env, "r6control", "r6controltest", "r6d1", "cropctx")
+    for line in calls.read_text().splitlines():
+        assert "SINDRI_CROP_CLEAN" not in line, line
+
+
 def _with_podman_gpu(tmp_path, env):
     """Install a stub ~/bin/podman-gpu that records its argv.
 
