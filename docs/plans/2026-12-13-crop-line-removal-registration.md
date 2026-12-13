@@ -57,12 +57,18 @@ byte-identical with the knob on. Training crops follow the knob (resolved at cal
 frozen baseline). **Not built:** the digest count of crops with coloured pixels removed: the
 read loop has no per-row stats hook, so §3's "< 5% of crops" stays unmeasured by this run.
 
-GPU stage (operator, on the GPU host; not run): `cropclean` → run `r7-cropclean`, dev, r6d1's env
-plus `SINDRI_CROP_CLEAN=lines`:
+**The control is `r7-control`, not `r6-d1`** (amends §2). Since r6-d1 was predicted the code
+gained B3b's table stage (drop stage 4, which needs stored table regions r6-d1's dumps lack, so
+`--reapply-policy` cannot reproduce it), ring-v3 placement and more, so r7-cropclean vs r6-d1
+would not be a single-variable comparison. The §2 gate and keep rule therefore compare
+`r7-cropclean` against `r7-control`, a matched control predicted on the same code with exactly
+the arm's env minus `SINDRI_CROP_CLEAN` (= r6d1's env); a test pins that the two podman command
+lines differ only in that knob and the run name. r7-control also measures B3b's table stage
+natively.
 
-    tmux new -d -s cropclean '~/sindri/run_gpu_queue.sh <free gpu index> cropclean'
+GPU stages (operator, on the GPU host; not run): `r7control` → `r7-control` and `cropclean` →
+`r7-cropclean`, both dev, on the SAME GPU index, one after the other in one queue:
 
-Score it against `r6-d1` under the scope policy. Caveat: post-read code (numbering v4, ring
-placement) has changed since r6-d1 was predicted, so `RunConfig.extra` differs in more than
-`crop_clean`; those keys do not reach matching or review cost, but if `compare_runs` warns on
-them, re-score `r6-d1` with `--reapply-policy` and compare like for like.
+    tmux new -d -s cropclean '~/sindri/run_gpu_queue.sh <free gpu index> r7control cropclean'
+
+Score both under the scope policy and compare `r7-cropclean` against `r7-control`.
