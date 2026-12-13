@@ -70,7 +70,7 @@ IMAGE_VLLM="${IMAGE_VLLM:-sindri-vllm}"
 
 if [ -z "$GPU_INDEX" ] || [ ${#STAGES[@]} -eq 0 ]; then
     echo "usage: run_gpu_queue.sh <gpu-index>[,<gpu-index>] <stage> [<stage>...]" >&2
-    echo "stages: trainpredict awqgate base72bnf4 awqcontrol nf4control lora72bnf4 lora72bawq loraread loramerged mergedcontrol vllmcontrol vllmlora hybrid hybridgate awqtest cropctx cropctx48 tallpad r4control r4controltest r5control r5controltest r6control r6controltest r6d1 r7control cropclean verifytrain verifydev verifytest" >&2
+    echo "stages: trainpredict awqgate base72bnf4 awqcontrol nf4control lora72bnf4 lora72bawq loraread loramerged mergedcontrol vllmcontrol vllmlora hybrid hybridgate awqtest cropctx cropctx48 tallpad r4control r4controltest r5control r5controltest r6control r6controltest r6d1 r7control cropclean fb4control fb4cropclean verifytrain verifydev verifytest" >&2
     echo "  the hybrid stages serve two checkpoints and need two cards: 0,1" >&2
     exit 2
 fi
@@ -123,6 +123,8 @@ stage_run()    { case "$1" in trainpredict) echo "r3-trainpredict" ;;
                               r6d1)         echo "r6-d1" ;;
                               cropclean)    echo "r7-cropclean" ;;
                               r7control)    echo "r7-control" ;;
+                              fb4control)   echo "fb4-control" ;;
+                              fb4cropclean) echo "fb4-cropclean" ;;
                               verifytrain)  echo "v1-train" ;;
                               verifydev)    echo "v1-dev" ;;
                               verifytest)   echo "v1-test" ;; esac; }
@@ -133,6 +135,12 @@ stage_source() { case "$1" in verifytrain) echo "r3-trainpredict" ;;
                               verifydev)    echo "r5-control" ;;
                               verifytest)   echo "r5-controltest" ;;
                               *)            echo "" ;; esac; }
+# A preview stage predicts the drawings listed in a hand-made ids file on the
+# host (one id per line), never a split, so it can never be scored as one.
+# The file is the operator's: it names client part numbers, so it lives only
+# under the data root, never in the repo. Empty = select by split.
+stage_docs_file() { case "$1" in fb4control|fb4cropclean) echo "meta/feedback4.txt" ;;
+                                 *)            echo "" ;; esac; }
 # The ONLY stages that touch the frozen test split, and deliberately so: it is
 # spendable once per question, and a stage that wandered onto it by accident
 # would burn it while producing a report that merely looks incomparable.
@@ -203,11 +211,11 @@ stage_env()    { case "$1" in
                    # the knob, predicted on the same code. r6-d1 predates B3b's
                    # table stage (whose regions its dumps lack) and ring
                    # placement, so it cannot be the control any more.
-                   r6d1|r7control)
+                   r6d1|r7control|fb4control)
                      echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=0" ;;
                    # Line removal in the READ crop: r7control's env (filter off
                    # spelled out, as r6-d1 ran) plus the one knob.
-                   cropclean)
+                   cropclean|fb4cropclean)
                      echo "-e VLM_MODEL_ID=$MODEL -e SINDRI_DROP_PLAIN_RECTS=0 -e SINDRI_CROP_CLEAN=lines" ;;
                    # The filter is OFF by default since r6's result; these two
                    # were predicted with it ON, so a resume must say so or its
@@ -242,6 +250,7 @@ stage_why()    { case "$1" in
     r6controltest) echo "D1 + PLAIN-RECT FILTER on the frozen test split -- the shipping configuration, same code as r6control. The shipping gate is r6-controltest vs r5-controltest reapplied. No attribution arm exists on test by design (the split is spendable once per question). See docs/plans/2026-12-01-d1-registration.md." ;;
     r6d1)         echo "D1 ALONE on dev: r6control's code with SINDRI_DROP_PLAIN_RECTS=0, so the only detection-side differences from r5 are the salvage and the 2048 cap. r6d1 vs r5-control reapplied = D1's own effect; r6control vs r6d1 = the plain-rectangle filter's effect. Dev only. See docs/plans/2026-12-01-d1-registration.md." ;;
     r7control)    echo "Matched control for r7-cropclean; also measures B3b's table stage natively. Same env as cropclean minus SINDRI_CROP_CLEAN (= r6d1's env) on current code: since r6-d1 the code gained table_drop (B3b stage 4, which needs stored table regions r6-d1's dumps lack, so --reapply-policy cannot reproduce it), ring-v3 placement and more, so r7-cropclean vs r6-d1 is not a single-variable comparison. Dev only. Registration: docs/plans/2026-12-13-crop-line-removal-registration.md." ;;
+    fb4control|fb4cropclean) echo "Preview on the 4 client feedback drawings only (operator, 2026-12-13): today's code without / with SINDRI_CROP_CLEAN=lines, for renders. NOT the registered measurement (that is r7control + cropclean on dev); never scored as a split." ;;
     cropclean)    echo "LINE REMOVAL IN THE READ CROP on dev: r6d1's config plus SINDRI_CROP_CLEAN=lines -- horizontal/vertical dark runs >= max(2.5 x box height, 60) px and pixels with chroma > 40 are painted white after the pad, before the upscale; detection untouched. Judge vs r7-control (its matched control; run both on the same card, one after the other), not r6-d1. VOID GATE, registered: n_pred identical and per-kind matched/false identical on kinds not relabelled by the read. Keep iff escaped_error not up, delivered and matched precision not down, field_acc up, review cost better under >= 5 of 6 weightings; then confirm on test. Registration: docs/plans/2026-12-13-crop-line-removal-registration.md." ;;
     r5controltest) echo "NATIVE CONFIRMATION OF THE PHANTOM DROPS on the frozen test split -- current code, no knob. Derived exactly from r4-controltest's dumps. PREDICTION, registered: mean_review_cost 148.82, n_pred 281, delivered 24 = correct 23 / escaped 1 / phantom 0, delivered_precision 0.9583, missed 126. Same reading of any difference as r5control." ;;
     r4controltest) echo "THE SHIPPED CONFIGURATION ON THE FROZEN TEST SPLIT -- current code, shipped pad 24, active flag/drop rules, no knob. The policy's test number 149.73 is DERIVED from r3-awqtest, which was predicted at pad 6, so this run measures pad and policy together and CANNOT reproduce 149.73 to the decimal the way r4-control did on dev. PREDICTION, registered 2026-10-05: detection is upstream of the crop, so missed is EXACTLY 108 (contended 39 / isolated 38 / unlocated 31) and n_pred 357 +-5; cost ~147.5 in [144.0, 150.5] (dev's pad move under this policy was 120.93 -> 118.73); auto-accept precision > 0.6986 and rate >= 0.1747. If missed is not 108 the serving changed, not the crop, and nothing is quotable until that is explained. Score: SPLIT=test, scoped, against reapply-test." ;;
@@ -290,6 +299,8 @@ FAILED=()
 for stage in "${STAGES[@]}"; do
     run="$(stage_run "$stage")"
     split="$(stage_split "$stage")"
+    docs_file="$(stage_docs_file "$stage")"
+    [ -n "$docs_file" ] && split="docs-file"
     image="$(stage_image "$stage")"
     outdir="$RROOT/runs/$run"
     marker="$outdir/.complete"
@@ -302,6 +313,14 @@ for stage in "${STAGES[@]}"; do
     if [ -f "$marker" ]; then
         log "SKIPPED: $marker exists — this stage already finished"
         continue
+    fi
+
+    # The ids file is made by hand on the host. Without it the container would
+    # pay a ~10 minute model load and then fail on the read, so stop here.
+    if [ -n "$docs_file" ] && [ ! -f "$RROOT/$docs_file" ]; then
+        log "STAGE FAILED ($stage): $RROOT/$docs_file is missing."
+        log "  Create it on the host (one doc id per line) and re-launch."
+        FAILED+=("$stage"); break
     fi
 
     # A 72B load into an occupied card falls back to Tesseract and silently
@@ -331,6 +350,10 @@ for stage in "${STAGES[@]}"; do
       RUNNER=(python -m app.eval.runner verify --run "/data/runs/$src"
         --pdfs /data/corpus/originals --out "/data/runs/$run"
         --splits /data/meta/splits.json --split "$split")
+    elif [ -n "$docs_file" ]; then
+      RUNNER=(python -m app.eval.runner predict
+        --pdfs /data/corpus/originals --out "/data/runs/$run"
+        --docs-file "/data/$docs_file")
     else
       RUNNER=(python -m app.eval.runner predict
         --pdfs /data/corpus/originals --out "/data/runs/$run"

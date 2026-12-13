@@ -722,6 +722,77 @@ def test_no_other_stage_cleans_the_crop(tmp_path):
         assert "SINDRI_CROP_CLEAN" not in line, line
 
 
+# --- the feedback-drawing preview (2026-12-13) --------------------------------
+#
+# The operator wants renders of the 4 client feedback drawings under today's
+# code, without and with SINDRI_CROP_CLEAN=lines, before paying for the full
+# dev runs. These stages select by a hand-made ids file, never by a split, and
+# are never scored.
+
+def _with_docs_file(tmp_path):
+    meta = tmp_path / "data" / "meta"
+    meta.mkdir(parents=True, exist_ok=True)
+    (meta / "feedback4.txt").write_text("DOC-A\nDOC-B\n")
+
+
+def test_the_feedback_preview_stages_differ_only_in_the_knob_and_run_name(tmp_path):
+    """The preview pair must be cropclean / r7control in miniature: the same env
+    as those two, so the renders show the knob and nothing else."""
+    env, calls = _stub_env(tmp_path)
+    _with_docs_file(tmp_path)
+    r = _run(tmp_path, env, "fb4control", "fb4cropclean", "r7control", "cropclean")
+    assert r.returncode == 0, r.stdout + r.stderr
+    ctl = _podman_line(calls, "fb4-control")
+    arm = _podman_line(calls, "fb4-cropclean")
+    assert "SINDRI_CROP_CLEAN=lines" in arm, arm
+    assert "SINDRI_CROP_CLEAN" not in ctl, ctl
+    assert arm.replace(" -e SINDRI_CROP_CLEAN=lines", "").replace(
+        "fb4-cropclean", "fb4-control") == ctl, (arm, ctl)
+    # Env exactly r7control's / cropclean's: only the selection and run differ.
+    for line, ref_run, run in ((ctl, "r7-control", "fb4-control"),
+                               (arm, "r7-cropclean", "fb4-cropclean")):
+        ref = _podman_line(calls, ref_run)
+        assert ref.replace(
+            "--splits /data/meta/splits.json --split dev",
+            "--docs-file /data/meta/feedback4.txt").replace(
+            ref_run, run) == line, (ref, line)
+
+
+def test_the_feedback_preview_stages_select_by_docs_file_not_split(tmp_path):
+    env, calls = _stub_env(tmp_path)
+    _with_docs_file(tmp_path)
+    assert _run(tmp_path, env, "fb4control", "fb4cropclean").returncode == 0
+    for run in ("fb4-control", "fb4-cropclean"):
+        line = _podman_line(calls, run)
+        assert "--docs-file /data/meta/feedback4.txt" in line, line
+        assert "--splits" not in line and "--split " not in line, line
+        assert "app.eval.runner predict" in line, line
+        assert line.count("--device") == 1, line
+
+
+def test_a_missing_docs_file_stops_the_preview_before_podman_runs(tmp_path):
+    """The operator creates the ids file on the host by hand. Without it the
+    container would load a 72B for ~10 minutes and then fail on the read;
+    the queue must say so before launching anything."""
+    env, calls = _stub_env(tmp_path)
+    r = _run(tmp_path, env, "fb4control", "fb4cropclean")
+    assert r.returncode == 1
+    assert "STAGE FAILED" in r.stdout and "feedback4.txt" in r.stdout, r.stdout
+    assert not calls.exists(), "nothing may launch without the ids file"
+    assert not (tmp_path / "data" / "runs" / "fb4-control" / ".complete").exists()
+
+
+def test_the_feedback_preview_log_does_not_claim_a_split(tmp_path):
+    """The stage log's `split=` would otherwise read `dev` (stage_split's
+    fallback) for a run that never touched the dev split."""
+    env, calls = _stub_env(tmp_path)
+    _with_docs_file(tmp_path)
+    r = _run(tmp_path, env, "fb4control")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "split=docs-file" in r.stdout, r.stdout
+    assert "split=dev" not in r.stdout, r.stdout
+
+
 def _with_podman_gpu(tmp_path, env):
     """Install a stub ~/bin/podman-gpu that records its argv.
 
