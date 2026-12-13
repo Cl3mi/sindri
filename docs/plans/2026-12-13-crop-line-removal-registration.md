@@ -72,3 +72,12 @@ GPU stages (operator, on the GPU host; not run): `r7control` → `r7-control` an
     tmux new -d -s cropclean '~/sindri/run_gpu_queue.sh <free gpu index> r7control cropclean'
 
 Score both under the scope policy and compare `r7-cropclean` against `r7-control`.
+
+**Preview stages, NOT the measurement** (operator, 2026-12-13; branch
+`feature/predict-docs-file`). `fb4control` → `fb4-control` and `fb4cropclean` → `fb4-cropclean`
+carry exactly r7control's and cropclean's env but predict only the 4 client feedback drawings,
+listed by hand on the host in `<data root>/meta/feedback4.txt` (one id per line; never in the
+repo) and passed as `runner predict --docs-file`; a stage stops before podman if that file is
+missing. They exist so the operator can look at renders before paying for the dev runs. They
+select no split, are never scored as one, and decide nothing in §2: the gate and keep rule stay
+`r7-cropclean` vs `r7-control` on dev.
