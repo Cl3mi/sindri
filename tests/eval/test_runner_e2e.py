@@ -579,3 +579,127 @@ def test_predict_with_a_throwaway_salt_leaves_no_file(tmp_path, capsys, monkeypa
                  "--out", str(tmp_path / "runs" / "base")]) == 0
 
     assert not absent.exists()
+
+
+# --- predict --docs-file: a hand-picked preview set, never a split -----------
+
+def _recording_predict(monkeypatch, calls):
+    def fake(pdf_path, doc_id, dpi, backend, config, work_dir,
+             detect_only=False):
+        calls.append(doc_id)
+        return _stub_dump(doc_id, config)
+    _fake_predict(monkeypatch, fake)
+
+
+def test_predict_docs_file_selects_exactly_the_listed_drawings(tmp_path, capsys,
+                                                               monkeypatch):
+    """The operator previews a handful of drawings (the client's feedback ones)
+    before paying for a full split run. Comments and blank lines are the
+    operator's own notes and select nothing."""
+    monkeypatch.setenv("SINDRI_DOC_SALT", "test-salt")
+    pdfs, _ = _setup_corpus(tmp_path)
+    _no_model(monkeypatch)
+    calls = []
+    _recording_predict(monkeypatch, calls)
+    ids = tmp_path / "ids.txt"
+    ids.write_text("# preview set\n\nSYNB\n   \n")
+
+    assert main(["predict", "--pdfs", str(pdfs), "--docs-file", str(ids),
+                 "--out", str(tmp_path / "runs" / "fb")]) == 0
+
+    assert calls == ["SYNB"]
+    digest = json.loads(capsys.readouterr().out)
+    assert digest["selection"] == "docs-file"
+    assert digest["docs_file_ids"] == 1
+    assert digest["docs_file_missing"] == 0
+    assert digest["n_selected"] == 1
+
+
+def test_predict_docs_file_reports_a_missing_id_by_count_and_hash_only(
+        tmp_path, capsys, monkeypatch):
+    """An id with no drawing must not stop the other previews, and its raw
+    text never reaches the log: a docs file holds client part numbers."""
+    monkeypatch.setenv("SINDRI_DOC_SALT", "test-salt")
+    pdfs, _ = _setup_corpus(tmp_path)
+    _no_model(monkeypatch)
+    calls = []
+    _recording_predict(monkeypatch, calls)
+    ids = tmp_path / "ids.txt"
+    ids.write_text("SYNA\nDOC-A\n")
+
+    assert main(["predict", "--pdfs", str(pdfs), "--docs-file", str(ids),
+                 "--out", str(tmp_path / "runs" / "fb")]) == 0
+
+    assert calls == ["SYNA"]
+    out = capsys.readouterr()
+    digest = json.loads(out.out)
+    assert digest["docs_file_ids"] == 2
+    assert digest["docs_file_missing"] == 1
+    assert "DOC-A" not in out.out and "DOC-A" not in out.err
+    from app.eval.anon import Anonymizer
+    assert Anonymizer()("DOC-A") in out.err
+
+
+def test_predict_docs_file_and_splits_are_mutually_exclusive(tmp_path, capsys,
+                                                             monkeypatch):
+    """Two selections at once would leave one silently ignored; the preview
+    must never be mistaken for (or quietly narrowed into) a split run."""
+    monkeypatch.setenv("SINDRI_DOC_SALT", "test-salt")
+    pdfs, _ = _setup_corpus(tmp_path)
+    _no_model(monkeypatch)
+    calls = []
+    _recording_predict(monkeypatch, calls)
+    ids = tmp_path / "ids.txt"
+    ids.write_text("SYNA\n")
+    splits = tmp_path / "splits.json"
+    splits.write_text("{}")
+    run = tmp_path / "runs" / "fb"
+
+    for extra in (["--splits", str(splits)], ["--split", "dev"]):
+        rc = main(["predict", "--pdfs", str(pdfs), "--docs-file", str(ids),
+                   "--out", str(run), *extra])
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert err == ("ERROR: --docs-file cannot be combined with "
+                       "--splits/--split\n")
+    assert calls == [] and not run.exists()
+
+
+def test_predict_docs_file_read_failure_prints_the_type_only(tmp_path, capsys,
+                                                             monkeypatch):
+    monkeypatch.setenv("SINDRI_DOC_SALT", "test-salt")
+    pdfs, _ = _setup_corpus(tmp_path)
+    _no_model(monkeypatch)
+    calls = []
+    _recording_predict(monkeypatch, calls)
+    absent = tmp_path / "SECRET-PART-ids.txt"
+
+    rc = main(["predict", "--pdfs", str(pdfs), "--docs-file", str(absent),
+               "--out", str(tmp_path / "runs" / "fb")])
+
+    assert rc == 1 and calls == []
+    err = capsys.readouterr().err
+    assert err == ("ERROR: could not read or parse an input file "
+                   "(FileNotFoundError)\n")
+
+
+def test_predict_without_docs_file_still_selects_by_split(tmp_path, capsys,
+                                                          monkeypatch):
+    """--split's parser default moved to None so an explicit one can be told
+    apart; the old reading (dev when --splits is given) must not change."""
+    monkeypatch.setenv("SINDRI_DOC_SALT", "test-salt")
+    pdfs, _ = _setup_corpus(tmp_path)
+    _no_model(monkeypatch)
+    calls = []
+    _recording_predict(monkeypatch, calls)
+    from app.eval.splits import SCHEMA_VERSION
+    splits = tmp_path / "splits.json"
+    splits.write_text(json.dumps({"schema_version": SCHEMA_VERSION,
+                                  "train": ["SYNA"], "dev": ["SYNB"],
+                                  "test": []}))
+
+    assert main(["predict", "--pdfs", str(pdfs), "--splits", str(splits),
+                 "--out", str(tmp_path / "runs" / "dev")]) == 0
+    assert calls == ["SYNB"]
+    digest = json.loads(capsys.readouterr().out)
+    assert digest["selection"] == "split"

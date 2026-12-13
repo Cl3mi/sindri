@@ -78,6 +78,20 @@ def _select_docs(doc_ids, splits_path, split_name):
             splits_hash(splits), split_name)
 
 
+def _read_docs_file(path) -> list:
+    """The ids a `predict --docs-file` lists, in file order, de-duplicated.
+
+    One id per line; blank lines and `#` comments are the operator's notes.
+    A read failure propagates as OSError/UnicodeDecodeError, which `main`
+    reports by TYPE only: the file and its path name client part numbers."""
+    ids = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and line not in ids:
+            ids.append(line)
+    return ids
+
+
 def predict_one(pdf_path, doc_id: str, dpi: int, backend,
                 config: RunConfig, work_dir,
                 detect_only: bool = False) -> PredictionDump:
@@ -599,12 +613,22 @@ def _cmd_verify(args):
 
 def _cmd_predict(args):
     import os
+    docs_file = getattr(args, "docs_file", None)
+    # A hand-picked preview set (--docs-file) and a split are two different
+    # contracts for "which documents this run covers". Given together, one
+    # would be silently ignored, so both refuse before anything is claimed.
+    if docs_file and (args.splits or args.split is not None):
+        raise RunnerError("--docs-file cannot be combined with --splits/--split")
+    # Read before the dir is claimed or the backend loads: a missing file on
+    # the GPU host must fail in seconds, not after a model load.
+    listed = _read_docs_file(docs_file) if docs_file else None
     # Before the backend loads (minutes, on the GPU host): the run dir holds
     # client values, so it is a direct child of <root>/runs/ and absent,
     # empty, ours, or a pre-H1 run -- and claimed before the first dump.
     out = check_client_dir_out(args.out, subdir="runs", legacy=_RUN_DIR_SHAPES,
                                work_dir=_WORK_DIR,
-                               avoid=_inputs(args, "pdfs", "splits"))
+                               avoid=_inputs(args, "pdfs", "splits",
+                                             "docs_file"))
     claim_dir(out)
     from app.pipeline.ocr import get_backend
     backend = get_backend()
@@ -613,9 +637,22 @@ def _cmd_predict(args):
         git_sha=_git_sha(), prompt_sha256=_prompt_sha256(),
         extra=_predict_extra(getattr(args, "detect_only", False)))
     pdfs = {p.stem: p for p in Path(args.pdfs).glob(_PDF_GLOB)}
-    doc_ids, _, _ = _select_docs(pdfs, args.splits, args.split)
     warn_if_throwaway_ids(args)
     anon = _anon(args, throwaway_ok=True)
+    selection = {}
+    if listed is not None:
+        doc_ids = [d for d in listed if d in pdfs]
+        absent = [d for d in listed if d not in pdfs]
+        if absent:
+            # Count and salted hash only: the file lists client part numbers.
+            print(f"WARNING: {len(absent)} id(s) in --docs-file have no "
+                  f"drawing in --pdfs (skipped): "
+                  f"{sorted(anon(d) for d in absent)}", file=sys.stderr)
+        selection = {"selection": "docs-file", "docs_file_ids": len(listed),
+                     "docs_file_missing": len(absent)}
+    else:
+        doc_ids, _, _ = _select_docs(pdfs, args.splits, args.split or "dev")
+        selection = {"selection": "split" if args.splits else "all"}
     predicted = skipped = 0
     failures, effective_dpi = [], {}
     for i, doc_id in enumerate(doc_ids, 1):
@@ -647,7 +684,8 @@ def _cmd_predict(args):
     # answerable question rather than a guess.
     clamped = sorted(anon(d) for d, eff in effective_dpi.items()
                      if eff < args.dpi - 0.5)
-    print(json.dumps({"n_selected": len(doc_ids), "predicted": predicted,
+    print(json.dumps({**selection,
+                      "n_selected": len(doc_ids), "predicted": predicted,
                       "skipped": skipped, "failed": len(failures),
                       "clamped_dpi_docs": clamped, "failures": failures},
                      indent=1, ensure_ascii=False))
@@ -1720,7 +1758,14 @@ def main(argv=None) -> int:
     p = sub.add_parser("predict", parents=[common])
     p.add_argument("--pdfs", required=True); p.add_argument("--out", required=True)
     p.add_argument("--dpi", type=int, default=300)
-    p.add_argument("--splits", default=None); p.add_argument("--split", default="dev")
+    # --split defaults to None (read as dev) so an explicit one next to
+    # --docs-file can be refused rather than silently ignored.
+    p.add_argument("--splits", default=None); p.add_argument("--split", default=None)
+    p.add_argument("--docs-file", default=None,
+                   help="predict only the ids listed in this file (one per "
+                        "line; blank lines and # comments ignored). For a "
+                        "preview on a few hand-picked drawings; never a split, "
+                        "so mutually exclusive with --splits/--split")
     p.add_argument("--detect-only", action="store_true",
                    help="stop after detection and write boxes with no "
                         "transcription. For building training crops: reads are "
